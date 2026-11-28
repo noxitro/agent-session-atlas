@@ -9,6 +9,7 @@
   import type { SessionSummary } from '../../lib/types.ts';
   import { WIKI_JUDGED_PAGES_MAX, WIKI_PAGES_OLD_DATA, shortPageNames, sortWikiPageRows, wikiPageTable, wikiStateNote, wikiUsageSummary, type WikiPageRow, type WikiPageSortKey, type WikiPageVerdictValue, type WikiState } from '../../lib/wiki.ts';
   import SortMark from './SortMark.svelte';
+  import Explain from './Explain.svelte';
 
 
   let {
@@ -133,11 +134,12 @@
 </script>
 
 <section class="section" id="insights" aria-labelledby="insights-h">
-  <div class="section-head">
+  <div class="section-head explained">
     <h2 id="insights-h">改善点</h2>
-    <p>
-      LLM を呼ばない規則の集計(llm-wiki のページの「役立った」の列だけは、判定を回したときの LLM の見立て)。分かるのは相関までで、「傾向」として読んでください。指示文の効果は直接測れません(同じ版でも依頼が違う)。率は {THRESHOLDS.MIN_SESSIONS} セッション以上のものだけ。{#if hasPage}全件は <a href="insights.html">改善点のページ</a>。{/if}
-    </p>
+    <p>LLM を呼ばない規則の集計(llm-wiki のページの「役立った」の列だけは、判定を回したときの LLM の見立て)。</p>
+    <Explain of="改善点">
+      <p>分かるのは相関までで、「傾向」として読んでください。指示文の効果は直接測れません(同じ版でも依頼が違う)。率は {THRESHOLDS.MIN_SESSIONS} セッション以上のものだけ。{#if hasPage}全件は <a href="insights.html">改善点のページ</a>。{/if}</p>
+    </Explain>
   </div>
   <p class="group" id="insights-g-filtered">絞り込みに従う: 上の絞り込みの {int(sessions.length)} セッションで計算します。</p>
   <div class="grid" role="group" aria-labelledby="insights-g-filtered">

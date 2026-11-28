@@ -80,11 +80,13 @@ describe('比べる: 推論強度どうし', () => {
     expect(await cell('aiu-per-request', 0).innerText()).not.toBe('—');
     // この fixture にはテストの結果の記録が無いので、テストの行は出さない
     expect(await section().locator('[data-testid="compare-table"] tr[data-key^="tests"]').count()).toBe(0);
-    // 表の上の説明は最初の 2 文(何を並べるか・差は相関)だけを見せ、残りは「数え方と注意」に畳む
+    // 表の上の説明は最初の 2 文(何を並べるか・差は相関)だけを見せ、残りは「読み方」に畳む
     expect(await section().getByTestId('compare-lead').innerText()).toBe('2 つの条件(期間・プロジェクト・工程・推論強度・モデル・wiki の参照)を並べます。差は相関で、条件の違いが原因とは限りません。');
     const notes = section().getByTestId('compare-notes');
     expect(await notes.getAttribute('open')).toBeNull();
-    expect(await notes.locator('summary').innerText()).toBe('数え方と注意');
+    expect(await notes.locator('summary').textContent()).toBe('比べるの読み方');
+    // 印は見出しの行の右に置き、読み上げだけに節の名前を添える(見える字は「読み方」)
+    expect(await notes.locator('summary').evaluate((e) => e.textContent!.replace(e.querySelector('.sr-only')?.textContent ?? '', '').trim())).toBe('読み方');
     expect(await section().locator('.section-head').innerText()).not.toContain('上の絞り込みには従わず');
     await notes.locator('summary').click();
     expect(await notes.innerText()).toContain('上の絞り込みには従わず、全セッション');

@@ -1,6 +1,6 @@
 // 管理ツールのタスクの画面(Playwright の Chromium)。テスト用の XML(e2e/fixtures/tasks/)と架空の fixture で atlas all → atlas serve を立て、実際に押して確かめる。
 //  a. 概況の「管理ツールのタスク」: タスクの数・比べられる完了タスク・2 つの工数と AI の実働を別の欄に出し、比べられるタスクが下限に届かなければ比を出さない
-//  a2. 全体サマリの表紙: 比べられる完了タスクと同じ範囲の 3 つの時間(比は出さない)。絞り込みでは変わらず、狭い幅でも欄に収まる
+//  a2. 概況の AI の効果(推定)の枠の下段: 比べられる完了タスクと同じ範囲の 3 つの時間の棒(比は出さない)。絞り込みでは変わらず、狭い幅でも枠に収まる
 //  b. タスクの行を押すとそのタスクのセッションに絞り込み、一覧の行にタスクの名前が出る。絞り込みの行の「タスク」でも選べる(タスクなしも)
 //  c. 詳細ページの「タスク」の行: 手で選ぶ・どのタスクでもない・自動に戻すが task-links.json に残り、行が書き変わる
 //  d. 「判定する…」の「タスクの紐づけ」: チャットに貼る手順で添付ファイルを作り、返答を取り込むと LLM の紐づけが出る(このツールの中で LLM を呼ぶボタンは無い)
@@ -148,7 +148,7 @@ describe('管理ツールのタスクの画面', () => {
     await shots('tasks-panel', panel, server.url + '#tasks');
   });
 
-  it('a2. 全体サマリの表紙に、比べられる完了タスクと同じ範囲の 3 つの時間が並び(比は出さない)、絞り込みでは変わらない。狭い幅でも崩れない', async () => {
+  it('a2. AI の効果(推定)の枠の下段に、比べられる完了タスクと同じ範囲の 3 つの時間が棒で並び(比は出さない)、絞り込みでは変わらない。狭い幅でも崩れない', async () => {
     await page.goto(server.url);
     const cover = page.getByTestId('cover-tasks');
     await cover.waitFor({ state: 'visible' });
@@ -161,23 +161,35 @@ describe('管理ツールのタスクの画面', () => {
     expect(text).toContain('タスクの所要');
     expect(text).not.toContain('倍');
     expect(text).not.toContain('÷');
+    // 絞り込みに従わないことは見せ、並行したタスクと稼働時間帯の注記は「読み方」に畳む
     const note = await page.getByTestId('cover-tasks-note').innerText();
     expect(note).toContain('上の絞り込みに従いません');
-    expect(note).toContain('合計が実際の勤務時間を超えることがあります');
-    expect(note).toContain('月〜金 9:00〜18:00');
+    const more = page.getByTestId('cover-tasks-more');
+    expect(await more.getAttribute('open')).toBeNull();
+    await more.locator('summary').click();
+    const moreText = await more.innerText();
+    expect(moreText).toContain('合計が実際の勤務時間を超えることがあります');
+    expect(moreText).toContain('月〜金 9:00〜18:00');
+    await more.locator('summary').click();
+    // 3 つの時間は同じ物差しの棒(記録 = 濃い塗り、推定 = 淡い塗りと「推定」の札)
+    expect(await cover.locator('.bar.task').count()).toBe(1);
+    expect(await cover.locator('.bar.est').count()).toBe(1);
+    expect(await cover.locator('.bar.rec').count()).toBe(1);
+    expect(await cover.locator('.est-tag').innerText()).toBe('推定');
     expect(await page.getByTestId('cover-tasks-why').count()).toBe(0);
-    // 表紙のほかの欄は絞り込みに従うが、タスクの工数は集計したときの値のまま
+    // 概況のほかの値は絞り込みに従うが、タスクの工数は集計したときの値のまま
     await page.getByTestId('task-filter').selectOption('DEMO-102');
     await expect.poll(shown).toBe(1);
     expect(await page.getByTestId('cover-tasks-work').innerText()).toBe('57 時間');
     expect(await page.getByTestId('cover-tasks-included').innerText()).toBe('1');
     await page.getByTestId('task-filter').selectOption('');
-    // 欄は表紙の格子の幅いっぱい(4 欄の下に 1 行)。390px でも 3 つの時間が欄の中に収まり、ページが横にはみ出さない
+    // 組は AI の効果(推定)の枠の中(下段)。390px でも 3 つの時間が組の中に収まり、ページが横にはみ出さない
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
       const box = (await cover.boundingBox())!;
-      const grid = (await page.locator('#overview .fields').boundingBox())!;
-      expect(Math.abs(box.width - grid.width)).toBeLessThan(3);
+      const frame = (await page.locator('#effect .card').boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(frame.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
       for (const id of ['cover-tasks-work', 'cover-tasks-human', 'cover-tasks-active']) {
         const v = (await page.getByTestId(id).boundingBox())!;
         expect(v.x).toBeGreaterThanOrEqual(box.x);
@@ -186,7 +198,7 @@ describe('管理ツールのタスクの画面', () => {
       expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')).toBe(true);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    await shots('cover-tasks', () => page.locator('#overview'), server.url);
+    await shots('cover-tasks', () => page.locator('#effect'), server.url);
   });
 
   it('b. タスクの行を押すとそのタスクのセッションに絞り込み、一覧の行にタスクの名前が出る。絞り込みの行の「タスク」でも選べる', async () => {
@@ -547,9 +559,12 @@ describe('管理ツールのタスクの画面', () => {
     await page.goto(received.url);
     await page.getByTestId('readonly-tag').waitFor({ state: 'visible' });
     await panel().waitFor({ state: 'visible' });
+    // 出所の文は節の「読み方」に畳んである(値が絞り込みに従わないことは畳まずに見せる)
+    expect(await panel().locator('.section-head > p').innerText()).toContain('上の絞り込みは掛かりません');
+    await panel().locator('details.explain > summary').first().click();
     expect(await panel().innerText()).toContain('送った人がセッションごとに添えた記録から数えています');
     expect(await page.getByTestId('tasks-work').innerText()).toBe('—');
-    // 表紙: 比べられる完了タスクが 0 件なので、時間は「—」で、件数 0 と理由(タスクの節の欄と同じ文)を出す
+    // AI の効果の枠のタスクの組: 比べられる完了タスクが 0 件なので、時間は「—」で、件数 0 と理由(タスクの節の欄と同じ文)を出す
     expect(await page.getByTestId('cover-tasks-included').innerText()).toBe('0');
     for (const id of ['cover-tasks-work', 'cover-tasks-human', 'cover-tasks-active']) expect(await page.getByTestId(id).innerText()).toBe('—');
     const why = await page.getByTestId('cover-tasks-why').innerText();

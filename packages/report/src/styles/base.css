@@ -46,6 +46,16 @@
   --gap-section: 32px;
   --gap-grid: 16px;
   --pad-card: 16px 20px;
+  /* 文字の段(数字の大きさで順位を付ける)。主役は 1 画面に 1 つだけ。主役と指標の数字は等幅数字にしない(tabular-nums は表と軸だけ) */
+  --fs-hero: 3.25rem;
+  --fs-metric: 1.75rem;
+  --fs-field: 1.375rem;
+  --fs-h2: 1rem;
+  --fs-body: 0.875rem;
+  --fs-table: 0.8125rem;
+  --fs-note: 0.75rem;
+  /* 棒の長さが絞り込みで変わるときだけの動き */
+  --bar-move: width 240ms cubic-bezier(0.16, 1, 0.3, 1);
   --font: 'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif;
   --mono: 'Cascadia Mono', Consolas, 'BIZ UDGothic', ui-monospace, monospace;
 }
@@ -306,7 +316,7 @@ table.ledger .muted,
   padding-bottom: 0;
   margin-bottom: 12px;
 }
-.section-head > :not(h2):not(p):not(details):not(nav) {
+.section-head > :not(h2):not(h3):not(p):not(details):not(nav) {
   justify-self: end;
 }
 /* 説明の続き(畳んだ details)と節の中の目次(nav)も、説明文と同じく次の行に幅いっぱいで置く */
@@ -330,6 +340,137 @@ table.ledger .muted,
   color: var(--ink-2);
   margin: 8px 0 0;
   max-width: 75ch;
+}
+
+/* 説明の続き(「読み方」)。見出しの下には最初の 1 文だけを見せ、残りをここに畳む。
+   印(summary)は見出しの行の右に置き、開いた中身は説明文の下に幅いっぱいで出す。
+   details は見出しの行の後ろ(説明文の次の行)に置き、印だけを見出しの行の右上へ絶対配置で上げる
+   (details の中身は details の箱の中にしか出せないので、箱を説明文の下に置き、印だけを移す。読み上げの順は 見出し → 説明文 → 読み方 のまま)。
+   見出しの行の右に置くほかの操作は、印の幅だけ左に寄せる(.explained の padding-right) */
+.section-head.explained {
+  position: relative;
+  padding-right: 6.5em;
+}
+/* 見出しの行の高さを印(28px)と同じにして、印と見出しの字の中心をそろえる(flex にすると見出しの中の字と要素の間の空白が消えるので、行の高さでそろえる) */
+.section-head.explained > :is(h2, h3) {
+  line-height: 28px;
+}
+details.explain {
+  grid-column: 1 / -1;
+  margin-right: -6.5em;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+details.explain:not([open]) {
+  /* 閉じているときは中身の無い行になるので、格子の行の間を詰める */
+  margin-top: -4px;
+}
+details.explain > summary {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-ctl);
+  font-size: 0.75rem;
+  color: var(--accent);
+  list-style: none;
+  white-space: nowrap;
+}
+details.explain > summary::-webkit-details-marker {
+  display: none;
+}
+details.explain > summary:hover {
+  background: var(--surface-2);
+}
+details.explain[open] > summary {
+  background: var(--accent-wash);
+}
+details.explain > summary svg {
+  flex: none;
+}
+details.explain > .explain-body {
+  margin: 4px 0 0;
+  padding: 10px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+  overflow-wrap: anywhere;
+}
+details.explain > .explain-body > :first-child {
+  margin-top: 0;
+}
+details.explain > .explain-body p {
+  margin: 6px 0 0;
+  max-width: 90ch;
+}
+details.explain > .explain-body > p:first-child {
+  margin-top: 0;
+}
+/* 節の中(見出しの行でない所)に置く「読み方」は、印もふつうに流す */
+details.explain.inline {
+  margin-right: 0;
+}
+details.explain.inline:not([open]) {
+  margin-top: 0;
+}
+details.explain.inline > summary {
+  position: static;
+  margin-left: -8px;
+}
+
+/* グラフの描き分け(このレポート全体の決まり): 記録 = 濃い塗り、推定 = 淡い塗り(--est-wash)と線(--s2)・幅のひげ・「推定」の札、欠測 = 灰の斜線 */
+.est-tag {
+  display: inline-block;
+  padding: 0 5px;
+  margin-left: 6px;
+  border: 1px solid var(--s2);
+  border-radius: var(--r-tag);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink-2);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+/* 凡例の見本(色の印 + 言葉。色だけで区別させない) */
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  vertical-align: -1px;
+  margin-right: 6px;
+}
+.swatch.rec-ai {
+  background: var(--s1);
+}
+.swatch.rec-task {
+  background: var(--s3);
+}
+.swatch.est {
+  background: var(--est-wash);
+  border: 1px solid var(--s2);
+}
+/* 但し書きの札(中立の地。注意のものだけ印を付ける) */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-tag);
+  background: var(--surface-2);
+  font-size: 0.75rem;
+  color: var(--ink-2);
+  line-height: 1.4;
+}
+.chip svg {
+  flex: none;
+  color: var(--warn);
 }
 
 /* 札(状態や出所の短い印) */

@@ -1,27 +1,21 @@
 <script lang="ts">
-  import type { Aggregate } from '../../lib/aggregate.ts';
+  import type { Aggregate, Bucket } from '../../lib/aggregate.ts';
   import { date, dec, duration, int, percent } from '../../lib/format.ts';
-  import { confidenceLabel } from '../../lib/judgment-labels.ts';
-  import { judgeHint } from '../../lib/hints.ts';
   import { wikiStateNote, type WikiState } from '../../lib/wiki.ts';
-  import { doneAtSourceText, hours, msHours, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
-  import type { TasksReport } from '../../lib/types.ts';
+  import Explain from './Explain.svelte';
+  import MonthBars from './MonthBars.svelte';
 
   let {
     agg,
-    judged,
     warnings,
     filtered,
     includeEmpty,
     emptyCount,
     emptyInFilter,
     part = 'cover',
-    editable = false,
     wiki = 'counted',
-    tasks = null,
   }: {
     agg: Aggregate;
-    judged: boolean;
     warnings: { unknownEventTypes: number; badLines: number; notes: string[] };
     filtered: boolean;
     /** 空のセッションを含めているか */
@@ -30,21 +24,12 @@
     emptyCount: number;
     /** 今の絞り込み(空を含めるかを除く)に当てはまる空のセッション数 */
     emptyInFilter: number;
-    /** 表紙(規模の 4 欄。要点の前に置く)か、集計明細(残りの 12 欄と入力トークン記録の内訳。要点の後に置く)か */
+    /** 規模と推移(指標の 4 枚。AI の効果の次に置く)か、集計明細(残りの 12 欄と入力トークン記録の内訳。工程と詰まりの後に置く)か */
     part?: 'cover' | 'detail';
-    /** serve から開き、判定のボタンがある(案内の文を分ける) */
-    editable?: boolean;
     /** llm-wiki の参照を数えた集計か(数えていなければ、wiki の欄を出さずに理由を出す) */
     wiki?: WikiState;
-    /**
-     * 管理ツールのタスクの記録(タスクの節が出るときと同じ条件で渡す)。表紙に、比べられる完了タスクの 3 つの時間を並べる。
-     * 値は集計のとき(Rust の tasks::view)に決めた summary をそのまま出し、数え直さない。比は出さない(タスクの節の欄のまま)
-     */
-    tasks?: TasksReport | null;
   } = $props();
   const wikiNote = $derived(wikiStateNote(wiki));
-  const ts = $derived(tasks?.summary ?? null);
-  const taskWh = $derived(tasks ? workHoursText(tasks.workHours) : '');
 
   const o = $derived(agg.overall);
   const c = $derived(agg.coverage);
@@ -52,6 +37,11 @@
   const toolResults = $derived(
     agg.usage.tools.reduce((a, t) => ({ completed: a.completed + t.completed, failure: a.failure + t.failure, denied: a.denied + t.denied }), { completed: 0, failure: 0, denied: 0 }),
   );
+  const failureText = $derived(toolResults.completed ? percent(toolResults.failure + toolResults.denied, toolResults.completed) : '—');
+  // 指標のカードの月ごとの棒(日時不明の月は並べない)
+  const months = $derived(agg.byMonth.filter((b) => b.key !== '(unknown)'));
+  const series = (get: (b: Bucket) => number, missing?: (b: Bucket) => boolean): { key: string; value: number; missing?: boolean }[] =>
+    months.map((b) => ({ key: b.key, value: get(b), missing: missing?.(b) }));
   const segments = $derived([
     { key: 'detailed', label: 'リクエスト単位の明細あり', note: 'session-store.db / usage_record', n: c.detailed, color: 'var(--s1)' },
     { key: 'shutdown', label: '終了時の累計のみ', note: 'session.shutdown の modelMetrics', n: c.shutdown, color: 'var(--s2)' },
@@ -71,58 +61,42 @@
 
 {#if part === 'cover'}
 <section class="section" id="overview" aria-labelledby="overview-h">
-  <div class="section-head">
-    <h2 id="overview-h">全体サマリ</h2>
-    <p>{filtered ? '絞り込み後の値' : '全セッションの値'}。セッション数・期間・実働時間・推定人手工数の 4 つです。{#if ts}その下の管理ツールのタスクの工数だけは、集計したときの値です。{/if}トークンやツールなどの明細は要点の下の「集計明細」にあります。</p>
+  <div class="section-head explained">
+    <h2 id="overview-h">規模と推移</h2>
+    <a class="head-link" href="#monthly">月別推移<span aria-hidden="true"> →</span></a>
+    <p class="scope" data-testid="overview-scope"><span class="nw">{filtered ? '絞り込み後の値' : '全セッションの値'}</span><span class="sep" aria-hidden="true">・</span><span class="nw">期間(開始日){o.firstAt ? ` ${date(o.firstAt)} 〜 ${date(o.lastAt)}` : ' —'}</span>{#if !includeEmpty && emptyCount > 0}<span class="sep" aria-hidden="true">・</span><span data-testid="empty-excluded">{#if filtered}この条件の空のセッション {int(emptyInFilter)} 件を除外(全体では {int(emptyCount)} 件。{:else}空のセッション {int(emptyCount)} 件を除外({/if}依頼・ツール呼び出し・応答がどれも無いもの。絞り込みの「その他の条件」の「空のセッションを含める」で含められます)</span>{/if}</p>
+    <Explain of="規模と推移" testid="overview-explain">
+      <p>セッション・実働時間・AI 使用量(AIU)・摩擦の 4 つです。各カードの小さな棒は、月ごとの値(直近 12 か月まで。最後の月だけ色を変えています)です。トークンやツールなどの明細は「集計明細」にあります。</p>
+      {#if o.autopilotContinuations > 0}<p data-testid="autopilot-note">依頼の回数には、autopilot が自分で続けた {int(o.autopilotContinuations)} 回は含めません。</p>{/if}
+      <p>AI 使用量(AIU)は記録が残っているセッションだけの合計です。摩擦は、ツールの失敗・拒否・エラー(session.error)・compaction・中断・権限確認・ask_user・サブエージェントの失敗の合計で、良し悪しの評価ではありません。</p>
+    </Explain>
   </div>
-  {#if !includeEmpty && emptyCount > 0}
-    <p class="excluded" data-testid="empty-excluded">{#if filtered}この条件の空のセッション {int(emptyInFilter)} 件を除外(全体では {int(emptyCount)} 件。{:else}空のセッション {int(emptyCount)} 件を除外({/if}依頼・ツール呼び出し・応答がどれも無いもの。絞り込みの「その他の条件」の「空のセッションを含める」で含められます)</p>
-  {/if}
 
-  <div class="fields" style="--cols:4">
-    <div class="field">
-      <span class="k">セッション</span><span class="v">{int(o.sessions)}</span>
-      <span class="n">依頼 {int(o.turns)} 回{#if o.autopilotContinuations > 0}(autopilot が自分で続けた {int(o.autopilotContinuations)} 回は含めません){/if}{#if includeEmpty}・うち空 {int(o.emptySessions)}{/if}</span>
+  <div class="metrics" data-testid="metrics">
+    <div class="metric" data-testid="metric-sessions">
+      <span class="k">セッション</span>
+      <span class="v">{int(o.sessions)}</span>
+      <span class="n">依頼 {int(o.turns)} 回{#if includeEmpty}・うち空 {int(o.emptySessions)}{/if}</span>
+      <MonthBars months={series((b) => b.sessions)} what="セッション数" fmt={(v) => int(v)} />
     </div>
-    <div class="field">
-      <span class="k">期間(開始日)</span><span class="v period">{o.firstAt ? `${date(o.firstAt)} 〜 ${date(o.lastAt)}` : '—'}</span>
+    <div class="metric" data-testid="metric-active">
+      <span class="k">実働時間</span>
+      <span class="v">{duration(o.activeMs, '—')}</span>
+      <span class="n">中央値 {duration(o.activeMedianMs, '—')} / セッション</span>
+      <MonthBars months={series((b) => b.activeMs)} what="実働時間" fmt={(v) => duration(v, '—')} />
     </div>
-    <div class="field">
-      <span class="k">実働時間の合計</span><span class="v">{duration(o.activeMs, '—')}</span><span class="n">中央値 {duration(o.activeMedianMs, '—')} / セッション</span>
+    <div class="metric" data-testid="metric-aiu">
+      <span class="k">AI 使用量(AIU)</span>
+      {#if o.sessionsWithNanoAiu > 0}<span class="v">{dec(o.tokens.nanoAiu / 1e9)}</span>{:else}<span class="v missing">記録なし</span>{/if}
+      <span class="n">記録あり {int(o.sessionsWithNanoAiu)} / {int(o.sessions)} セッション({percent(o.sessionsWithNanoAiu, o.sessions)})</span>
+      <MonthBars months={series((b) => b.tokens.nanoAiu / 1e9, (b) => b.sessions > 0 && b.sessionsWithNanoAiu === 0)} what="AI 使用量(AIU)" fmt={(v) => dec(Math.round(v * 100) / 100)} />
     </div>
-    <div class="field">
-      <span class="k">推定人手工数</span>
-      {#if judged && o.judgedSessions > 0}
-        {#if o.humanSessions > 0}
-          <span class="v">{dec(o.humanHours)} 時間</span><span class="n">LLM の推定。判定済み {int(o.judgedSessions)} セッション{#if o.humanUncertain.sessions > 0}のうち {int(o.humanSessions)} セッションの合計{/if}、幅 {dec(o.humanLow)}〜{dec(o.humanHigh)} 時間、中央値 {dec(o.humanMedian)} 時間 / セッション{#if o.humanSkew}。<span data-testid="effort-skew">合計の {percent(o.humanSkew.hours, o.humanHours)} は上位 {int(o.humanSkew.sessions)} セッションの推定です</span>{/if}{#if o.humanUncertain.sessions > 0}。<span data-testid="effort-uncertain">確信度の低い推定 {int(o.humanUncertain.sessions)} セッション(計 {dec(o.humanUncertain.hours)} 時間)は入れていません</span>{/if}</span>
-        {:else}
-          <span class="v missing">—</span><span class="n" data-testid="effort-uncertain">LLM の推定。判定済み {int(o.judgedSessions)} セッションはどれも確信度の低い推定(計 {dec(o.humanUncertain.hours)} 時間)なので、合計にしていません</span>
-        {/if}
-      {:else}
-        <span class="v missing">未判定</span><span class="n">LLM による推定はまだありません。{judgeHint('工数', { editable })}{#if editable}Copilot の AI クレジットを使う方法と、M365 Copilot などのチャットに貼る方法があります。{/if}</span>
-      {/if}
+    <div class="metric" data-testid="metric-friction">
+      <span class="k">摩擦</span>
+      <span class="v">{int(o.friction)}</span>
+      <span class="n">ツールの失敗率 {failureText}(失敗 {int(toolResults.failure)}・拒否 {int(toolResults.denied)})<a class="inline-link" href="#exec">内訳<span aria-hidden="true"> →</span></a></span>
+      <MonthBars months={series((b) => b.friction)} what="摩擦" fmt={(v) => int(v)} />
     </div>
-    {#if ts}
-      <!-- 管理ツールのタスクの工数: 4 欄の下に幅いっぱいの 5 つ目の欄。値はタスクの節と同じ summary(比べられる完了タスクの合計)で、比は出さない -->
-      <div class="field task-effort" data-testid="cover-tasks">
-        <span class="k">管理ツールのタスクの工数(比べられる完了タスク <span data-testid="cover-tasks-included">{int(ts.included)}</span> 件)</span>
-        <div class="trio">
-          <div class="item">
-            <span class="ik"><a href="glossary.html#task-work-hours">タスクの所要</a>(開始〜完了、稼働時間帯)</span>
-            <span class="iv" class:missing={!ts.included} data-testid="cover-tasks-work">{ts.included ? msHours(ts.workMs) : '—'}</span>
-          </div>
-          <div class="item">
-            <span class="ik">推定人手工数(AI を使わなかった場合)</span>
-            <span class="iv" class:missing={!ts.included} data-testid="cover-tasks-human">{ts.included ? hours(ts.humanHours) : '—'}</span>
-          </div>
-          <div class="item">
-            <span class="ik">AI の実働</span>
-            <span class="iv" class:missing={!ts.included} data-testid="cover-tasks-active">{ts.included ? msHours(ts.aiActiveMs) : '—'}</span>
-          </div>
-        </div>
-        <span class="n" data-testid="cover-tasks-note">{#if ts.included}比べられる完了タスクの合計{#if doneAtSourceText(ts.includedSources)}<span data-testid="cover-tasks-sources">({doneAtSourceText(ts.includedSources)})</span>{/if}。{:else}<span data-testid="cover-tasks-why">{taskIncludedNote(ts)}</span>。{/if}集計したときの値で、上の絞り込みに従いません。タスクの所要は稼働時間帯({taskWh})に入る時間で、並行して進めたタスクにはそれぞれに同じ時間が入るので、合計が実際の勤務時間を超えることがあります。タスクごとの値は<a href="#tasks">管理ツールのタスク</a>にあります。</span>
-      </div>
-    {/if}
   </div>
 </section>
 {:else}
@@ -247,10 +221,6 @@
 {/if}
 
 <style>
-  .period {
-    font-size: 1.0625rem;
-  }
-  .excluded,
   .wiki-off {
     margin: 0 0 8px;
     font-size: 0.8125rem;
@@ -266,43 +236,79 @@
   .field > .n a:hover {
     color: var(--accent);
   }
-  /* 表紙の 5 つ目の欄(管理ツールのタスクの工数): 4 欄の下に幅いっぱいで置き、中に 3 つの時間を並べる。
-     狭い幅では 3 つが折り返して縦に並ぶ(欄の中の格子なので、表紙の 2 列の格子は崩さない) */
-  .task-effort {
-    grid-column: 1 / -1;
+  /* 規模と推移: 見出しの右の「月別推移 →」と、見出しの下の範囲の 1 行 */
+  .head-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    font-size: 0.8125rem;
+    white-space: nowrap;
   }
-  .trio {
+  .scope .nw {
+    white-space: nowrap;
+  }
+  .scope .sep {
+    margin: 0 0.3em;
+    color: var(--ink-3);
+  }
+  /* 指標の 4 枚: 角の丸い面を 16px の間で並べる(900px 以下 2 列、480px 以下 1 列) */
+  .metrics {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13em, 1fr));
-    gap: 6px 24px;
-    margin-top: 4px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--gap-grid);
   }
-  .item {
+  @media (max-width: 900px) {
+    .metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 480px) {
+    .metrics {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .metric {
     min-width: 0;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card);
+    padding: 14px 18px 12px;
+    display: flex;
+    flex-direction: column;
   }
-  .ik {
-    display: block;
-    font-size: 0.75rem;
+  .metric > .k {
+    font-size: var(--fs-note);
     color: var(--ink-2);
   }
-  .ik a {
-    color: inherit;
-    text-decoration-color: var(--rule-strong);
-  }
-  .ik a:hover {
-    color: var(--accent);
-  }
-  .iv {
-    display: block;
-    font-size: 1.375rem;
+  /* 指標の値(主役の次の段)。等幅数字にしない */
+  .metric > .v {
+    margin-top: 2px;
+    font-size: var(--fs-metric);
     font-weight: 600;
-    line-height: 1.25;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
     overflow-wrap: anywhere;
   }
-  @media (max-width: 720px) {
-    .iv {
-      font-size: 1.125rem;
-    }
+  .metric > .n {
+    margin-top: 4px;
+    font-size: var(--fs-note);
+    color: var(--ink-3);
+  }
+  .inline-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    margin-left: 8px;
+    white-space: nowrap;
+  }
+  /* 月ごとの棒をカードの下端にそろえる(補足の行の数がカードごとに違っても棒の高さがそろう) */
+  .metric > :global(.months) {
+    margin-top: auto;
+    padding-top: 8px;
+  }
+  /* 範囲の 1 行は幅いっぱいまで使う(既定の 90ch で折り返すと 2 行になりやすい) */
+  .scope {
+    max-width: none;
   }
   /* 入力トークン記録の内訳は、指標の格子の下に間を空けた別の面 */
   .coverage {

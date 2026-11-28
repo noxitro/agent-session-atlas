@@ -10,6 +10,8 @@
   import { WIKI_PAGES_DATA_VERSION, type ReportData, type TasksReport } from '../lib/types.ts';
   import FilterBar from './components/FilterBar.svelte';
   import Overview from './components/Overview.svelte';
+  import Effect from './components/Effect.svelte';
+  import TopProjects from './components/TopProjects.svelte';
   import JudgmentPanel from './components/JudgmentPanel.svelte';
   import Retention from './components/Retention.svelte';
   import Compare from './components/Compare.svelte';
@@ -531,15 +533,17 @@
       title: '概況',
       tab: 'overview',
       items: [
-        { id: 'overview', label: '全体' },
+        { id: 'effect', label: 'AI の効果(推定)' },
+        { id: 'overview', label: '規模' },
+        { id: 'top-projects', label: 'プロジェクト上位' },
         { id: 'highlights', label: '要点' },
-        { id: 'insights', label: '改善点' },
-        ...(wiki === 'counted' ? [{ id: 'insights-wiki', label: 'llm-wiki' }] : []),
-        { id: 'phases', label: '工程と詰まり' },
-        { id: 'detail', label: '集計明細' },
         ...(judged ? [{ id: 'judgments', label: 'AI 投入量 vs 推定人手工数' }] : []),
         ...(tasks ? [{ id: 'tasks', label: '管理ツールのタスク' }] : []),
         ...(data?.retention ? [{ id: 'retention', label: 'AI の変更の残存' }] : []),
+        { id: 'phases', label: '工程と詰まり' },
+        { id: 'insights', label: '改善点' },
+        ...(wiki === 'counted' ? [{ id: 'insights-wiki', label: 'llm-wiki' }] : []),
+        { id: 'detail', label: '集計明細' },
         { id: 'compare', label: '比べる' },
       ],
     },
@@ -563,7 +567,7 @@
   const tabGroups = $derived(tocGroups.filter((g): g is { title: string; tab: TabId; items: TocItem[] } => g.tab != null));
 
   /** 読んでいる節(目次の現在地の印)。今のタブの節のうち、見出しが画面上部 1/3(固定行の下)を越えた最後の節 */
-  let current = $state('overview');
+  let current = $state('effect');
   /** 目次と件数の帯の高さ。狭い画面では上部に固定するので、ページ内リンクの飛び先をこの分だけ下げる(--topbar-h) */
   let railHeight = $state(0);
   let topbarPx = 0;
@@ -772,15 +776,19 @@
         </nav>
 
         <div class="tab-panel" data-tab-panel="overview" hidden={tab !== 'overview'}>
-          <!-- 帳票の順: 表紙(規模の 4 欄)→ 摘要(要点)→ 明細 -->
-          <Overview part="cover" {agg} {judged} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} {editable} {tasks} />
-          <Highlights groups={points} />
-          <Insights sessions={filtered} allSessions={data.sessions} installed={installed?.skills ?? null} disabled={installed?.disabled ?? []} meta={data.insights?.meta ?? {}} candidates={data.insights?.candidates ?? []} candidateTotal={data.insights?.candidateTotal ?? data.insights?.candidates.length ?? 0} computedOver={data.insights?.computedOver ?? sessions.length} hasPage={true} libraryHref={data.library ? 'instructions.html' : null} {wiki} wikiPagesRecorded={(data.version ?? 0) >= WIKI_PAGES_DATA_VERSION} wikiPageNames={data.wikiPageNames ?? []} />
-          <TurnPhases agg={turnAgg} verdicts={verdictAgg} verdictModel={data.turnJudgments?.model ?? null} verdictRanAt={data.turnJudgments?.ranAt ?? null} overLimit={turnsOverLimit(filtered)} {editable} />
-          <Overview part="detail" {agg} {judged} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} {wiki} />
+          <!-- 概況の順: AI の効果(推定。主役)→ 規模と推移(指標の 4 枚)→ プロジェクト上位と要点(横に並べる)→ 根拠の節 -->
+          <Effect {agg} {judged} meta={data.judgments} {editable} {tasks} />
+          <Overview part="cover" {agg} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} />
+          <div class="pair">
+            <TopProjects rows={agg.byProject} {judged} current={filter.project} onpick={(p) => setFilter({ project: p })} />
+            <Highlights groups={points} />
+          </div>
           {#if judged}<JudgmentPanel {agg} meta={data.judgments} />{/if}
           {#if tasks}<TaskPanel {tasks} current={filter.task} noneCount={taskOpts?.none ?? 0} onpick={(t) => setFilter({ task: t })} />{/if}
           {#if data.retention}<Retention sessions={filtered} meta={data.retention} />{/if}
+          <TurnPhases agg={turnAgg} verdicts={verdictAgg} verdictModel={data.turnJudgments?.model ?? null} verdictRanAt={data.turnJudgments?.ranAt ?? null} overLimit={turnsOverLimit(filtered)} {editable} />
+          <Insights sessions={filtered} allSessions={data.sessions} installed={installed?.skills ?? null} disabled={installed?.disabled ?? []} meta={data.insights?.meta ?? {}} candidates={data.insights?.candidates ?? []} candidateTotal={data.insights?.candidateTotal ?? data.insights?.candidates.length ?? 0} computedOver={data.insights?.computedOver ?? sessions.length} hasPage={true} libraryHref={data.library ? 'instructions.html' : null} {wiki} wikiPagesRecorded={(data.version ?? 0) >= WIKI_PAGES_DATA_VERSION} wikiPageNames={data.wikiPageNames ?? []} />
+          <Overview part="detail" {agg} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} {wiki} />
           <Compare sessions={scoped} projects={options.project} lastAt={all.overall.lastAt} retention={!!data.retention} {wiki} />
         </div>
         <div class="tab-panel" data-tab-panel="breakdown" hidden={tab !== 'breakdown'}>
@@ -816,7 +824,7 @@
             読み取り時の注意: 未知のイベント種別 {int(data.warnings.unknownEventTypes)} 件、読めなかった行 {int(data.warnings.badLines)} 行。
           {/if}
           {#if data.warnings.notes?.length}
-            集計の注意 {int(data.warnings.notes.length)} 件(全体サマリの集計明細に理由)。
+            集計の注意 {int(data.warnings.notes.length)} 件(概況の集計明細に理由)。
           {/if}
         </p>
       </footer>
@@ -1048,6 +1056,15 @@
     .tabs li {
       display: flex;
       flex: 1 1 0;
+    }
+  }
+  /* プロジェクト上位と要点: 広い幅では横に並べる(5 : 7)。狭い幅は縦 */
+  @media (min-width: 1200px) {
+    .pair {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: 0 var(--gap-grid);
+      align-items: start;
     }
   }
   /* 印刷ではどのタブの節も出す(タブの帯は要らない) */

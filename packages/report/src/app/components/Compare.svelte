@@ -26,6 +26,7 @@
   import { hasPersons, personPhasePaired, personSessionPaired, type PersonPairedRow } from '../../lib/compare-person.ts';
   import { effortLabel } from '../../lib/exec-labels.ts';
   import { wikiStateNote, type WikiState } from '../../lib/wiki.ts';
+  import Explain from './Explain.svelte';
   import { MAIN_EFFORT_SHARE } from '../../lib/main-effort.ts';
   import { aggregateRetention, modeDiffer, modeMix, RETENTION_MIN_SESSIONS } from '../../lib/retention.ts';
   import { PHASE_LABEL, PHASES, type Phase } from '../../shared/turns.ts';
@@ -251,15 +252,15 @@
 </script>
 
 <section class="section" id="compare" aria-labelledby="compare-h">
-  <div class="section-head">
+  <!-- 差が相関であることは、何を並べるかの文と一緒に畳まずに見せる(差を条件の効果と読まないように) -->
+  <div class="section-head explained">
     <h2 id="compare-h">比べる</h2>
     <p data-testid="compare-lead">2 つの条件(期間・プロジェクト・工程・推論強度・モデル・wiki の参照)を並べます。差は相関で、条件の違いが原因とは限りません。</p>
-    <details class="notes" data-testid="compare-notes">
-      <summary>数え方と注意</summary>
+    <Explain of="比べる" testid="compare-notes">
       <p>
       上の絞り込みには従わず、全セッション(空のセッションを含めるかの条件だけ)から選びます。セッションが {COMPARE_MIN_SESSIONS} 件未満の側の割合と、割る数(記録のあるセッション)が {COMPARE_MIN_SESSIONS} 件未満の平均は「—」です。工程は依頼(ターン)の単位で並べ、依頼が {COMPARE_MIN_TURNS} 件未満の割合と平均を「—」にします(AI の変更の残存の割合は、その工程に照合できたまとまりのあるセッションが {RETENTION_MIN_SESSIONS} 件未満なら「—」)。差の幅(95%)はセッションを互いに独立とみなした近似で、同じ人のセッションは結果が似るため、実際の幅はこれより広くなります{#if byPerson}(人の違いの影響を減らした比べ方は、表の下の「人ごとの差」){/if}。モデルどうしは、本体のモデルと推論強度の組が決まったセッション(本体のリクエストの {Math.round(MAIN_EFFORT_SHARE * 100)}% 以上が同じ組。推論強度どうしと同じ決め方)を、選んだモデルで分けます。wiki の参照は、llm-wiki を参照したセッション(改善点の llm-wiki の箱・絞り込みと同じ決め方。書き込みだけのセッションは参照していない側)と参照していないセッションを分けます。手戻りのないセッションの割合を依頼の数で分けた行は、推論強度を比べるときだけ出します。テストの結果の 2 行は、テストを実行したセッション(テストの結果の記録が 1 回以上あるもの。その数も並べます)を割る数にし、それが {COMPARE_MIN_SESSIONS} 件未満の側は「—」です(テストの記録のあるセッションが無いときと、工程どうしでは出しません)。テストを走らせるか・いつ走らせるかは条件で変わりうるので、テストを実行したセッションの数も見比べてください。最初の実行は、そのとき走らせたテストだけの結果です。
       </p>
-    </details>
+    </Explain>
   </div>
 
   <div class="controls">
@@ -635,23 +636,6 @@
   }
   .persons {
     margin-top: 18px;
-  }
-  /* 説明の続き(数え方と注意)は畳む。最初の 2 文だけを見せる */
-  .notes {
-    /* 見出しの行の中では、base.css の .section-head が次の行に幅いっぱいで置く */
-    margin: 4px 0 8px;
-    max-width: 100%;
-    min-width: 0;
-  }
-  .notes > summary {
-    font-size: 0.8125rem;
-    color: var(--accent);
-    min-height: 24px;
-    cursor: pointer;
-  }
-  .notes > p {
-    margin: 4px 0 0;
-    overflow-wrap: anywhere;
   }
   .persons h3 {
     margin-bottom: 4px;

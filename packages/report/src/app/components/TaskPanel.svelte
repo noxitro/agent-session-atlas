@@ -7,6 +7,7 @@
   import { DONE_AT_SOURCE_LABEL, doneAtSourceText, doneAtText, frictionText, frictionTotal, hours, linkCounts, msHours, rateText, TASK_EXCLUDED_LABEL, taskIncludedNote, verdictBreakdown, workHoursText } from '../../lib/tasks.ts';
   import type { TaskRow, TasksReport } from '../../lib/types.ts';
   import SortMark from './SortMark.svelte';
+  import Explain from './Explain.svelte';
 
   let {
     tasks,
@@ -101,13 +102,17 @@
 </script>
 
 <section class="section" id="tasks" aria-labelledby="tasks-h" data-testid="tasks-panel">
-  <div class="section-head">
+  <!-- 値が絞り込みに従わないことは、畳まずに見せる(上の節の値と食い違って見えるため) -->
+  <div class="section-head explained">
     <h2 id="tasks-h">管理ツールのタスク</h2>
-    <p>
-      管理ツールのタスクごとに、紐づいたセッションの工数を並べます。値は集計したときのもので、上の絞り込みは掛かりません(タスクの名前を押すと、そのタスクのセッションに絞り込みます)。2 つの工数は推定と時刻から出したもので、実際に人が作業した時間でも、良し悪しの評価でもありません。
-      {#if tasks.origin === 'sender'}送った人がセッションごとに添えた記録から数えています。{:else if tasks.file}書き出し: <span class="nw" data-testid="tasks-file">{tasks.file}</span>(更新 {dateTime(tasks.observedAt)})。{/if}
-      表は <code>out/tables/tasks.csv</code> にもあります。
-    </p>
+    <p>管理ツールのタスクごとに、紐づいたセッションの工数を並べます。値は集計したときのもので、上の絞り込みは掛かりません(タスクの名前を押すと、そのタスクのセッションに絞り込みます)。</p>
+    <Explain of="管理ツールのタスク">
+      <p>
+        2 つの工数は推定と時刻から出したもので、実際に人が作業した時間でも、良し悪しの評価でもありません。
+        {#if tasks.origin === 'sender'}送った人がセッションごとに添えた記録から数えています。{:else if tasks.file}書き出し: <span class="nw" data-testid="tasks-file">{tasks.file}</span>(更新 {dateTime(tasks.observedAt)})。{/if}
+        表は <code>out/tables/tasks.csv</code> にもあります。
+      </p>
+    </Explain>
   </div>
 
   {#each tasks.warnings as w, i (i)}

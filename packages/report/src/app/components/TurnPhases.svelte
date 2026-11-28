@@ -7,6 +7,7 @@
   import type { TurnAggregate } from '../../lib/turns.ts';
   import type { VerdictAggregate } from '../../lib/verdicts.ts';
   import TurnVerdicts from './TurnVerdicts.svelte';
+  import Explain from './Explain.svelte';
   import { refreshHint } from '../../lib/hints.ts';
 
   let {
@@ -40,11 +41,12 @@
 </script>
 
 <section class="section" id="phases" aria-labelledby="phases-h">
-  <div class="section-head">
+  <div class="section-head explained">
     <h2 id="phases-h">工程と詰まり</h2>
-    <p>
-      依頼(ターン)ごとに、AI が主にしたこと(工程)と、その間のつまずきを数えたものです。工程はその依頼で使ったツール、依頼の種類は依頼文の語からの推定です(LLM は使っていません)。{int(agg.turns)} 依頼・{int(agg.sessions)} セッション。
-    </p>
+    <p>依頼(ターン)ごとに、AI が主にしたこと(工程)と、その間のつまずきを数えたものです。</p>
+    <Explain of="工程と詰まり">
+      <p>工程はその依頼で使ったツール、依頼の種類は依頼文の語からの推定です(LLM は使っていません)。{int(agg.turns)} 依頼・{int(agg.sessions)} セッション。</p>
+    </Explain>
   </div>
   {#if agg.sessionsWithoutTurns > 0}
     <p class="note" data-testid="phases-missing">依頼があるのに依頼ごとの記録が無いセッションが {int(agg.sessionsWithoutTurns)} 件あります(古い集計か、イベントのログが無く記録が DB にしか無いもの)。{refreshHint({ editable })}</p>

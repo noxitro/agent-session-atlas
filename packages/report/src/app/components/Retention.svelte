@@ -3,6 +3,7 @@
   import { aggregateRetention, DEFAULT_LAG_DAYS, enoughMeasured, measuredOf, median, MODE_LABEL, REASON_LABEL, REASONS, RETENTION_MIN_SESSIONS, retentionByPhase, shareOf, STATUS_LABEL, STATUSES, UNKNOWN_PHASE, VCS_LABEL, type RetentionMeta } from '../../lib/retention.ts';
   import { PHASE_LABEL, PHASES } from '../../shared/turns.ts';
   import type { SessionSummary } from '../../lib/types.ts';
+  import Explain from './Explain.svelte';
 
   let { sessions, meta }: { sessions: SessionSummary[]; meta: RetentionMeta } = $props();
 
@@ -74,16 +75,20 @@
 </script>
 
 <section class="section" id="retention" aria-labelledby="retention-h">
-  <div class="section-head">
+  <!-- 採用や良し悪しの評価ではないこと、見つからない・照合不可を不採用とみなさないことは、畳まずに見せる(AGENTS.md の「AI の変更の残存」) -->
+  <div class="section-head explained">
     <h2 id="retention-h">AI の変更の残存(VCS)</h2>
-    <p>
-      AI が足した行が、その後の VCS のファイルに残っているかを数えます。残っているかの記録で、採用の意図や良し悪しではありません。「{L.missing}」「{L.unattributable}」を不採用とはみなしません。{meta.note ?? ''}
-      {#if meta.computedOn === 'sender'}
-        送った側の PC で照合した結果です{senderText ? `(${senderText})` : '(添えられた結果はありません)'}。
-      {:else}
-        比べる版: {meta.mode === 'fixed' ? `セッションの終わりから ${int(meta.lagDays ?? DEFAULT_LAG_DAYS)} 日後の版(その時点で取り込まれていた変更だけ)` : MODE_LABEL[meta.mode]}・照合 {dateTime(meta.generatedAt)}{meta.pathMap ? `・パスの読み替え ${int(meta.pathMap)} 件` : ''}
-      {/if}
-    </p>
+    <p>AI が足した行が、その後の VCS のファイルに残っているかを数えます。残っているかの記録で、採用の意図や良し悪しではありません。「{L.missing}」「{L.unattributable}」を不採用とはみなしません。</p>
+    <Explain of="AI の変更の残存">
+      <p>
+        {meta.note ?? ''}
+        {#if meta.computedOn === 'sender'}
+          送った側の PC で照合した結果です{senderText ? `(${senderText})` : '(添えられた結果はありません)'}。
+        {:else}
+          比べる版: {meta.mode === 'fixed' ? `セッションの終わりから ${int(meta.lagDays ?? DEFAULT_LAG_DAYS)} 日後の版(その時点で取り込まれていた変更だけ)` : MODE_LABEL[meta.mode]}・照合 {dateTime(meta.generatedAt)}{meta.pathMap ? `・パスの読み替え ${int(meta.pathMap)} 件` : ''}
+        {/if}
+      </p>
+    </Explain>
   </div>
 
   {#if a.withAi === 0}

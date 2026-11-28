@@ -1,0 +1,87 @@
+// 「推定人手工数 ÷ AI の実働」の比と、比を出す下限(lib/effort-ratio.ts)。概況の「AI の効果(推定)」と「AI 投入量 vs 推定人手工数」が同じ値を出す
+import { describe, expect, it } from 'vitest';
+import { bucket } from '../src/lib/aggregate.ts';
+import { COMPARE_MIN_SESSIONS } from '../src/lib/compare.ts';
+import { EFFORT_RATIO_MIN_SESSIONS, effortRatio, gatedEffortRatio, hoursRangeText, hoursText, ratioText, ratioWhyText } from '../src/lib/effort-ratio.ts';
+import type { SessionSummary } from '../src/lib/types.ts';
+
+const H = 3_600_000;
+const input = (humanSessions: number, humanHours: number, activeMs: number, activeKnown = humanSessions) => ({
+  humanSessions,
+  humanHours,
+  judgedAi: { activeMs, activeKnown, output: 0, input: 0, inputKnown: 0, premiumRequests: 0 },
+});
+
+describe('推定人手工数 ÷ AI の実働', () => {
+  it('下限は新しい数を作らず、「比べる」が割合を出す件数と同じ', () => {
+    expect(EFFORT_RATIO_MIN_SESSIONS).toBe(COMPARE_MIN_SESSIONS);
+  });
+
+  it('比は推定人手工数を同じセッションの実働(時間)で割る。実働の記録が無ければ null', () => {
+    expect(effortRatio(input(5, 91, 10 * H))).toBeCloseTo(9.1);
+    expect(effortRatio(input(5, 91, 0, 0))).toBeNull();
+    expect(effortRatio(input(5, 91, 0, 3))).toBeNull();
+  });
+
+  it('合計に入れた判定済みが下限に届かなければ出さず、理由を分ける', () => {
+    const min = EFFORT_RATIO_MIN_SESSIONS;
+    expect(gatedEffortRatio(input(min, 91, 10 * H))).toEqual({ ratio: expect.closeTo(9.1), why: null });
+    const few = gatedEffortRatio(input(min - 1, 91, 10 * H));
+    expect(few).toEqual({ ratio: null, why: 'few' });
+    expect(ratioWhyText(few, min - 1)).toBe(`判定済みが ${min - 1} 件のため、比は出していません(下限 ${min} 件)。`);
+    expect(gatedEffortRatio(input(0, 0, 10 * H))).toEqual({ ratio: null, why: 'none' });
+    expect(gatedEffortRatio(input(min, 91, 0, 0))).toEqual({ ratio: null, why: 'noActive' });
+    expect(ratioWhyText(gatedEffortRatio(input(min, 91, 10 * H)), min)).toBe('');
+  });
+
+  it('確信度の低い推定は数に入れない(集計の humanSessions で下限を見る)', () => {
+    const session = (id: number, confidence: number): SessionSummary =>
+      ({
+        id: String(id),
+        activeMs: H,
+        tokens: { output: 0, input: null, premiumRequests: null, nanoAiu: null },
+        judgment: { hours: 10, low: 5, high: 20, confidence },
+      }) as unknown as SessionSummary;
+    const min = EFFORT_RATIO_MIN_SESSIONS;
+    // 下限ちょうどの数だが、1 件が確信度の低い推定: 合計に入るのは min - 1 件なので出さない
+    const xs = [...Array.from({ length: min - 1 }, (_, i) => session(i, 0.6)), session(99, 0.2)];
+    const b = bucket('all', '全体', xs.map(fill));
+    expect(b.judgedSessions).toBe(min);
+    expect(b.humanSessions).toBe(min - 1);
+    expect(gatedEffortRatio(b).why).toBe('few');
+    const ok = bucket('all', '全体', [...xs, session(100, 0.6)].map(fill));
+    expect(gatedEffortRatio(ok).ratio).toBeCloseTo(10);
+  });
+
+  it('表示の丸め: 9.1 倍、100 時間以上は整数、ごく小さい値は 0 と書かない', () => {
+    expect(ratioText(9.149)).toBe('9.1 倍');
+    expect(ratioText(null)).toBe('—');
+    expect(hoursText(968.76)).toBe('969 時間');
+    expect(hoursText(37.1)).toBe('37.1 時間');
+    expect(hoursText(0.16)).toBe('0.16 時間');
+    expect(hoursText(0.001)).toBe('0.01 時間未満');
+    expect(hoursText(0)).toBe('0 時間');
+    expect(hoursRangeText(598.2, 1255.4)).toBe('598〜1,255 時間');
+  });
+});
+
+/** bucket() が読む項目を最小限で埋める(テスト用の架空のセッション) */
+function fill(s: SessionSummary): SessionSummary {
+  const base: Record<string, unknown> = {
+    turns: 0,
+    autopilotContinuations: 0,
+    tools: { total: 0, internal: 0 },
+    lines: { added: 0, removed: 0, source: 'none' },
+    skills: {},
+    agents: { total: 0, failed: 0 },
+    hooks: { total: 0 },
+    instructions: {},
+    wiki: null,
+    friction: { compactions: 0, aborts: 0, errors: 0, permissionRequests: 0, askUser: 0, modelChanges: 0, modeChanges: 0, toolFailures: 0, subagentFailures: 0 },
+    durationMs: 0,
+    createdAt: '2026-10-01T00:00:00Z',
+    updatedAt: null,
+    turnVerdicts: [],
+  };
+  return { ...base, ...s } as unknown as SessionSummary;
+}

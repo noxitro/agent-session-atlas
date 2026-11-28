@@ -262,7 +262,8 @@ describe('集計する人が見る列と行', () => {
     expect(await page.locator('#projects thead').innerText()).not.toContain('採用率');
     for (const width of [390]) {
       await page.setViewportSize({ width, height: 900 });
-      expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')).toBe(true);
+      // 月別推移などのグラフは、幅を測ってから(ResizeObserver の次の描画で)描き直すので、描き直した後の幅で確かめる
+      await expect.poll(() => page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')).toBe(true);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   });

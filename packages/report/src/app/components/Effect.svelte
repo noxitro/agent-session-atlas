@@ -1,0 +1,468 @@
+<script lang="ts">
+  import type { Aggregate } from '../../lib/aggregate.ts';
+  import { dateTime, dec, duration, int, percent } from '../../lib/format.ts';
+  import { backendLabel } from '../../lib/judgment-labels.ts';
+  import { judgeHint } from '../../lib/hints.ts';
+  import { EFFORT_RATIO_MIN_SESSIONS, gatedEffortRatio, hoursRangeText, hoursText, ratioText, ratioWhyText } from '../../lib/effort-ratio.ts';
+  import { doneAtSourceText, hours, msHours, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
+  import type { ReportData, TasksReport } from '../../lib/types.ts';
+  import Explain from './Explain.svelte';
+
+  // 概況の最初の節「AI の効果(推定)」。推定人手工数と、同じセッションの AI の実働を同じ物差しの棒で並べ、その比を主役の数字にする。
+  // 値はどれも絞り込み後の集計(agg)から。管理ツールのタスクの組だけは集計したときの値(tasks.summary)をそのまま出す(タスクの節と同じ)。
+  // AI の変更の残存は LLM の判定と別の数なので、ここには混ぜない(AGENTS.md)
+  let {
+    agg,
+    judged,
+    meta,
+    editable = false,
+    tasks = null,
+  }: {
+    agg: Aggregate;
+    judged: boolean;
+    meta: ReportData['judgments'];
+    /** serve から開き、判定のボタンがある(案内の文を分ける) */
+    editable?: boolean;
+    tasks?: TasksReport | null;
+  } = $props();
+
+  const o = $derived(agg.overall);
+  const H = 3_600_000;
+  /** どの形で出すか: 比まで出す / 推定はあるが比は下限などで出さない / 未判定 / この絞り込みに判定済みが無い / どれも確信度の低い推定 */
+  const mode = $derived.by((): 'estimate' | 'unjudged' | 'none-in-filter' | 'uncertain' => {
+    if (!judged) return 'unjudged';
+    if (o.judgedSessions === 0) return meta.items > 0 ? 'none-in-filter' : 'unjudged';
+    if (o.humanSessions === 0) return 'uncertain';
+    return 'estimate';
+  });
+  const gated = $derived(gatedEffortRatio(o));
+  /** 但し書きの札があるか(偏り・確信度の低い推定・中央値。推定のあるときだけ) */
+  const hasChips = $derived(mode === 'estimate' && (!!o.humanSkew || o.humanUncertain.sessions > 0 || o.humanMedian != null));
+  const aiH = $derived(o.judgedAi.activeMs / H);
+  /** 物差しの最大(幅の上端が収まるように) */
+  const max = $derived(Math.max(o.humanHigh, o.humanHours, aiH) || 1);
+  const pct = (v: number, m: number): number => Math.max(0, Math.min(100, (v / m) * 100));
+  /** 棒の幅。0 より大きい値は、物差しに比べて小さくても 2px は描く(0 と、ごく小さい値を分ける) */
+  const w = (v: number, m: number): string => (v > 0 ? `max(2px, ${pct(v, m)}%)` : '0');
+  const provenance = $derived(`判定: ${backendLabel(meta.backend)}${meta.model ? `・${meta.model}` : ''}${meta.ranAt ? `・${dateTime(meta.ranAt)}` : ''}`);
+  const coverShare = $derived(o.sessions > 0 ? o.judgedSessions / o.sessions : 0);
+  const unjudged = $derived(Math.max(0, o.sessions - o.judgedSessions));
+  const barsLabel = $derived(
+    `人手でやった場合の推定 ${hoursText(o.humanHours)}(幅 ${hoursRangeText(o.humanLow, o.humanHigh)})、AI の実働 ${hoursText(aiH)}(実働の記録あり ${o.judgedAi.activeKnown} / ${o.humanSessions} セッション)。` +
+      (gated.ratio != null ? `推定人手工数 ÷ AI の実働は ${ratioText(gated.ratio)}。` : ratioWhyText(gated, o.humanSessions)),
+  );
+
+  // 管理ツールのタスクの組(比べられる完了タスクの 3 つの時間。比は出さない)
+  const ts = $derived(tasks?.summary ?? null);
+  const taskWh = $derived(tasks ? workHoursText(tasks.workHours) : '');
+  const taskBars = $derived.by(() => {
+    if (!ts || !ts.included) return null;
+    const work = ts.workMs / H;
+    const human = ts.humanHours;
+    const ai = ts.aiActiveMs / H;
+    return { work, human, ai, max: Math.max(work, human, ai) || 1 };
+  });
+  const taskLabel = $derived(ts && taskBars ? `タスクの所要 ${msHours(ts.workMs)}、推定人手工数 ${hours(ts.humanHours)}、AI の実働 ${msHours(ts.aiActiveMs)}(比べられる完了タスク ${ts.included} 件の合計)` : '');
+</script>
+
+<section class="section effect" id="effect" aria-labelledby="effect-h" data-state={mode === 'estimate' ? (gated.ratio != null ? 'ratio' : gated.why) : mode} data-testid="effect">
+  <div class="section-head explained">
+    <h2 id="effect-h">AI の効果(推定)</h2>
+    <Explain of="AI の効果(推定)" testid="effect-explain">
+      <p>推定人手工数は、同じ成果を人が AI なしで出す場合の時間を LLM に推定させた値です(推定であり実測ではありません)。AI の実働は記録から数えた、同じセッションの実働時間です。</p>
+      <p>未判定のセッションは両側の比較から除いています。比は、合計に入れた判定済みセッションが {int(EFFORT_RATIO_MIN_SESSIONS)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。</p>
+      <p>確信度の低い推定は、合計にも比にも入れていません。それぞれの値は、セッション一覧と詳細ページにそのまま出ています。</p>
+    </Explain>
+  </div>
+
+  <div class="card">
+    <div class="main">
+      <div class="hero">
+        <span class="hero-k">推定人手工数 ÷ AI の実働</span>
+        {#if mode === 'estimate'}
+          {#if gated.ratio != null}
+            <span class="hero-v" data-testid="effect-ratio">{ratioText(gated.ratio)}</span>
+          {:else}
+            <span class="hero-v off" data-testid="effect-ratio">—</span>
+            <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o.humanSessions)}</p>
+          {/if}
+          <p class="hero-note">LLM の推定で、実測ではありません。1 を超えるほど、人手より短い時間で済んだと推定されます。</p>
+          <p class="hero-src">{provenance}</p>
+        {:else if mode === 'unjudged'}
+          <span class="hero-v off" data-testid="effect-ratio">未判定</span>
+          <p class="hero-note" data-testid="effect-unjudged">LLM による推定はまだありません。{judgeHint('工数', { editable })}{#if editable}Copilot の AI クレジットを使う方法と、M365 Copilot などのチャットに貼る方法があります。{/if}</p>
+        {:else if mode === 'none-in-filter'}
+          <span class="hero-v off" data-testid="effect-ratio">—</span>
+          <p class="hero-note" data-testid="effect-none">この絞り込みには判定済みのセッションがありません(判定済み {int(meta.items)} セッション)。</p>
+          <p class="hero-src">{provenance}</p>
+        {:else}
+          <span class="hero-v off" data-testid="effect-ratio">—</span>
+          <p class="hero-note" data-testid="effort-uncertain">LLM の推定。判定済み {int(o.judgedSessions)} セッションはどれも確信度の低い推定(計 {dec(o.humanUncertain.hours)} 時間)なので、合計にしていません</p>
+          <p class="hero-src">{provenance}</p>
+        {/if}
+      </div>
+
+      <div class="right">
+        {#if mode === 'estimate'}
+          <div class="bars" role="img" aria-label={barsLabel} data-testid="effect-bars">
+            <div class="row">
+              <span class="name">人手でやった場合(LLM の推定)<span class="est-tag">推定</span></span>
+              <span class="track">
+                <span class="bar est" style="width:{w(o.humanHours, max)}"></span>
+                <span class="whisker" style="left:{pct(o.humanLow, max)}%;width:{pct(o.humanHigh, max) - pct(o.humanLow, max)}%"></span>
+              </span>
+              <span class="val"><strong data-testid="effect-human">{hoursText(o.humanHours)}</strong><span class="sub">幅 {hoursRangeText(o.humanLow, o.humanHigh)}</span></span>
+            </div>
+            <div class="row">
+              <span class="name">AI の実働(記録)</span>
+              <span class="track"><span class="bar rec" style="width:{w(aiH, max)}"></span></span>
+              <span class="val"><strong data-testid="effect-ai">{hoursText(aiH)}</strong><span class="sub">実働の記録あり {int(o.judgedAi.activeKnown)} / {int(o.humanSessions)}</span></span>
+            </div>
+          </div>
+        {:else}
+          <div class="ai-only">
+            <span class="name">AI の実働(記録)</span>
+            <strong class="ai-total" data-testid="effect-ai-total">{duration(o.activeMs, '—')}</strong>
+            <span class="sub">表示中 {int(o.sessions)} セッションの合計。人手の推定が無いので、対比の棒は描いていません</span>
+          </div>
+        {/if}
+
+        {#if judged && meta.items > 0}
+          <div class="cover" data-testid="effect-cover">
+            <span class="cover-k">推定が覆う範囲</span>
+            <span class="band" aria-hidden="true"><span class="band-fill" style="width:{pct(coverShare, 1)}%"></span></span>
+            <span class="cover-v">判定済み <strong>{int(o.judgedSessions)}</strong> / {int(o.sessions)} セッション({percent(o.judgedSessions, o.sessions)}){#if unjudged > 0}。未判定の {int(unjudged)} セッションは比べていません{/if}</span>
+          </div>
+        {/if}
+
+        {#if judged && meta.items > 0}
+          <!-- 但し書きの札(あるときだけ)と、右端に内訳へのリンク -->
+          <div class="notes-row">
+          {#if hasChips}
+          <ul class="chips">
+            {#if mode === 'estimate' && o.humanSkew}
+              <li class="chip">
+                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.8 15 14H1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /><path d="M8 6.2v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><circle cx="8" cy="11.8" r="0.9" fill="currentColor" /></svg>
+                <span><span class="sr-only">注意: </span><span data-testid="effort-skew">合計の {percent(o.humanSkew.hours, o.humanHours)} は上位 {int(o.humanSkew.sessions)} セッションの推定です</span></span>
+              </li>
+            {/if}
+            {#if mode === 'estimate' && o.humanUncertain.sessions > 0}
+              <li class="chip"><span data-testid="effort-uncertain">確信度の低い推定 {int(o.humanUncertain.sessions)} セッション(計 {dec(o.humanUncertain.hours)} 時間)は入れていません</span></li>
+            {/if}
+            {#if mode === 'estimate' && o.humanMedian != null}
+              <li class="chip">中央値 {dec(o.humanMedian)} 時間 / セッション</li>
+            {/if}
+          </ul>
+          {/if}
+          <p class="more"><a href="#judgments">プロジェクトごとの内訳<span aria-hidden="true"> →</span></a></p>
+          </div>
+        {/if}
+        {#if ts}
+          <!-- 管理ツールのタスクの工数: 比べられる完了タスクの 3 つの時間を同じ物差しで並べる。値はタスクの節と同じ summary で、比は出さない -->
+          <div class="tasks" data-testid="cover-tasks">
+            <div class="section-head explained tasks-head">
+              <h3 class="tasks-h">管理ツールのタスクの工数(比べられる完了タスク <span data-testid="cover-tasks-included">{int(ts.included)}</span> 件)</h3>
+              <Explain of="管理ツールのタスクの工数" testid="cover-tasks-more">
+                <p>タスクの所要は稼働時間帯({taskWh})に入る時間で、並行して進めたタスクにはそれぞれに同じ時間が入るので、合計が実際の勤務時間を超えることがあります。タスクごとの値は<a href="#tasks">管理ツールのタスク</a>にあります。</p>
+              </Explain>
+            </div>
+            {#if taskBars}
+              <div class="bars" role="img" aria-label={taskLabel}>
+                <div class="row">
+                  <span class="name"><a href="glossary.html#task-work-hours">タスクの所要</a>(記録)</span>
+                  <span class="track"><span class="bar task" style="width:{w(taskBars.work, taskBars.max)}"></span></span>
+                  <span class="val"><strong data-testid="cover-tasks-work">{msHours(ts.workMs)}</strong></span>
+                </div>
+                <div class="row">
+                  <span class="name">推定人手工数<span class="est-tag">推定</span></span>
+                  <span class="track"><span class="bar est" style="width:{w(taskBars.human, taskBars.max)}"></span></span>
+                  <span class="val"><strong data-testid="cover-tasks-human">{hours(ts.humanHours)}</strong></span>
+                </div>
+                <div class="row">
+                  <span class="name">AI の実働(記録)</span>
+                  <span class="track"><span class="bar rec" style="width:{w(taskBars.ai, taskBars.max)}"></span></span>
+                  <span class="val"><strong data-testid="cover-tasks-active">{msHours(ts.aiActiveMs)}</strong></span>
+                </div>
+              </div>
+            {:else}
+              <!-- 比べられる完了タスクが 0 件: 棒は描かず、3 つの時間を「—」で 1 行に並べる -->
+              <p class="tasks-zero"><span><a href="glossary.html#task-work-hours">タスクの所要</a> <strong class="off" data-testid="cover-tasks-work">—</strong></span><span>推定人手工数 <strong class="off" data-testid="cover-tasks-human">—</strong></span><span>AI の実働 <strong class="off" data-testid="cover-tasks-active">—</strong></span></p>
+            {/if}
+            <p class="tasks-note" data-testid="cover-tasks-note">{#if ts.included}比べられる完了タスクの合計{#if doneAtSourceText(ts.includedSources)}<span data-testid="cover-tasks-sources">({doneAtSourceText(ts.includedSources)})</span>{/if}。{:else}<span data-testid="cover-tasks-why">{taskIncludedNote(ts)}</span>。{/if}集計したときの値で、上の絞り込みに従いません。</p>
+          </div>
+        {/if}
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* 概況の最初の節。タブの帯のすぐ下なので、節の間の既定より上を詰める(最初の 1 画面に主役の枠と指標の 4 枚を収める) */
+  .effect {
+    margin-top: 16px;
+  }
+  /* 主役の枠: 1 枚の面。広い幅では左に主役の数字、右に対比の棒(4 : 8)。狭い幅は縦に並べる */
+  .card {
+    container-type: inline-size;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card);
+    padding: 18px 24px;
+  }
+  .main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px 32px;
+  }
+  @container (min-width: 700px) {
+    .main {
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    }
+  }
+  .hero {
+    min-width: 0;
+  }
+  .hero-k {
+    display: block;
+    font-size: var(--fs-note);
+    color: var(--ink-2);
+  }
+  /* この画面でいちばん大きい字(1 画面に 1 つ)。等幅数字にしない */
+  .hero-v {
+    display: block;
+    margin-top: 2px;
+    font-size: var(--fs-hero);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  /* 比を出さないときの「—」「未判定」は、主役の大きさにしない(空の値を大きな字で見せない) */
+  .hero-v.off {
+    font-size: var(--fs-metric);
+    color: var(--ink-3);
+    letter-spacing: 0;
+    line-height: 1.25;
+  }
+  .hero-why,
+  .hero-note {
+    margin: 8px 0 0;
+    font-size: 0.8125rem;
+    color: var(--ink-2);
+    max-width: 44ch;
+  }
+  .hero-why {
+    color: var(--ink);
+  }
+  .hero-src {
+    margin: 6px 0 0;
+    font-size: var(--fs-note);
+    color: var(--ink-3);
+    overflow-wrap: anywhere;
+  }
+  .right {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* 対比の棒: 名前 | 棒 | 値 の 3 列。値は墨の字(系列の色を字に付けない) */
+  .bars {
+    container-type: inline-size;
+    display: grid;
+    gap: 6px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px 12px;
+    align-items: center;
+  }
+  @container (min-width: 520px) {
+    .row {
+      grid-template-columns: 16.5em minmax(0, 1fr) 13em;
+    }
+  }
+  .name {
+    font-size: 0.8125rem;
+    color: var(--ink);
+    min-width: 0;
+  }
+  .name a {
+    color: inherit;
+    text-decoration-color: var(--rule-strong);
+  }
+  .name a:hover {
+    color: var(--accent);
+  }
+  .track {
+    position: relative;
+    display: block;
+    height: 20px;
+  }
+  /* 棒の根元は直角、値の側の端だけ角 4px */
+  .bar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-radius: 0 4px 4px 0;
+    transition: var(--bar-move);
+  }
+  .bar.rec {
+    background: var(--s1);
+  }
+  .bar.task {
+    background: var(--s3);
+  }
+  /* 推定: 淡い塗りと、推定の色の細い線(淡い塗りだけでは地との差が小さいため) */
+  .bar.est {
+    background: var(--est-wash);
+    border: 1px solid var(--s2);
+    border-left: 0;
+  }
+  /* 推定の幅(low〜high)のひげ: 細い横線と両端の短い縦線 */
+  .whisker {
+    position: absolute;
+    top: 50%;
+    height: 12px;
+    transform: translateY(-50%);
+    border-left: 1.5px solid var(--s2);
+    border-right: 1.5px solid var(--s2);
+    transition:
+      left 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      width 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .whisker::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    border-top: 1.5px solid var(--s2);
+    transform: translateY(-50%);
+  }
+  .val {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    min-width: 0;
+  }
+  .val strong {
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .sub {
+    font-size: var(--fs-note);
+    color: var(--ink-3);
+  }
+  .ai-only {
+    display: grid;
+    gap: 2px;
+  }
+  .ai-total {
+    font-size: var(--fs-field);
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  /* 推定が覆う範囲: 判定済み ÷ 表示中のセッションの細い帯 */
+  .cover {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    font-size: var(--fs-note);
+    color: var(--ink-2);
+  }
+  .cover-k {
+    color: var(--ink-2);
+  }
+  .band {
+    position: relative;
+    flex: 0 1 200px;
+    min-width: 80px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--rule);
+    overflow: clip;
+  }
+  .band-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    /* 覆う範囲は系列ではなく割合なので、系列の色(青・橙)を使わず墨で塗る(橙の濃い塗りは、人手の推定の値にも注意の色にも見える) */
+    background: var(--ink-2);
+    border-radius: 4px;
+    transition: var(--bar-move);
+  }
+  .cover-v strong {
+    color: var(--ink);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .notes-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .more {
+    margin: 0 0 0 auto;
+    font-size: 0.8125rem;
+  }
+  .tasks-zero {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 20px;
+    margin: 0;
+    font-size: 0.8125rem;
+  }
+  .tasks-zero a {
+    color: inherit;
+    text-decoration-color: var(--rule-strong);
+  }
+  .tasks-zero .off {
+    color: var(--ink-3);
+    font-weight: 600;
+  }
+  .more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+  }
+
+  /* タスクの組: 主役の枠の下段(棒の列の下)。細い線で区切る */
+  .tasks {
+    padding-top: 8px;
+    border-top: 1px solid var(--rule);
+    display: grid;
+    gap: 6px;
+  }
+  .tasks-head {
+    margin-bottom: 0;
+  }
+  .tasks-h {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .tasks-note {
+    margin: 0;
+    font-size: var(--fs-note);
+    color: var(--ink-3);
+  }
+  @media (max-width: 720px) {
+    .card {
+      padding: 16px;
+    }
+  }
+</style>
