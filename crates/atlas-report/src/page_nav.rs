@@ -131,7 +131,7 @@ pub fn code_meta(stamp: &str) -> String {
 /// 詳細・用語・改善点・指示文のページで同じ形
 pub fn page_head(stamp: &str, title: &str, style: &str) -> String {
     format!(
-        "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<meta name=\"atlas-token\" content=\"__ATLAS_TOKEN__\">\n{}\n<meta name=\"theme-color\" content=\"#f3f5f3\" media=\"(prefers-color-scheme: light)\">\n<meta name=\"theme-color\" content=\"#0e1110\" media=\"(prefers-color-scheme: dark)\">\n<title>{title}</title>\n<script>try{{var t=localStorage.getItem('atlas-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}}catch(e){{}}</script>\n<style>{style}</style>\n</head>\n",
+        "<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<meta name=\"atlas-token\" content=\"__ATLAS_TOKEN__\">\n{}\n<meta name=\"theme-color\" content=\"#f4f5f7\" media=\"(prefers-color-scheme: light)\">\n<meta name=\"theme-color\" content=\"#0e1014\" media=\"(prefers-color-scheme: dark)\">\n<title>{title}</title>\n<script>try{{var t=localStorage.getItem('atlas-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}}catch(e){{}}</script>\n<style>{style}</style>\n</head>\n",
         code_meta(stamp)
     )
 }

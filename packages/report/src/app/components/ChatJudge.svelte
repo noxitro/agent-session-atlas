@@ -480,6 +480,7 @@
     font-size: 0.8125rem;
     background: var(--warn-wash);
     border: 1px solid var(--warn);
+    border-radius: var(--r-ctl);
   }
   .note p {
     margin: 0;
@@ -513,8 +514,10 @@
     width: 1.5em;
     height: 1.5em;
     font-size: 0.75rem;
-    color: var(--surface);
-    background: var(--form);
+    font-weight: 600;
+    color: var(--ink-2);
+    background: var(--surface-2);
+    border: 1px solid var(--rule-strong);
     border-radius: 50%;
     font-variant-numeric: tabular-nums;
   }
@@ -529,36 +532,17 @@
     gap: 8px;
     margin-top: 6px;
   }
-  .btn {
-    min-height: 32px;
-  }
-  a.btn {
-    display: inline-flex;
-    align-items: center;
-    text-decoration: none;
-  }
-  .btn.primary {
-    background: var(--form);
-    color: var(--surface);
-  }
-  .btn.primary:hover {
-    background: var(--form);
-    text-decoration: underline;
-  }
-  .btn.primary:disabled {
-    background: var(--surface);
-    color: var(--ink-3);
-    text-decoration: none;
-  }
+  /* ボタンの形と主ボタン(.primary)は base.css の .btn */
   .request {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
     margin-top: 10px;
-    padding: 6px 8px;
-    background: var(--form-wash);
+    padding: 8px 10px;
+    background: var(--surface-2);
     border: 1px solid var(--rule);
+    border-radius: var(--r-ctl);
   }
   .request code {
     flex: 1 1 16em;
@@ -569,9 +553,10 @@
   }
   .auto {
     margin-top: 12px;
-    padding: 8px 10px;
+    padding: 10px 12px;
     font-size: 0.8125rem;
     border: 1px solid var(--rule);
+    border-radius: var(--r-ctl);
   }
   .auto h4 {
     margin: 0 0 4px;
@@ -601,28 +586,27 @@
     outline: none;
   }
   .ok:focus-visible {
-    outline: 2px solid var(--form);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   .copied {
     margin: 4px 0 0;
     min-height: 1.2em;
     font-size: 0.75rem;
-    color: var(--form);
+    color: var(--ink-2);
   }
   .list {
     margin-top: 6px;
     font-size: 0.8125rem;
   }
   .list summary {
-    color: var(--form);
+    color: var(--accent);
     min-height: 24px;
   }
   .list .table-scroll {
     max-height: 14rem;
     overflow-y: auto;
     margin-top: 4px;
-    border: 1px solid var(--rule);
   }
   .list table {
     width: 100%;
@@ -638,10 +622,10 @@
   .list th {
     position: sticky;
     top: 0;
-    font-size: 0.6875rem;
-    font-weight: normal;
-    color: var(--form);
-    background: var(--surface);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ink-2);
+    background: var(--surface-2);
   }
   .list .num {
     text-align: right;
@@ -664,7 +648,7 @@
     line-height: 26px;
     padding: 2px 4px;
     font: inherit;
-    color: var(--form);
+    color: var(--accent);
     background: none;
     border: 0;
     cursor: pointer;
@@ -701,16 +685,17 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 0;
+    border-radius: var(--r-ctl);
     resize: vertical;
   }
   textarea[aria-invalid='true'] {
     border-color: var(--warn);
   }
+  /* 取り込めたことの知らせ。文があるので色だけに頼らない */
   .ok {
     margin: 8px 0 0;
     font-size: 0.8125rem;
-    color: var(--form);
+    color: var(--good);
   }
   .err {
     margin: 8px 0 0;

@@ -121,9 +121,6 @@
     gap: 6px;
     flex-wrap: wrap;
   }
-  .job-actions .btn {
-    padding: 2px 10px;
-  }
   .judge-dialog {
     width: min(42rem, calc(100vw - 32px));
     max-height: calc(100vh - 32px);
@@ -134,13 +131,13 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--rule-strong);
-    border-top: 3px solid var(--form);
+    border-radius: var(--r-card);
   }
   .method {
     margin-top: 10px;
   }
   .judge-dialog::backdrop {
-    background: rgba(14, 17, 16, 0.45);
+    background: rgba(14, 16, 20, 0.45);
   }
   .head {
     display: flex;
@@ -151,7 +148,7 @@
     border-bottom: 1px solid var(--rule);
   }
   .judge-dialog h2 {
-    font-size: 1.0625rem;
+    font-size: 1rem;
   }
   .head .close {
     flex: none;
@@ -171,8 +168,9 @@
   .fld .k {
     display: block;
     padding: 0;
-    font-size: 0.6875rem;
-    color: var(--form);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ink-2);
     margin-bottom: 2px;
   }
   .opt {
@@ -185,7 +183,6 @@
   }
   .opt input {
     margin: 0;
-    accent-color: var(--form);
   }
   .both {
     margin: 2px 0 0;

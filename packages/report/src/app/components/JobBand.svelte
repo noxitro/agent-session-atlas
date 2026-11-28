@@ -104,28 +104,33 @@
   .job-band {
     display: none;
   }
+  /* 処理の帯は本文の上の角の丸い面。実行中・完了は面の地、失敗・中止は注意の地(言葉で状態を書くので色だけに頼らない) */
   .job-band.show {
     display: block;
-    background: var(--form-wash);
-    border-bottom: 1px solid var(--form);
+    margin-top: 12px;
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-card);
   }
   /* 実行中と完了(「再読み込み」)は、読み進めても見えるよう上に貼る。失敗・中止はログを開くので貼らない(本文を覆わない) */
   .job-band.stick {
     position: sticky;
-    top: var(--topbar-h, 0px);
+    top: calc(var(--topbar-h, 0px) + 8px);
     z-index: 5;
   }
   .job-band.warn {
     background: var(--warn-wash);
-    border-bottom-color: var(--warn);
+    border-color: var(--warn);
   }
   .band-in {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 16px;
-    padding-top: 6px;
-    padding-bottom: 6px;
+  }
+  /* 帯の中の余白。.content の中の .wrap は広い幅で左右の余白が 0 になるので、面の内側の余白をここで取る */
+  .job-band .wrap {
+    padding: 10px 16px;
   }
   .msg {
     flex: 1 1 32em;
@@ -137,16 +142,6 @@
   .acts {
     display: flex;
     gap: 6px;
-  }
-  .acts .btn {
-    padding: 2px 10px;
-  }
-  .btn.primary {
-    background: var(--form);
-    color: var(--surface);
-  }
-  .btn.primary:hover {
-    text-decoration: underline;
   }
   .last {
     flex-basis: 100%;
@@ -160,13 +155,17 @@
   }
   .log {
     flex-basis: 100%;
-    --job-log-summary: var(--form);
+    --job-log-summary: var(--accent);
   }
   .err {
     margin: 0;
-    padding-top: 6px;
-    padding-bottom: 6px;
     font-size: 0.8125rem;
     color: var(--ink);
+  }
+  @media (max-width: 767px) {
+    .job-band.show {
+      margin-left: 12px;
+      margin-right: 12px;
+    }
   }
 </style>

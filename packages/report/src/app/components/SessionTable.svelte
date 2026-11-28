@@ -498,7 +498,7 @@
     gap: 8px 16px;
     flex-wrap: wrap;
     padding: 8px 0;
-    border-bottom: 1px solid var(--rule);
+    margin-bottom: 4px;
     font-size: 0.8125rem;
   }
   .sel-count {
@@ -515,9 +515,9 @@
     font-variant-numeric: tabular-nums;
   }
   .sel-count .tag.on {
-    border-color: var(--form);
-    color: var(--form);
-    background: var(--form-wash);
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-wash);
   }
   .sel-count .why {
     font-size: 0.75rem;
@@ -527,9 +527,6 @@
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
-  }
-  .sel-actions .btn {
-    padding: 3px 10px;
   }
   /* チェック欄(表の左端。行全体をクリックの的にはしない: 名前はリンクで、誤って開くのを避ける) */
   .chk {
@@ -550,10 +547,10 @@
     width: 16px;
     height: 16px;
     margin: 0;
-    accent-color: var(--form);
   }
+  /* チェックした行は選択の地(チェックの印と件数の文字があるので、色だけに頼らない) */
   tr.picked td {
-    background: var(--form-wash);
+    background: var(--select);
   }
 
   .fld {
@@ -561,9 +558,9 @@
   }
   .fld .k {
     display: block;
-    font-size: 0.6875rem;
-    color: var(--form);
-    margin-bottom: 2px;
+    font-size: 0.75rem;
+    color: var(--ink-2);
+    margin-bottom: 4px;
   }
   .fld input {
     font: inherit;
@@ -571,9 +568,9 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 0;
-    padding: 3px 6px;
-    height: 30px;
+    border-radius: var(--r-ctl);
+    padding: 3px 8px;
+    height: 32px;
     width: 16em;
     max-width: 100%;
   }

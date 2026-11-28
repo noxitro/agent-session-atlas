@@ -312,7 +312,7 @@
     display: inline-block;
     min-height: 24px;
     padding: 2px 0;
-    color: var(--form);
+    color: var(--accent);
     overflow-wrap: anywhere;
   }
   tr.current .link {

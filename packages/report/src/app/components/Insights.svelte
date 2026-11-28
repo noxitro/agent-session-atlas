@@ -356,7 +356,7 @@
 
 <style>
   .group {
-    margin: 14px 0 6px;
+    margin: 24px 0 8px;
     font-size: 0.8125rem;
     font-weight: 600;
     color: var(--ink-2);
@@ -364,16 +364,16 @@
   .group:first-of-type {
     margin-top: 0;
   }
+  /* 箱は角の丸い面を 16px の間で並べる */
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
-    border-top: 1px solid var(--rule-strong);
-    border-left: 1px solid var(--rule);
+    gap: var(--gap-grid);
   }
   .box {
-    padding: 10px 12px 12px;
-    border-right: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
+    padding: var(--pad-card);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card);
     background: var(--surface);
     min-width: 0;
   }
@@ -415,7 +415,7 @@
     min-height: 24px;
     padding: 2px 0;
     font: inherit;
-    color: var(--form);
+    color: var(--accent);
     text-align: left;
     background: none;
     border: 0;
@@ -458,7 +458,7 @@
   .box h3 {
     margin: 0 0 4px;
     font-size: 0.875rem;
-    color: var(--form);
+    color: var(--ink);
   }
   .basis {
     margin: 0 0 6px;
@@ -488,13 +488,14 @@
     white-space: nowrap;
   }
   table.small {
-    margin-top: 6px;
+    margin-top: 8px;
     font-size: 0.75rem;
   }
+  /* 表の題は表の枠の内側の上に入るので、セルと同じ左右の余白を取る */
   caption.cap {
     caption-side: top;
     text-align: left;
-    padding: 0 0 2px;
+    padding: 8px 12px 4px;
     color: var(--ink-2);
   }
 </style>

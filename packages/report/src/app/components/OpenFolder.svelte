@@ -282,9 +282,6 @@
 </dialog>
 
 <style>
-  .open {
-    padding: 2px 10px;
-  }
   .folders-dialog {
     width: min(44rem, calc(100vw - 32px));
     max-height: calc(100vh - 32px);
@@ -294,10 +291,10 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--rule-strong);
-    border-top: 3px solid var(--form);
+    border-radius: var(--r-card);
   }
   .folders-dialog::backdrop {
-    background: rgba(14, 17, 16, 0.45);
+    background: rgba(14, 16, 20, 0.45);
   }
   .head {
     display: flex;
@@ -309,7 +306,7 @@
   }
   h2 {
     margin: 0;
-    font-size: 1.0625rem;
+    font-size: 1rem;
   }
   .head .close {
     flex: none;
@@ -396,7 +393,7 @@
   }
   .ops a,
   .cur a {
-    color: var(--form);
+    color: var(--accent);
   }
   .add {
     display: flex;
@@ -408,8 +405,9 @@
   .found {
     margin-top: 10px;
     padding: 10px 12px;
-    background: var(--form-wash);
+    background: var(--surface-2);
     border: 1px solid var(--rule);
+    border-radius: var(--r-ctl);
   }
   .fld {
     margin: 0;
@@ -423,20 +421,21 @@
   }
   .fld .k {
     display: block;
-    font-size: 0.6875rem;
-    color: var(--form);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ink-2);
     margin-bottom: 2px;
   }
   .fld input {
     font: inherit;
     font-size: 0.875rem;
     width: 100%;
-    height: 30px;
-    padding: 3px 6px;
+    height: 32px;
+    padding: 3px 8px;
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 0;
+    border-radius: var(--r-ctl);
   }
   /* 既定の placeholder の色は、ダークの面の上で読みにくい */
   .fld input::placeholder {
@@ -455,26 +454,11 @@
     gap: 8px;
     margin-top: 12px;
   }
-  .actions .btn,
-  .add .btn {
-    min-height: 30px;
-  }
-  .btn.primary {
-    background: var(--form);
-    color: var(--surface);
-  }
-  .btn.primary:hover {
-    text-decoration: underline;
-  }
-  .btn.primary:disabled {
-    background: var(--surface);
-    color: var(--ink-3);
-    text-decoration: none;
-  }
+  /* ボタンの形と主ボタン(.primary)は base.css の .btn */
   .link {
     font: inherit;
     font-size: 0.8125rem;
-    color: var(--form);
+    color: var(--accent);
     background: none;
     border: 0;
     padding: 2px 0;

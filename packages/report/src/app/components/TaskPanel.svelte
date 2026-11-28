@@ -270,9 +270,9 @@
   .nw {
     overflow-wrap: anywhere;
   }
-  /* 数の欄の組のすぐ下に続ける(罫を二重にしない) */
+  /* 工数の組は、数の組の下に間を空けた別の面(狭い幅でも 2 つの工数が隣り合うよう、組を分けている) */
   .fields.efforts {
-    border-top: 0;
+    margin-top: var(--gap-grid);
   }
   /* 狭い幅(2 列)では 3 つ目の欄を横に伸ばす(空欄を残さない。要点の枠と同じ考え方) */
   @media (max-width: 720px) {
@@ -282,12 +282,13 @@
   }
   .task-warn {
     margin: 0 0 8px;
-    padding: 6px 10px;
+    padding: 8px 12px;
     max-width: 75ch;
     font-size: 0.8125rem;
     color: var(--ink);
     background: var(--warn-wash);
     border: 1px solid var(--warn);
+    border-radius: var(--r-ctl);
     overflow-wrap: anywhere;
   }
   .defs {
@@ -329,7 +330,7 @@
     display: inline-block;
     min-height: 24px;
     padding: 2px 0;
-    color: var(--form);
+    color: var(--accent);
   }
   .plain {
     display: inline-block;

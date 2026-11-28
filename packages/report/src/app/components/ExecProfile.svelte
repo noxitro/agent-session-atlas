@@ -263,23 +263,23 @@
 </section>
 
 <style>
+  /* 箱は角の丸い面を 16px の間で並べる。隣の箱の高さに揃うので、片側に空きが出ることがある */
   .panels {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
-    border-top: 1px solid var(--rule-strong);
-    border-left: 1px solid var(--rule);
-    background: var(--surface);
+    gap: var(--gap-grid);
   }
   .panel {
-    border-right: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
-    padding: 8px 12px 12px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card);
+    padding: var(--pad-card);
     min-width: 0;
   }
   h3 {
-    margin: 0 0 6px;
-    font-size: 0.8125rem;
-    color: var(--form);
+    margin: 0 0 8px;
+    font-size: 0.875rem;
+    color: var(--ink);
     scroll-margin-top: 12px;
   }
   /* 8 つの小見出しが並ぶだけだと探せないので、節の頭に内訳の目次を置く */
@@ -298,7 +298,7 @@
     text-decoration: none;
   }
   .subnav a:hover {
-    color: var(--form);
+    color: var(--accent);
     text-decoration: underline;
   }
   .foot {
@@ -337,6 +337,7 @@
     height: 12px;
     min-width: 2px;
     background: var(--s1);
+    border-radius: 0 3px 3px 0;
   }
   .bar.dim {
     background: var(--missing);

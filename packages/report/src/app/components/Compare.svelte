@@ -573,14 +573,17 @@
     align-items: center;
     gap: 6px;
     margin: 0;
-    padding: 2px 8px 4px;
+    padding: 2px 10px 6px;
     border: 1px solid var(--rule);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
     min-width: 0;
     max-width: 100%;
   }
   .side legend {
     font-size: 0.75rem;
-    color: var(--form);
+    font-weight: 600;
+    color: var(--ink-2);
     padding: 0 4px;
   }
   input[type='date'],
@@ -590,9 +593,9 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 0;
-    padding: 3px 6px;
-    height: 30px;
+    border-radius: var(--r-ctl);
+    padding: 3px 8px;
+    height: 32px;
     max-width: 16em;
   }
   input[type='date'] {
@@ -600,7 +603,7 @@
   }
   select:hover,
   input[type='date']:hover {
-    border-color: var(--form);
+    border-color: var(--accent);
   }
   .lab {
     font-weight: normal;
@@ -635,15 +638,14 @@
   }
   /* 説明の続き(数え方と注意)は畳む。最初の 2 文だけを見せる */
   .notes {
-    /* 見出しの行(折り返す flex)の中では、行いっぱいに置いて見出しの横に入らないようにする */
-    flex: 1 1 100%;
+    /* 見出しの行の中では、base.css の .section-head が次の行に幅いっぱいで置く */
     margin: 4px 0 8px;
     max-width: 100%;
     min-width: 0;
   }
   .notes > summary {
     font-size: 0.8125rem;
-    color: var(--form);
+    color: var(--accent);
     min-height: 24px;
     cursor: pointer;
   }
@@ -673,7 +675,7 @@
     font-size: 0.75rem;
     font-weight: normal;
   }
-  /* 無効の部品は DESIGN.md の button-disabled(淡墨の文字、地は紙の色) */
+  /* 無効の切り替えは淡墨の文字、地は面の色のまま */
   .seg button:disabled,
   .seg button:disabled:hover {
     color: var(--ink-3);
@@ -685,6 +687,7 @@
     text-align: left;
     font-size: 0.8125rem;
     color: var(--ink-2);
-    padding-bottom: 4px;
+    /* 表の題は表の枠の内側の上に入るので、セルと同じ左右の余白を取る */
+    padding: 8px 12px 4px;
   }
 </style>

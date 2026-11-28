@@ -264,7 +264,7 @@
     text-decoration-color: var(--rule-strong);
   }
   .field > .n a:hover {
-    color: var(--form);
+    color: var(--accent);
   }
   /* 表紙の 5 つ目の欄(管理ツールのタスクの工数): 4 欄の下に幅いっぱいで置き、中に 3 つの時間を並べる。
      狭い幅では 3 つが折り返して縦に並ぶ(欄の中の格子なので、表紙の 2 列の格子は崩さない) */
@@ -290,7 +290,7 @@
     text-decoration-color: var(--rule-strong);
   }
   .ik a:hover {
-    color: var(--form);
+    color: var(--accent);
   }
   .iv {
     display: block;
@@ -304,11 +304,13 @@
       font-size: 1.125rem;
     }
   }
+  /* 入力トークン記録の内訳は、指標の格子の下に間を空けた別の面 */
   .coverage {
+    margin-top: var(--gap-grid);
     background: var(--surface);
     border: 1px solid var(--rule);
-    border-top: 0;
-    padding: 10px 12px 12px;
+    border-radius: var(--r-card);
+    padding: var(--pad-card);
   }
   .cov-head {
     display: flex;
@@ -324,8 +326,10 @@
     display: flex;
     gap: 2px;
     height: 18px;
-    margin-top: 10px;
+    margin-top: 12px;
     background: var(--surface);
+    border-radius: 4px;
+    overflow: clip;
   }
   .piece {
     display: block;

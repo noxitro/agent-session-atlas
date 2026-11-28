@@ -182,7 +182,7 @@
     font-size: 0.8125rem;
   }
   .how summary {
-    color: var(--form);
+    color: var(--accent);
     min-height: 24px;
   }
   .how ul {

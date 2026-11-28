@@ -196,21 +196,20 @@
 </div>
 
 <style>
+  /* 絞り込みの行は本文の地の上に置く(面にしない。下のタブの線が本文との区切り) */
   .filterbar {
-    background: var(--surface);
-    border-bottom: 1px solid var(--rule-strong);
+    padding-top: 12px;
   }
   .row {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 6px 12px;
-    padding-top: 6px;
-    padding-bottom: 8px;
+    gap: 8px 12px;
   }
   .row.more {
-    border-top: 1px dashed var(--rule);
-    padding-top: 6px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--rule-strong);
     align-items: flex-start;
   }
   .row.more[hidden] {
@@ -222,23 +221,21 @@
     padding: 0;
     min-width: 0;
   }
+  /* 行の高さは整数の px(下のタブの帯の位置を小数にしないため。App.svelte のマストヘッドと同じ) */
   legend,
   .k {
     display: block;
-    font-size: 0.6875rem;
-    color: var(--form);
+    font-size: 0.75rem;
+    line-height: 18px;
+    color: var(--ink-2);
     padding: 0;
-    margin-bottom: 2px;
+    margin-bottom: 4px;
   }
   .period-inputs {
     display: flex;
     gap: 6px;
     align-items: center;
     flex-wrap: wrap;
-  }
-  .presets {
-    display: inline-flex;
-    gap: 4px;
   }
   .sel {
     display: block;
@@ -251,9 +248,9 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 0;
-    padding: 3px 6px;
-    height: 30px;
+    border-radius: var(--r-ctl);
+    padding: 3px 8px;
+    height: 32px;
     max-width: 13em;
   }
   /* タスクの名前は長いことがあるので少し広く取る(狭い画面では下の規則でほかと同じ幅) */
@@ -265,7 +262,7 @@
   }
   select:hover,
   input[type='date']:hover {
-    border-color: var(--form);
+    border-color: var(--accent);
   }
   select:disabled {
     color: var(--ink-3);
@@ -275,21 +272,27 @@
   .chip {
     font: inherit;
     font-size: 0.75rem;
-    height: 30px;
-    padding: 0 10px;
-    border: 1px solid var(--control);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-ctl);
     background: var(--surface);
     color: var(--ink-2);
     cursor: pointer;
   }
   .chip:hover {
-    background: var(--form-wash);
+    background: var(--surface-2);
+    color: var(--ink);
   }
-  .chip[aria-pressed='true'],
+  /* 効いている条件の印(ツール)。押すと外れる */
   .chip.on {
-    background: var(--form);
-    border-color: var(--form);
-    color: var(--surface);
+    background: var(--accent-wash);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
   }
   .chip:disabled {
     cursor: default;
@@ -299,20 +302,48 @@
   .chip:disabled:hover {
     background: var(--surface);
   }
+  /* 直近 30 / 90 日は、切り替え(base.css の .seg)と同じ形にする */
+  .presets {
+    display: inline-flex;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
+    overflow: clip;
+  }
+  .presets .chip {
+    height: 30px;
+    border: 0;
+    border-radius: 0;
+  }
+  .presets .chip + .chip {
+    border-left: 1px solid var(--rule);
+  }
+  .presets .chip:focus-visible {
+    outline-offset: -2px;
+  }
+  .presets .chip[aria-pressed='true'] {
+    background: var(--accent-wash);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  /* 「その他の条件」で効いている条件の数。数字の字があるので色だけに頼らない */
   .badge {
     display: inline-block;
-    margin-left: 6px;
+    min-width: 1.6em;
     padding: 0 5px;
-    background: var(--form);
-    color: var(--surface);
+    border-radius: var(--r-tag);
+    background: var(--accent-wash);
+    color: var(--accent);
+    font-weight: 600;
     font-size: 0.6875rem;
     line-height: 1.5;
+    text-align: center;
   }
   .check {
     display: inline-flex;
     align-items: flex-start;
     gap: 6px;
-    padding-top: 15px;
+    padding-top: 22px;
     font-size: 0.8125rem;
     color: var(--ink-2);
   }
@@ -320,11 +351,10 @@
     width: 16px;
     height: 16px;
     margin: 2px 0 0;
-    accent-color: var(--form);
   }
   .why {
     display: block;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     color: var(--ink-3);
     max-width: 32em;
   }
@@ -337,6 +367,7 @@
     }
     .more-toggle {
       flex: 1 1 100%;
+      justify-content: center;
     }
     /* タスクは名前と ID と件数が並ぶので 1 行を使う */
     .sel.task {

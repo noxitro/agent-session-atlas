@@ -222,8 +222,8 @@ pub fn render_viewer_shell(o: &ViewerShellOptions<'_>) -> String {
 <meta name="color-scheme" content="light dark">
 <meta name="atlas-token" content="__ATLAS_TOKEN__">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#f3f5f3" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e1110" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
 <title>{title} | Copilot Session Atlas</title>
 <script>try{{var t=localStorage.getItem('atlas-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}}catch(e){{}}</script>
 <style>{css}{view_css}</style>

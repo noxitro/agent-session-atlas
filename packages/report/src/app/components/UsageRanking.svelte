@@ -376,13 +376,10 @@
 </section>
 
 <style>
+  /* 種類ごとの説明と並べ方は面の上に置き、ランキングの棒だけを角の丸い面にする */
   .lead {
-    margin: 0;
-    padding: 8px 12px 0;
-    background: var(--surface);
-    border: 1px solid var(--rule);
-    border-top: 0;
-    border-bottom: 0;
+    margin: 0 0 8px;
+    max-width: 90ch;
     font-size: 0.75rem;
     color: var(--ink-2);
   }
@@ -391,20 +388,16 @@
     gap: 8px;
     align-items: center;
     flex-wrap: wrap;
-    padding: 8px 12px 0;
-    background: var(--surface);
-    border: 1px solid var(--rule);
-    border-top: 0;
-    border-bottom: 0;
+    margin: 0 0 8px;
     font-size: 0.75rem;
   }
   .bars {
     list-style: none;
     margin: 0;
-    padding: 10px 12px;
+    padding: var(--pad-card);
     background: var(--surface);
     border: 1px solid var(--rule);
-    border-top: 0;
+    border-radius: var(--r-card);
     display: grid;
     gap: 8px;
   }
@@ -426,9 +419,10 @@
     margin-right: 6px;
     padding: 0 4px;
     border: 1px solid var(--rule-strong);
+    border-radius: var(--r-tag);
     font-size: 0.75rem;
     line-height: 1.4;
-    color: var(--form);
+    color: var(--ink-2);
     vertical-align: 1px;
   }
   .track {
@@ -442,6 +436,7 @@
     height: 14px;
     min-width: 2px;
     background: var(--s1);
+    border-radius: 0 3px 3px 0;
   }
   .bar.rate {
     background: var(--s2);
@@ -459,10 +454,11 @@
     font-variant-numeric: tabular-nums;
   }
   .unused {
+    margin-top: var(--gap-grid);
     background: var(--surface);
     border: 1px solid var(--rule);
-    border-top: 0;
-    padding: 10px 12px 12px;
+    border-radius: var(--r-card);
+    padding: var(--pad-card);
   }
   .unused {
     /* 要点欄のリンクで飛んできたときの余白(固定表示の帯の分は html の scroll-padding-top が持つ) */
@@ -472,7 +468,7 @@
     outline: none;
   }
   .unused:focus-visible {
-    outline: 2px solid var(--form);
+    outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
   .unused .note {

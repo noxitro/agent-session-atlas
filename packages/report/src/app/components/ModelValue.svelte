@@ -165,13 +165,13 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 0;
-    padding: 3px 6px;
-    height: 30px;
+    border-radius: var(--r-ctl);
+    padding: 3px 8px;
+    height: 32px;
     max-width: 16em;
   }
   .who select:hover {
-    border-color: var(--form);
+    border-color: var(--accent);
   }
   th.grp {
     text-align: center;
@@ -186,10 +186,11 @@
   }
   .findings {
     margin: 0;
-    padding: 10px 12px 10px 28px;
+    margin-top: var(--gap-grid);
+    padding: 14px 20px 14px 36px;
     background: var(--surface);
     border: 1px solid var(--rule);
-    border-top: 0;
+    border-radius: var(--r-card);
     font-size: 0.8125rem;
     display: grid;
     gap: 4px;

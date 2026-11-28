@@ -245,8 +245,13 @@
     font-weight: normal;
     padding-left: 3em;
   }
+  /* 状態の内訳は角の丸い面(上の表と 16px 空ける) */
   .coverage {
-    margin-top: 14px;
+    margin-top: var(--gap-grid);
+    padding: var(--pad-card);
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card);
   }
   .cov-head h3 {
     margin: 0;
@@ -260,8 +265,10 @@
     display: flex;
     gap: 2px;
     height: 18px;
-    margin-top: 10px;
+    margin-top: 12px;
     background: var(--surface);
+    border-radius: 4px;
+    overflow: clip;
   }
   .piece {
     display: block;

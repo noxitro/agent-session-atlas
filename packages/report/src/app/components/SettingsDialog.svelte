@@ -370,9 +370,6 @@
 </dialog>
 
 <style>
-  .open {
-    padding: 2px 10px;
-  }
   .settings-dialog {
     width: min(44rem, calc(100vw - 32px));
     max-height: calc(100vh - 32px);
@@ -381,10 +378,10 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--rule-strong);
-    border-top: 3px solid var(--form);
+    border-radius: var(--r-card);
   }
   .settings-dialog::backdrop {
-    background: rgba(14, 17, 16, 0.45);
+    background: rgba(14, 16, 20, 0.45);
   }
   .head {
     display: flex;
@@ -395,7 +392,7 @@
     border-bottom: 1px solid var(--rule);
   }
   .settings-dialog h2 {
-    font-size: 1.0625rem;
+    font-size: 1rem;
   }
   .head .close {
     flex: none;
@@ -466,8 +463,9 @@
   .found {
     margin-top: 10px;
     padding: 10px 12px;
-    background: var(--form-wash);
+    background: var(--surface-2);
     border: 1px solid var(--rule);
+    border-radius: var(--r-ctl);
   }
   .found .fld + .fld {
     margin-top: 8px;
@@ -489,8 +487,9 @@
   .fld .k {
     display: block;
     padding: 0;
-    font-size: 0.6875rem;
-    color: var(--form);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ink-2);
     margin-bottom: 2px;
   }
   .fld input[type='text'],
@@ -498,12 +497,12 @@
     font: inherit;
     font-size: 0.875rem;
     width: 100%;
-    height: 30px;
-    padding: 3px 6px;
+    height: 32px;
+    padding: 3px 8px;
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 0;
+    border-radius: var(--r-ctl);
   }
   .opt {
     display: inline-flex;
@@ -515,7 +514,6 @@
   }
   .opt input {
     margin: 0;
-    accent-color: var(--form);
   }
   .checks {
     list-style: none;
@@ -524,6 +522,7 @@
     max-height: 16rem;
     overflow: auto;
     border: 1px solid var(--rule);
+    border-radius: var(--r-ctl);
   }
   .checks .opt {
     display: flex;
@@ -548,8 +547,9 @@
     margin: 10px 0 0;
     padding: 8px 10px;
     font-size: 0.8125rem;
-    background: var(--form-wash);
+    background: var(--surface-2);
     border: 1px solid var(--rule);
+    border-radius: var(--r-ctl);
   }
   .ok {
     margin: 6px 0 0;
@@ -562,6 +562,7 @@
     font-size: 0.8125rem;
     color: var(--warn);
     border: 1px solid var(--rule);
+    border-radius: var(--r-ctl);
   }
   .err {
     margin: 8px 0 0;
@@ -574,27 +575,11 @@
     gap: 8px;
     margin-top: 12px;
   }
-  .actions .btn,
-  .add .btn {
-    min-height: 30px;
-  }
-  .btn.primary {
-    background: var(--form);
-    color: var(--surface);
-  }
-  .btn.primary:hover {
-    background: var(--form);
-    text-decoration: underline;
-  }
-  .btn.primary:disabled {
-    background: var(--surface);
-    color: var(--ink-3);
-    text-decoration: none;
-  }
+  /* ボタンの形と主ボタン(.primary)は base.css の .btn */
   .link {
     font: inherit;
     font-size: 0.8125rem;
-    color: var(--form);
+    color: var(--accent);
     background: none;
     border: 0;
     padding: 2px 0;

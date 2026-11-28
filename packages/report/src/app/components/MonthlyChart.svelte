@@ -195,8 +195,8 @@
     position: relative;
     background: var(--surface);
     border: 1px solid var(--rule);
-    border-top: 0;
-    padding: 8px 0 0;
+    border-radius: var(--r-card);
+    padding: 12px 0 0;
     min-height: 250px;
   }
   svg {
@@ -238,7 +238,7 @@
     fill: var(--select);
   }
   .col:focus-visible .hit {
-    stroke: var(--form);
+    stroke: var(--accent);
     stroke-width: 2;
   }
   .tip {
@@ -246,7 +246,8 @@
     top: 4px;
     width: 200px;
     background: var(--surface);
-    border: 1px solid var(--form);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-ctl);
     padding: 6px 10px;
     font-size: 0.75rem;
     display: flex;

@@ -125,10 +125,10 @@
   .bars {
     list-style: none;
     margin: 0;
-    padding: 10px 12px;
+    padding: var(--pad-card);
     background: var(--surface);
     border: 1px solid var(--rule);
-    border-top: 0;
+    border-radius: var(--r-card);
     display: grid;
     gap: 6px;
   }
@@ -156,6 +156,7 @@
     height: 14px;
     min-width: 2px;
     background: var(--s1);
+    border-radius: 0 3px 3px 0;
   }
   .controls {
     display: flex;

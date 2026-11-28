@@ -1,5 +1,5 @@
 //! セッション詳細ページ(out/sessions/<id>.html。packages/report/src/detail.ts の移植)。軽量な静的 HTML(スクリプトは配色の選択を読む数行だけ)。
-//! atlas.html と同じ base.css を埋め込み、同じ「様式」の見た目にする。
+//! atlas.html と同じ base.css を埋め込み、同じ見た目(共通のトークンと部品)にする。
 
 use crate::aggregate::friction_total;
 use crate::exec::{quantiles_of, EFFORT_ORDER, INITIATOR_ORDER, MODE_ORDER, UNKNOWN_KEY};

@@ -287,7 +287,8 @@
     }
     // ページがタブの帯より下までスクロールしていれば、帯が上端に来る位置へ(ページの先頭までは戻さない)
     const top = tabsEl?.getBoundingClientRect().top;
-    if (top != null && top < topbarPx) window.scrollTo({ top: window.scrollY + top - topbarPx, behavior: 'instant' });
+    // 帯の上端は小数の位置になることがある(上の行の高さが字の大きさから決まるため)。切り捨てて、帯が上の帯の下に少しも隠れないようにする
+    if (top != null && top < topbarPx) window.scrollTo({ top: Math.floor(window.scrollY + top - topbarPx), behavior: 'instant' });
   }
 
   // タブを切り替えて、焦点のあった要素が隠れたタブに入ったら(戻る / 進む・ページ内リンクで切り替えたとき)、焦点を今のタブの帯のリンクへ移す。
@@ -681,9 +682,9 @@
     <div class="wrap mast-row" class:wide={tab === 'list'}>
       <div class="mast-title">
         <h1>Copilot Session Atlas</h1>
+        <!-- 生成日時と集計対象を 1 行に。区切りの「・」で項目を分け、日付と件数の項目の途中では折り返さない(狭い幅では項目ごとに次の行へ。先頭の説明は長いので途中でも折り返す) -->
         <p class="mast-sub">
-          GitHub Copilot のセッションログの集計(LLM は使っていません)。生成 <span class="nw">{dateTime(data.generatedAt)}</span>・記録期間 <span class="nw">{date(all.overall.firstAt)}〜{date(all.overall.lastAt)}</span>。
-          {#if filter.empty === '1'}記録 {int(sessions.length)} 件すべてを集計対象にしています(うち空のセッション {int(emptyCount)} 件)。{:else}記録 {int(sessions.length)} 件のうち {int(scoped.length)} 件を集計対象にしています(空のセッション {int(emptyCount)} 件を除外)。{/if}
+          <span>GitHub Copilot のセッションログの集計(LLM は使っていません)</span><span class="sep">・</span><span class="nw">生成 {dateTime(data.generatedAt)}</span><span class="sep">・</span><span class="nw">記録期間 {date(all.overall.firstAt)}〜{date(all.overall.lastAt)}</span><span class="sep">・</span>{#if filter.empty === '1'}<span class="nw">記録 {int(sessions.length)} 件すべてを集計</span><span class="nw">(うち空のセッション {int(emptyCount)} 件)</span>{:else}<span class="nw">記録 {int(sessions.length)} 件のうち {int(scoped.length)} 件を集計</span><span class="nw">(空のセッション {int(emptyCount)} 件を除外)</span>{/if}
         </p>
       </div>
       <div class="mast-tools">
@@ -824,27 +825,37 @@
 {/if}
 
 <style>
+  /* 上の帯: 製品名と、生成日時・集計対象の 1 行。右に操作・札・配色 */
   .masthead {
     background: var(--surface);
-    border-bottom: 1px solid var(--rule-strong);
+    border-bottom: 1px solid var(--rule);
   }
   .mast-row {
     display: flex;
     justify-content: space-between;
-    align-items: flex-end;
-    gap: 12px 24px;
+    align-items: center;
+    gap: 8px 24px;
     flex-wrap: wrap;
-    padding-top: 16px;
-    padding-bottom: 10px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  /* タブの帯より上の行は、行の高さを整数の px にする(帯の上端が小数の位置になると、タブを押して帯を上端へ送ったときに 1px 未満ずれる) */
+  .mast-title h1 {
+    font-size: 1rem;
+    line-height: 20px;
   }
   .mast-sub {
     margin: 2px 0 0;
     color: var(--ink-2);
-    font-size: 0.8125rem;
-    max-width: 100ch;
+    font-size: 0.75rem;
+    line-height: 18px;
   }
   .mast-sub .nw {
     white-space: nowrap;
+  }
+  .mast-sub .sep {
+    margin: 0 0.4em;
+    color: var(--ink-3);
   }
   .mast-tools {
     display: flex;
@@ -867,7 +878,7 @@
     white-space: nowrap;
   }
   .status strong {
-    font-size: 1.0625rem;
+    font-size: 1rem;
     color: var(--ink);
     font-variant-numeric: tabular-nums;
   }
@@ -877,15 +888,21 @@
   .status .active.on {
     display: block;
   }
+  /* 絞り込みの条件の数。数字の字があるので色だけに頼らない */
   .status .badge {
     display: inline-block;
+    min-width: 1.6em;
     padding: 0 5px;
-    background: var(--form);
-    color: var(--surface);
-    font-size: 0.6875rem;
+    border-radius: var(--r-tag);
+    background: var(--accent-wash);
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 0.75rem;
     line-height: 1.5;
+    text-align: center;
   }
   .status .btn {
+    min-height: 28px;
     padding: 2px 10px;
   }
   .status .u {
@@ -907,26 +924,33 @@
     .mast-row.wide {
       max-width: none;
     }
+    /* サイドバーでは、目次の下の小さな面 */
     .status {
       display: block;
-      margin: 20px 0 0;
-      padding-top: 10px;
-      border-top: 1px solid var(--rule-strong);
+      margin: 24px 0 0;
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: var(--r-card);
     }
     .status p {
       white-space: normal;
+      font-size: 0.75rem;
     }
     .status strong {
       display: block;
       font-size: 1.375rem;
+      font-weight: 600;
       line-height: 1.25;
+      margin: 2px 0;
     }
     .status .active.on {
-      margin-top: 6px;
+      margin-top: 8px;
     }
     .status .btn {
       margin-top: 10px;
-      padding: 4px 12px;
+      width: 100%;
+      min-height: 32px;
     }
   }
   .skip {
@@ -935,8 +959,9 @@
     top: -100px;
     z-index: 20;
     padding: 6px 12px;
-    background: var(--form);
-    color: var(--surface);
+    border-radius: var(--r-ctl);
+    background: var(--accent);
+    color: var(--on-accent);
   }
   .skip:focus {
     top: 8px;
@@ -949,9 +974,10 @@
   }
   .empty.show {
     margin-top: 20px;
-    padding: 16px;
+    padding: var(--pad-card);
     background: var(--warn-wash);
     border: 1px solid var(--warn);
+    border-radius: var(--r-card);
     display: flex;
     gap: 16px;
     align-items: center;
@@ -965,13 +991,14 @@
   }
   .error-box {
     margin-top: 16px;
-    padding: 12px 16px;
+    padding: var(--pad-card);
     border: 1px solid var(--warn);
+    border-radius: var(--r-card);
     background: var(--warn-wash);
     max-width: 75ch;
   }
   .foot {
-    margin: 40px auto 32px;
+    margin: 48px auto 32px;
     color: var(--ink-3);
     font-size: 0.75rem;
   }
@@ -979,16 +1006,14 @@
     max-width: 90ch;
     margin: 0;
   }
-  .mast-tools .seg button {
-    padding: 2px 8px;
-  }
-  /* 本文のタブの帯(本文の上端。どの幅でも出す)。今のタブは緑の字と緑の 2px の線(目次の今いる項目と同じ印)と aria-current="page" */
+  /* 本文のタブの帯(本文の上端。どの幅でも出す)。今のタブは墨の太字とアクセントの 2px の下線(地は付けない)と aria-current="page" */
   .tabs {
-    margin-top: 20px;
-    border-bottom: 1px solid var(--rule-strong);
+    margin-top: 16px;
+    border-bottom: 1px solid var(--rule);
   }
   .tabs ul {
     display: flex;
+    gap: 4px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -997,22 +1022,22 @@
     display: inline-flex;
     align-items: center;
     min-height: 40px;
-    padding: 0 18px;
+    padding: 0 14px;
     margin-bottom: -1px;
-    font-size: 0.9375rem;
-    font-weight: 600;
+    font-size: 0.875rem;
+    font-weight: 500;
     color: var(--ink-2);
     text-decoration: none;
     border-bottom: 2px solid transparent;
   }
   .tabs a:hover {
-    color: var(--form);
-    background: var(--form-wash);
+    color: var(--ink);
+    border-bottom-color: var(--rule-strong);
   }
   .tabs a[aria-current='page'] {
-    color: var(--form);
-    background: var(--surface);
-    border-bottom-color: var(--form);
+    color: var(--ink);
+    font-weight: 600;
+    border-bottom-color: var(--accent);
   }
   @media (max-width: 720px) {
     .tabs a {
@@ -1035,31 +1060,36 @@
     }
   }
 
-  /* 目次のタブ。狭い幅の行では先頭に並べ(.toc-tabs)、今のタブ以外の群の節は隠す。広い幅では群の題(.toc-tab)がタブへのリンク */
+  /* 目次のタブ。狭い幅の行では先頭に並べ(.toc-tabs。切り替えの .seg と同じ形)、今のタブ以外の群の節は隠す。広い幅では群の題(.toc-tab)がタブへのリンク */
+  .toc .toc-tabs ol {
+    gap: 0;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-ctl);
+    overflow: clip;
+  }
   .toc .toc-tabs a {
     min-width: 0;
     min-height: 28px;
     padding: 0 10px;
     font-weight: 600;
     color: var(--ink-2);
-    border: 1px solid var(--control);
-    border-bottom: 1px solid var(--control);
+    border: 0;
+    background: var(--surface);
   }
   .toc .toc-tabs li + li a {
-    margin-left: -1px;
+    border-left: 1px solid var(--rule);
   }
-  .toc .toc-tabs ol {
-    gap: 0;
+  .toc .toc-tabs a:focus-visible {
+    outline-offset: -2px;
   }
   .toc .toc-tabs a:hover {
-    color: var(--form);
-    background: var(--form-wash);
+    color: var(--ink);
+    background: var(--surface-2);
     text-decoration: none;
   }
   .toc .toc-tabs a[aria-current='page'] {
-    color: var(--surface);
-    background: var(--form);
-    border-color: var(--form);
+    color: var(--accent);
+    background: var(--accent-wash);
   }
   .toc .toc-group.off {
     display: none;
@@ -1077,30 +1107,27 @@
     .toc .toc-group.off {
       display: block;
     }
-    /* 群の題(base.css の .toc-title と同じ大きさ・色)を、押せる高さのリンクにする。今のタブは緑の地に紙の色の字 */
+    /* 群の題(base.css の .toc-title と同じ大きさ)を、押せる高さのリンクにする。今のタブはアクセントの字(地は付けない。すぐ下の今いる節の淡い地と重ねて見せないため) */
     .toc .toc-tab {
       display: flex;
       align-items: center;
       min-height: 28px;
       padding: 0 10px;
+      margin-bottom: 2px;
       font-size: 0.75rem;
       font-weight: 600;
-      letter-spacing: 0.04em;
-      color: var(--form);
+      color: var(--ink-2);
       background: none;
       border: 0;
-      border-bottom: 1px solid var(--rule-strong);
+      border-radius: var(--r-ctl);
       text-decoration: none;
     }
     .toc .toc-tab:hover {
-      background: var(--form-wash);
-      text-decoration: underline;
+      background: var(--surface-2);
+      color: var(--ink);
     }
     .toc .toc-tab[aria-current='page'] {
-      color: var(--surface);
-      background: var(--form);
-      border-bottom-color: var(--form);
-      text-decoration: none;
+      color: var(--accent);
     }
   }
 </style>

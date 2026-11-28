@@ -33,25 +33,24 @@
 </section>
 
 <style>
-  /* 折り返した最後の行の枠は横に伸ばす(4 枠を 3 列に並べたときに空欄が残らないように) */
+  /* 要点の箱は角の丸い面を 16px の間で並べる。折り返した最後の行の箱は横に伸ばす(4 箱を 3 列に並べたときに空欄が残らないように) */
   .groups {
     display: flex;
     flex-wrap: wrap;
-    border-top: 1px solid var(--rule-strong);
-    border-left: 1px solid var(--rule);
-    background: var(--surface);
+    gap: var(--gap-grid);
   }
   .group {
-    border-right: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
-    padding: 8px 12px 10px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card);
+    padding: var(--pad-card);
     flex: 1 1 380px;
     min-width: 0;
   }
   h3 {
     margin: 0;
-    font-size: 0.8125rem;
-    color: var(--form);
+    font-size: 0.875rem;
+    color: var(--ink);
   }
   .basis {
     margin: 2px 0 0;

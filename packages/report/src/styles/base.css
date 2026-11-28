@@ -1,21 +1,33 @@
-/* atlas の基本トークンと「様式」の部品。atlas.html(Vite が取り込む)と詳細ページ(build が読み込んで埋め込む)で共用する。 */
+/* atlas の基本トークンと共通の部品(分析ダッシュボードの定番の見た目)。atlas.html(Vite が取り込む)と静的ページ(build が読み込んで埋め込む)で共用する。
+   色は仕事ごとに分ける: 墨 = 文字と項目名、アクセント = 押せるもの・今いる場所・焦点だけ、状態の色 = 良否と注意(必ず印か言葉つき)、系列 = グラフ。
+   面は 1px の枠線で区切り、影は使わない(枠線と影を重ねると輪郭が二重に見えるため)。 */
 
 :root {
   color-scheme: light;
-  --page: #f3f5f3;
+  --page: #f4f5f7;
   --surface: #ffffff;
-  --ink: #141816;
-  --ink-2: #464e4a;
-  --ink-3: #636b67;
-  --rule: #c5d4cc;
-  --rule-strong: #86a898;
-  /* 入力部品(select・date・chip・seg・tag)の枝。罫より濃く、白地で 3:1 以上(WCAG 1.4.11) */
-  --control: #6f7f77;
-  --form: #1b6549;
-  --form-wash: #e8f2ec;
-  --select: rgba(27, 101, 73, 0.14);
+  /* 1 段沈んだ面(表の見出し・ホバー・札の地) */
+  --surface-2: #f8f9fb;
+  --ink: #12151a;
+  --ink-2: #454c59;
+  --ink-3: #636b78;
+  --rule: #e4e7ec;
+  --rule-strong: #cdd2da;
+  /* 入力部品(select・date・テキスト欄)の枠。白地で 3:1 以上(WCAG 1.4.11) */
+  --control: #868e9c;
+  /* 押せるもの・今いる場所・焦点の色。項目名や見出しには使わない */
+  --accent: #1c5cab;
+  --accent-strong: #164a8a;
+  --accent-wash: #e9f1fc;
+  /* アクセントの地に載せる字(主ボタン)。ダークではアクセントが明るいので暗い字にする */
+  --on-accent: #ffffff;
+  --select: rgba(42, 120, 214, 0.12);
   --warn: #8a4b00;
-  --warn-wash: #fbf1e3;
+  --warn-wash: #fdf3e1;
+  --bad: #a32a2a;
+  --bad-wash: #fdecec;
+  --good: #006300;
+  --good-wash: #e7f6e7;
   /* dataviz 既定パレット(ライト) */
   --s1: #2a78d6;
   --s2: #eb6834;
@@ -24,7 +36,16 @@
   --missing: #b9bcb8;
   --grid: #e1e0d9;
   --axis: #c3c2b7;
-  --scroll-shade: rgba(20, 24, 22, 0.14);
+  /* 人手の推定の淡い塗り(線は --s2) */
+  --est-wash: #fbdccf;
+  --scroll-shade: rgba(18, 21, 26, 0.12);
+  /* 形と間隔 */
+  --r-card: 12px;
+  --r-ctl: 8px;
+  --r-tag: 6px;
+  --gap-section: 32px;
+  --gap-grid: 16px;
+  --pad-card: 16px 20px;
   --font: 'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif;
   --mono: 'Cascadia Mono', Consolas, 'BIZ UDGothic', ui-monospace, monospace;
 }
@@ -32,19 +53,27 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --page: #0e1110;
-    --surface: #161a18;
-    --ink: #e8ece9;
-    --ink-2: #bcc4c0;
-    --ink-3: #939c97;
-    --rule: #34423b;
-    --rule-strong: #5c7568;
-    --control: #7a8c84;
-    --form: #7cc3a3;
-    --form-wash: #1b2822;
-    --select: rgba(124, 195, 163, 0.16);
+    --page: #0e1014;
+    --surface: #171a1f;
+    --surface-2: #1d2127;
+    --ink: #eceef2;
+    --ink-2: #b8bec8;
+    /* 選択行(--select)の地でも 4.5:1 を保つため、出発点の #8d94a0 から明るくした */
+    --ink-3: #979eaa;
+    --rule: #2a2f37;
+    --rule-strong: #3b414b;
+    --control: #6f7785;
+    --accent: #6da7ec;
+    --accent-strong: #8dbbf1;
+    --accent-wash: #172438;
+    --on-accent: #0e1014;
+    --select: rgba(109, 167, 236, 0.16);
     --warn: #f0b25c;
     --warn-wash: #2a2116;
+    --bad: #f08a8a;
+    --bad-wash: #2e1a1a;
+    --good: #4cc24c;
+    --good-wash: #15291a;
     --s1: #3987e5;
     --s2: #d95926;
     --s3: #199e70;
@@ -52,25 +81,33 @@
     --missing: #4b504d;
     --grid: #2c2c2a;
     --axis: #383835;
+    --est-wash: #4a2a1c;
     --scroll-shade: rgba(0, 0, 0, 0.55);
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --page: #0e1110;
-  --surface: #161a18;
-  --ink: #e8ece9;
-  --ink-2: #bcc4c0;
-  --ink-3: #939c97;
-  --rule: #34423b;
-  --rule-strong: #5c7568;
-  --control: #7a8c84;
-  --form: #7cc3a3;
-  --form-wash: #1b2822;
-  --select: rgba(124, 195, 163, 0.16);
+  --page: #0e1014;
+  --surface: #171a1f;
+  --surface-2: #1d2127;
+  --ink: #eceef2;
+  --ink-2: #b8bec8;
+  --ink-3: #979eaa;
+  --rule: #2a2f37;
+  --rule-strong: #3b414b;
+  --control: #6f7785;
+  --accent: #6da7ec;
+  --accent-strong: #8dbbf1;
+  --accent-wash: #172438;
+  --on-accent: #0e1014;
+  --select: rgba(109, 167, 236, 0.16);
   --warn: #f0b25c;
   --warn-wash: #2a2116;
+  --bad: #f08a8a;
+  --bad-wash: #2e1a1a;
+  --good: #4cc24c;
+  --good-wash: #15291a;
   --s1: #3987e5;
   --s2: #d95926;
   --s3: #199e70;
@@ -78,6 +115,7 @@
   --missing: #4b504d;
   --grid: #2c2c2a;
   --axis: #383835;
+  --est-wash: #4a2a1c;
   --scroll-shade: rgba(0, 0, 0, 0.55);
 }
 
@@ -102,12 +140,12 @@ body {
 }
 
 ::selection {
-  background: var(--form);
-  color: var(--surface);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 a {
-  color: var(--form);
+  color: var(--accent);
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
 }
@@ -116,7 +154,7 @@ a:hover {
 }
 
 :focus-visible {
-  outline: 2px solid var(--form);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -139,10 +177,10 @@ h1 {
   font-size: 1.25rem;
 }
 h2 {
-  font-size: 1.0625rem;
+  font-size: 1rem;
 }
 h3 {
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
 }
 
 .wrap {
@@ -151,64 +189,93 @@ h3 {
   padding: 0 24px;
 }
 
-/* 様式の欄: 罫で仕切られた記入欄。左上に小さな項目名 */
+/* 指標の格子: 角の丸い 1 枚の面を、欄の間の 1px の線で区切る。左上に小さな項目名、下に大きな値 */
 .fields {
   display: grid;
   grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
   border: 1px solid var(--rule);
-  border-top-color: var(--rule-strong);
+  border-radius: var(--r-card);
   background: var(--surface);
+  /* 欄の右・下の線は外枠に 1px はみ出させて切り落とす(外枠と重ねて二重線にしない。角の丸みからもはみ出さない)。
+     clip はスクロールの箱を作らないので、中の .sr-only の基準やスクロールの振る舞いを変えない */
+  overflow: clip;
 }
-/* 欄の右・下の罫は枠線に 1px 重ねる。最終行が埋まらなくても余白欄として枠が閉じる */
+/* 最終行が埋まらなくても、空いた所は面の地のまま残る */
 .field {
   border-right: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
   margin: 0 -1px -1px 0;
-  padding: 8px 12px 10px;
+  padding: var(--pad-card);
   min-width: 0;
 }
 .field > .k {
   display: block;
   font-size: 0.75rem;
-  color: var(--form);
-  letter-spacing: 0.02em;
+  color: var(--ink-2);
 }
 .field > .v {
   display: block;
   font-size: 1.375rem;
   font-weight: 600;
   line-height: 1.25;
-  margin-top: 2px;
+  margin-top: 4px;
   overflow-wrap: anywhere;
 }
 .field > .n {
   display: block;
   font-size: 0.75rem;
   color: var(--ink-3);
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
-/* 罫線の表 */
+/* 表: 行の下の線だけで区切る(縦の線は引かない)。外側は角の丸い枠。
+   border-collapse: collapse では角を丸められないので separate にし、セルの下の線だけを引く */
 table.ledger {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
   font-size: 0.8125rem;
 }
 table.ledger th,
 table.ledger td {
-  border: 1px solid var(--rule);
-  padding: 5px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  padding: 8px 12px;
   text-align: left;
   vertical-align: top;
 }
 table.ledger thead th {
-  background: var(--form-wash);
-  color: var(--form);
+  background: var(--surface-2);
+  color: var(--ink-2);
   font-weight: 600;
   font-size: 0.75rem;
   white-space: nowrap;
   border-bottom-color: var(--rule-strong);
+}
+/* 最後の行の下の線は外枠と重なるので引かない */
+table.ledger > :last-child > tr:last-child > * {
+  border-bottom: 0;
+}
+/* 角のセルの地(見出し・ホバー)が丸い外枠からはみ出さないよう、角のセルも丸める */
+table.ledger > :first-child > tr:first-child > :first-child {
+  border-top-left-radius: calc(var(--r-card) - 1px);
+}
+table.ledger > :first-child > tr:first-child > :last-child {
+  border-top-right-radius: calc(var(--r-card) - 1px);
+}
+table.ledger > :last-child > tr:last-child > :first-child {
+  border-bottom-left-radius: calc(var(--r-card) - 1px);
+}
+table.ledger > :last-child > tr:last-child > :last-child {
+  border-bottom-right-radius: calc(var(--r-card) - 1px);
+}
+/* 行にホバーの地は付けない(押せない行が押せるように見えるため。網羅チェックの「ホバーで見た目が変わるのに操作できない」と同じ決まり) */
+table.ledger tfoot th,
+table.ledger tfoot td {
+  border-top: 1px solid var(--rule-strong);
 }
 table.ledger td.num,
 table.ledger th.num {
@@ -226,24 +293,37 @@ table.ledger .muted,
   font-size: 0.75rem;
 }
 
+/* 節: 見出しの上を広く、下を狭く。見出しの下に線は引かない(面の枠線が区切りになる) */
 .section {
-  margin-top: 28px;
+  margin-top: var(--gap-section);
 }
+/* 見出しは左、見出しの横に置く操作(切り替えなど)は右。説明文は次の行に幅いっぱいで置く(格子にするのは、説明文の行の長さを抑えても見出しの横に回り込ませないため) */
 .section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-bottom: 6px;
-  margin-bottom: 0;
-  border-bottom: 2px solid var(--form);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding-bottom: 0;
+  margin-bottom: 12px;
 }
+.section-head > :not(h2):not(p):not(details):not(nav) {
+  justify-self: end;
+}
+/* 説明の続き(畳んだ details)と節の中の目次(nav)も、説明文と同じく次の行に幅いっぱいで置く */
+.section-head > :is(details, nav) {
+  grid-column: 1 / -1;
+}
+.section-head h2 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+/* 説明文は見出しの下の行に置く(見出しの右に置く操作(切り替えなど)とは並べない) */
 .section-head p {
+  grid-column: 1 / -1;
   margin: 0;
   color: var(--ink-2);
   font-size: 0.8125rem;
-  max-width: 70ch;
+  max-width: 90ch;
 }
 .note {
   font-size: 0.8125rem;
@@ -252,9 +332,12 @@ table.ledger .muted,
   max-width: 75ch;
 }
 
+/* 札(状態や出所の短い印) */
 .tag {
   display: inline-block;
-  border: 1px solid var(--control);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-tag);
+  background: var(--surface-2);
   padding: 0 6px;
   font-size: 0.75rem;
   line-height: 1.5;
@@ -269,23 +352,25 @@ table.ledger .muted,
   background: var(--warn-wash);
 }
 
+/* 語と説明の 2 列(用語ページ)。1 枚の面を行の下の線で区切る */
 dl.glossary {
   display: grid;
   grid-template-columns: minmax(10em, 16em) 1fr;
   margin: 0;
   background: var(--surface);
-  border-top: 1px solid var(--rule-strong);
-  border-left: 1px solid var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
+  /* 最後の行の下の線を外枠の下に切り落とす(.fields と同じ作り) */
+  overflow: clip;
 }
 dl.glossary dt,
 dl.glossary dd {
-  margin: 0;
-  padding: 8px 12px;
-  border-right: 1px solid var(--rule);
+  margin: 0 0 -1px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--rule);
 }
 dl.glossary dt {
-  color: var(--form);
+  color: var(--ink);
   font-weight: 600;
   font-size: 0.8125rem;
 }
@@ -294,11 +379,14 @@ dl.glossary dd {
   max-width: none;
 }
 
+/* 横に流す表の枠。角の丸い外枠はこの枠が持ち、中の表は枠を持たない */
 .table-scroll {
   /* 中の絶対配置(見出しの .sr-only など)の基準をこの枠にする。外が基準だと、表が枠より広いときに枠で切られずページ幅を広げる */
   position: relative;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-card);
   /* 横に続きがあるときだけ端に影を出す(背景を局所スクロールさせる手法。表の背景は透過にする) */
   background:
     linear-gradient(90deg, var(--surface) 30%, transparent) left / 40px 100% no-repeat local,
@@ -309,6 +397,8 @@ dl.glossary dd {
 }
 .table-scroll > table.ledger {
   background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 ::-webkit-scrollbar {
@@ -318,6 +408,10 @@ dl.glossary dd {
 ::-webkit-scrollbar-thumb {
   background: var(--rule-strong);
   border: 2px solid var(--page);
+  border-radius: var(--r-ctl);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--control);
 }
 ::-webkit-scrollbar-track {
   background: var(--page);
@@ -330,6 +424,9 @@ dl.glossary dd {
   .fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .field {
+    padding: 12px 14px;
+  }
   .field > .v {
     font-size: 1.125rem;
   }
@@ -339,6 +436,7 @@ dl.glossary dd {
   dl.glossary dt {
     border-bottom: 0;
     padding-bottom: 0;
+    margin-bottom: 0;
   }
 }
 
@@ -354,17 +452,20 @@ dl.glossary dd {
   }
 }
 
-/* 切り替えボタン群(配色・グラフの値) */
+/* 切り替えボタン群(配色・グラフの値)。選ばれているものは淡いアクセントの地とアクセントの字と太字(aria-pressed) */
 .seg {
   display: inline-flex;
   flex-wrap: wrap;
-  border: 1px solid var(--control);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  overflow: clip;
 }
 .seg button {
   font: inherit;
   font-size: 0.75rem;
   /* 押す的は 24px 以上(WCAG 2.5.8) */
-  min-height: 24px;
+  min-height: 28px;
   padding: 3px 10px;
   border: 0;
   border-left: 1px solid var(--rule);
@@ -376,11 +477,17 @@ dl.glossary dd {
   border-left: 0;
 }
 .seg button:hover {
-  background: var(--form-wash);
+  background: var(--surface-2);
+  color: var(--ink);
 }
 .seg button[aria-pressed='true'] {
-  background: var(--form);
-  color: var(--surface);
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+/* 焦点の枠が角の切り落としに隠れないよう、内側に描く */
+.seg button:focus-visible {
+  outline-offset: -2px;
 }
 
 /* グラフの表ビュー */
@@ -389,7 +496,7 @@ details.tableview {
 }
 details.tableview > summary {
   font-size: 0.8125rem;
-  color: var(--form);
+  color: var(--accent);
   padding: 4px 0;
 }
 
@@ -418,28 +525,49 @@ details.tableview > summary {
   background: var(--warn-wash);
   border-bottom: 1px solid var(--warn);
   color: var(--ink);
-  padding: 6px 16px;
+  padding: 8px 16px;
   font-size: 0.8125rem;
 }
 
-/* 様式の中の押しボタン(解除・ページ送り・もっと見る) */
+/* 押しボタン(解除・ページ送り・もっと見る など)。既定は面の地の控えめなボタン、.primary は主ボタン(アクセントの地) */
 .btn {
   font: inherit;
   font-size: 0.8125rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
   padding: 4px 12px;
-  border: 1px solid var(--form);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
   background: var(--surface);
-  color: var(--form);
+  color: var(--ink);
+  line-height: 1.3;
+  text-decoration: none;
   cursor: pointer;
 }
 .btn:hover {
-  background: var(--form-wash);
+  background: var(--surface-2);
+  border-color: var(--control);
 }
-.btn:disabled {
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.btn.primary:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+.btn:disabled,
+.btn.primary:disabled {
   border-color: var(--rule);
   color: var(--ink-3);
   cursor: not-allowed;
   background: var(--surface);
+  font-weight: 400;
 }
 
 /* 欠測・該当なしの語の凡例(全体サマリの内訳帯の下と、用語ページ) */
@@ -467,7 +595,7 @@ details.tableview > summary {
 /* 静的ページ(詳細・用語)の上部(戻る・別ページへのリンク・配色。768px 以上ではサイドバーに同じ物を出すので隠す)と表題 */
 .top {
   background: var(--surface);
-  border-bottom: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule);
 }
 .top .wrap {
   display: flex;
@@ -505,7 +633,7 @@ details.tableview > summary {
   min-height: 24px;
 }
 .title {
-  padding: 20px 0 4px;
+  padding: 24px 0 4px;
 }
 .title h1 {
   overflow-wrap: anywhere;
@@ -540,6 +668,11 @@ label:has(input:is([type='checkbox'], [type='radio'])) {
 label:has(input:is([type='checkbox'], [type='radio']):disabled) {
   cursor: default;
 }
+/* チェックボックスとラジオの印もアクセントの色にする(ブラウザの既定の色を残さない) */
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--accent);
+}
 
 /* タッチ操作でダブルタップ拡大の待ちを入れない */
 a,
@@ -560,14 +693,14 @@ html {
 }
 
 /* 目次の帯(.rail)。atlas.html・詳細・用語ページで共用。
-   768px 未満: 上部に固定した細い 1 行。目次は横に流れ、端の影が続きの手掛かり。戻る・リンク・配色は出さない(.top か atlas のマストヘッドにある)
-   768px 以上: 左のサイドバー(sticky)。戻る → 目次(群の題つき)→ 別ページへのリンク → 配色。幅は本文から取らず .shell の最大幅を広げて確保 */
+   768px 未満: 上部に固定した細い 1 行。目次は横に流れ、端の影が続きの手掛かり。今いる項目はアクセントの字と下の 2px の線。戻る・リンク・配色は出さない(.top か atlas のマストヘッドにある)
+   768px 以上: 左のサイドバー(sticky)。戻る → 目次(群の題つき)→ 別ページへのリンク → 配色。項目は角の丸い行で、今いる項目は淡いアクセントの地。幅は本文から取らず .shell の最大幅を広げて確保 */
 .rail {
   position: sticky;
   top: 0;
   z-index: 6;
   background: var(--surface);
-  border-bottom: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule);
 }
 .rail-in {
   display: flex;
@@ -632,13 +765,13 @@ html {
   border-bottom: 2px solid transparent;
 }
 .toc a:hover {
-  color: var(--form);
+  color: var(--ink);
   text-decoration: underline;
 }
 .toc a[aria-current] {
-  color: var(--form);
+  color: var(--accent);
   font-weight: 600;
-  border-bottom-color: var(--form);
+  border-bottom-color: var(--accent);
 }
 .toc .cnt {
   margin-left: 6px;
@@ -685,11 +818,19 @@ html {
     display: block;
     padding: 0;
   }
+  /* 「← レポートに戻る」(静的ページ)。目次の項目と同じ角の丸い行 */
   .rail-crumb {
-    display: block;
-    padding-bottom: 10px;
-    margin-bottom: 12px;
-    border-bottom: 1px solid var(--rule-strong);
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 10px;
+    margin-bottom: 16px;
+    border-radius: var(--r-ctl);
+    text-decoration: none;
+    font-size: 0.8125rem;
+  }
+  .rail-crumb:hover {
+    background: var(--surface-2);
   }
   .toc {
     display: block;
@@ -698,7 +839,7 @@ html {
   }
   .toc-group {
     display: block;
-    margin-top: 14px;
+    margin-top: 20px;
   }
   .toc-group:first-child {
     margin-top: 0;
@@ -710,34 +851,35 @@ html {
   }
   .toc-title {
     display: block;
-    font-size: 0.6875rem;
-    color: var(--form);
-    letter-spacing: 0.04em;
-    padding-bottom: 2px;
-    border-bottom: 1px solid var(--rule-strong);
+    font-size: 0.75rem;
+    color: var(--ink-3);
+    padding: 0 10px 4px;
   }
   .toc ol {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
   .toc a {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-start;
     min-width: 0;
-    min-height: 30px;
-    padding: 4px 10px;
+    min-height: 32px;
+    padding: 5px 10px;
     white-space: normal;
-    border-bottom: 1px solid var(--rule);
-    border-left: 3px solid transparent;
+    border: 0;
+    border-radius: var(--r-ctl);
   }
   .toc a:hover {
-    background: var(--form-wash);
+    background: var(--surface-2);
+    color: var(--ink);
     text-decoration: none;
   }
   .toc a[aria-current] {
-    background: var(--form-wash);
-    border-left-color: var(--form);
-    border-bottom-color: var(--rule);
+    background: var(--accent-wash);
+    color: var(--accent);
   }
   .toc .lead {
     display: block;
@@ -752,8 +894,8 @@ html {
   .rail-links {
     display: block;
     margin-top: 20px;
-    padding-top: 10px;
-    border-top: 1px solid var(--rule-strong);
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
   }
   .rail-links ul {
     list-style: none;
@@ -764,16 +906,17 @@ html {
   .rail-links a {
     display: flex;
     align-items: center;
-    min-height: 30px;
+    min-height: 32px;
     padding: 0 10px;
+    border-radius: var(--r-ctl);
     text-decoration: none;
-    border-bottom: 1px solid var(--rule);
   }
   .rail-links a:hover {
-    background: var(--form-wash);
+    background: var(--surface-2);
   }
   .rail-tools {
     display: block;
-    margin-top: 12px;
+    margin-top: 16px;
+    padding: 0 10px;
   }
 }
