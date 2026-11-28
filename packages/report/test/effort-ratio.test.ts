@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { bucket } from '../src/lib/aggregate.ts';
 import { COMPARE_MIN_SESSIONS } from '../src/lib/compare.ts';
-import { EFFORT_RATIO_MIN_SESSIONS, effortRatio, gatedEffortRatio, hoursRangeText, hoursText, ratioText, ratioWhyText } from '../src/lib/effort-ratio.ts';
+import { EFFORT_RATIO_MIN_SESSIONS, effortRatio, effortRatioRange, gatedEffortRatio, hoursRangeText, hoursText, ratioRangeText, ratioText, ratioWhyText } from '../src/lib/effort-ratio.ts';
+import { activeTotal } from '../src/lib/format.ts';
 import type { SessionSummary } from '../src/lib/types.ts';
 
 const H = 3_600_000;
@@ -28,7 +29,7 @@ describe('推定人手工数 ÷ AI の実働', () => {
     expect(gatedEffortRatio(input(min, 91, 10 * H))).toEqual({ ratio: expect.closeTo(9.1), why: null });
     const few = gatedEffortRatio(input(min - 1, 91, 10 * H));
     expect(few).toEqual({ ratio: null, why: 'few' });
-    expect(ratioWhyText(few, min - 1)).toBe(`判定済みが ${min - 1} 件のため、比は出していません(下限 ${min} 件)。`);
+    expect(ratioWhyText(few, min - 1)).toBe(`合計に入れた推定が ${min - 1} 件のため、比は出していません(下限 ${min} 件)。`);
     expect(gatedEffortRatio(input(0, 0, 10 * H))).toEqual({ ratio: null, why: 'none' });
     expect(gatedEffortRatio(input(min, 91, 0, 0))).toEqual({ ratio: null, why: 'noActive' });
     expect(ratioWhyText(gatedEffortRatio(input(min, 91, 10 * H)), min)).toBe('');
@@ -53,9 +54,25 @@ describe('推定人手工数 ÷ AI の実働', () => {
     expect(gatedEffortRatio(ok).ratio).toBeCloseTo(10);
   });
 
+  it('比の幅は、推定の幅の下端・上端を同じ AI の実働で割る。実働の記録が無ければ出さない', () => {
+    const b = { ...input(5, 26, 1 * H), humanLow: 16, humanHigh: 47.4 };
+    expect(effortRatioRange(b)).toEqual({ low: 16, high: 47.4 });
+    expect(ratioRangeText(effortRatioRange(b))).toBe('幅 約 16〜47 倍');
+    expect(ratioRangeText(effortRatioRange({ ...b, humanLow: 2, humanHigh: 9.94 }))).toBe('幅 約 2〜9.9 倍');
+    expect(effortRatioRange({ ...b, judgedAi: { ...b.judgedAi, activeKnown: 0, activeMs: 0 } })).toBeNull();
+    expect(ratioRangeText(null)).toBe('');
+  });
+
   it('表示の丸め: 9.1 倍、100 時間以上は整数、ごく小さい値は 0 と書かない', () => {
-    expect(ratioText(9.149)).toBe('9.1 倍');
+    // 比は推定の比なので「約」を付け、10 以上は整数、10 未満は小数 1 桁。数と単位の間は改行しない空白
+    expect(ratioText(9.149)).toBe('約 9.1 倍');
+    expect(ratioText(26.12)).toBe('約 26 倍');
+    expect(ratioText(458.8)).toBe('約 459 倍');
     expect(ratioText(null)).toBe('—');
+    expect(activeTotal(10 * 60_000)).toBe('10分');
+    expect(activeTotal(23 * 3_600_000)).toBe('23時間');
+    expect(activeTotal(105.64 * 3_600_000)).toBe('105.6 時間');
+    expect(activeTotal(null)).toBe('—');
     expect(hoursText(968.76)).toBe('969 時間');
     expect(hoursText(37.1)).toBe('37.1 時間');
     expect(hoursText(0.16)).toBe('0.16 時間');

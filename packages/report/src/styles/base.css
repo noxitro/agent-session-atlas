@@ -392,6 +392,13 @@ details.explain[open] > summary {
 details.explain > summary svg {
   flex: none;
 }
+/* 開閉の印(山形)。開いたら上向きにする(地の色だけに頼らない) */
+details.explain > summary .chev {
+  transition: transform 150ms ease-out;
+}
+details.explain[open] > summary .chev {
+  transform: rotate(180deg);
+}
 details.explain > .explain-body {
   margin: 4px 0 0;
   padding: 10px 14px;
@@ -448,8 +455,19 @@ details.explain.inline > summary {
 .swatch.rec-ai {
   background: var(--s1);
 }
+/* タスクの所要(記録)は中立の濃い灰(緑は良否に見えるため) */
 .swatch.rec-task {
-  background: var(--s3);
+  background: var(--ink-3);
+}
+@media (forced-colors: active) {
+  .swatch {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .swatch.est {
+    background: Canvas;
+    border: 1px dashed CanvasText;
+  }
 }
 .swatch.est {
   background: var(--est-wash);
@@ -542,6 +560,12 @@ dl.glossary dd {
   border-radius: 0;
 }
 
+/* スクロールバーの色(Firefox。Chromium は下の ::-webkit-scrollbar で決める。両方を書くと Chromium は scrollbar-color を使うので、Firefox だけに効かせる) */
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-color: var(--rule-strong) var(--page);
+  }
+}
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -639,6 +663,11 @@ details.tableview > summary {
   font-size: 0.8125rem;
   color: var(--accent);
   padding: 4px 0;
+  min-height: 24px;
+}
+details.tableview > summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* 視覚的に隠してスクリーンリーダーにだけ読ませる */
@@ -711,7 +740,7 @@ details.tableview > summary {
   font-weight: 400;
 }
 
-/* 欠測・該当なしの語の凡例(全体サマリの内訳帯の下と、用語ページ) */
+/* 欠測・該当なしの語の凡例(集計明細の内訳帯の下と、用語ページ) */
 .missing-legend {
   display: flex;
   flex-wrap: wrap;
@@ -908,6 +937,10 @@ html {
 .toc a:hover {
   color: var(--ink);
   text-decoration: underline;
+}
+/* 焦点の枠は内側に描く(サイドバーの左端や横に流れる行の端で切れないように) */
+.toc a:focus-visible {
+  outline-offset: -2px;
 }
 .toc a[aria-current] {
   color: var(--accent);

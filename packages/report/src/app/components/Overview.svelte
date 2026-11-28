@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Aggregate, Bucket } from '../../lib/aggregate.ts';
-  import { date, dec, duration, int, percent } from '../../lib/format.ts';
+  import { activeTotal, date, dec, duration, int, percent } from '../../lib/format.ts';
   import { wikiStateNote, type WikiState } from '../../lib/wiki.ts';
   import Explain from './Explain.svelte';
   import MonthBars from './MonthBars.svelte';
@@ -40,6 +40,9 @@
   const failureText = $derived(toolResults.completed ? percent(toolResults.failure + toolResults.denied, toolResults.completed) : '—');
   // 指標のカードの月ごとの棒(日時不明の月は並べない)
   const months = $derived(agg.byMonth.filter((b) => b.key !== '(unknown)'));
+  /** 月別の値の表(カードの棒と同じ月。直近 MONTHS_SHOWN か月まで) */
+  const MONTHS_SHOWN = 12;
+  const tableMonths = $derived(months.slice(-MONTHS_SHOWN));
   const series = (get: (b: Bucket) => number, missing?: (b: Bucket) => boolean): { key: string; value: number; missing?: boolean }[] =>
     months.map((b) => ({ key: b.key, value: get(b), missing: missing?.(b) }));
   const segments = $derived([
@@ -81,9 +84,9 @@
     </div>
     <div class="metric" data-testid="metric-active">
       <span class="k">実働時間</span>
-      <span class="v">{duration(o.activeMs, '—')}</span>
+      <span class="v">{activeTotal(o.activeMs)}</span>
       <span class="n">中央値 {duration(o.activeMedianMs, '—')} / セッション</span>
-      <MonthBars months={series((b) => b.activeMs)} what="実働時間" fmt={(v) => duration(v, '—')} />
+      <MonthBars months={series((b) => b.activeMs)} what="実働時間" fmt={(v) => activeTotal(v)} />
     </div>
     <div class="metric" data-testid="metric-aiu">
       <span class="k">AI 使用量(AIU)</span>
@@ -98,6 +101,37 @@
       <MonthBars months={series((b) => b.friction)} what="摩擦" fmt={(v) => int(v)} />
     </div>
   </div>
+  {#if tableMonths.length > 0}
+    <!-- 月ごとの値は棒の title(ホバー)だけでは読めないので、同じ値を表でも出す -->
+    <details class="tableview" data-testid="metrics-months">
+      <summary>月別の値を表で見る</summary>
+      <div class="table-scroll">
+        <table class="ledger">
+          <caption class="sr-only">月別の値(直近 {MONTHS_SHOWN} か月まで)</caption>
+          <thead>
+            <tr>
+              <th scope="col">月</th>
+              <th scope="col" class="num">セッション</th>
+              <th scope="col" class="num">実働時間</th>
+              <th scope="col" class="num">AI 使用量(AIU)</th>
+              <th scope="col" class="num">摩擦</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each tableMonths as b (b.key)}
+              <tr>
+                <th scope="row" class="num-key">{b.key}</th>
+                <td class="num">{int(b.sessions)}</td>
+                <td class="num">{activeTotal(b.activeMs)}</td>
+                <td class="num">{#if b.sessions > 0 && b.sessionsWithNanoAiu === 0}<span class="missing-value">記録なし</span>{:else}{dec(Math.round((b.tokens.nanoAiu / 1e9) * 100) / 100)}{/if}</td>
+                <td class="num">{int(b.friction)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  {/if}
 </section>
 {:else}
 <section class="section" id="detail" aria-labelledby="detail-h">
@@ -293,6 +327,11 @@
     margin-top: 4px;
     font-size: var(--fs-note);
     color: var(--ink-3);
+  }
+  .num-key {
+    font-weight: normal;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .inline-link {
     display: inline-flex;

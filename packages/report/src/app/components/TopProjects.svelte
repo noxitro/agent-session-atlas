@@ -18,8 +18,8 @@
       : [...rows].sort((a, b) => b.activeMs - a.activeMs || a.key.localeCompare(b.key)).slice(0, TOP),
   );
   const aiH = (b: Bucket): number => (mode === 'effort' ? b.judgedAi.activeMs : b.activeMs) / H;
-  /** 物差しの最大(全行で同じ) */
-  const max = $derived(Math.max(0, ...top.flatMap((b) => (mode === 'effort' ? [b.humanHours, aiH(b)] : [aiH(b)]))) || 1);
+  /** 物差しの最大(全行で同じ。推定の幅のひげの上端が収まるように) */
+  const max = $derived(Math.max(0, ...top.flatMap((b) => (mode === 'effort' ? [b.humanHours, b.humanHigh, aiH(b)] : [aiH(b)]))) || 1);
   const pct = (v: number): number => Math.max(0, Math.min(100, (v / max) * 100));
   /** 棒の幅。0 より大きい値は、物差しに比べて小さくても 2px は描く(0 と、ごく小さい値を分ける) */
   const w = (v: number): string => (v > 0 ? `max(2px, ${pct(v)}%)` : '0');
@@ -43,7 +43,7 @@
     {:else}
       {#if mode === 'effort'}
         <ul class="legend" aria-label="凡例">
-          <li><span class="swatch est" aria-hidden="true"></span>人手でやった場合(LLM の推定)</li>
+          <li><span class="swatch est" aria-hidden="true"></span>人手でやった場合(LLM の推定)<span class="est-tag">推定</span></li>
           <li><span class="swatch rec-ai" aria-hidden="true"></span>AI の実働(記録)</li>
         </ul>
       {/if}
@@ -55,10 +55,10 @@
               {#if current === b.key}<span class="part">絞り込み中(もう一度押すと解除)</span>{/if}
             </div>
             <div class="bars" aria-hidden="true">
-              {#if mode === 'effort'}<span class="track"><span class="bar est" style="width:{w(b.humanHours)}"></span></span>{/if}
+              {#if mode === 'effort'}<span class="track"><span class="bar est" style="width:{w(b.humanHours)}"></span><span class="whisker" style="left:{pct(b.humanLow)}%;width:{pct(b.humanHigh) - pct(b.humanLow)}%"></span></span>{/if}
               <span class="track"><span class="bar rec" style="width:{w(aiH(b))}"></span></span>
             </div>
-            <span class="val">{#if mode === 'effort'}{hoursText(b.humanHours)} / {hoursText(aiH(b))}{:else}{duration(b.activeMs, '—')}{/if}</span>
+            <span class="val">{#if mode === 'effort'}推定 {hoursText(b.humanHours)} / AI {hoursText(aiH(b))}{:else}{duration(b.activeMs, '—')}{/if}</span>
           </li>
         {/each}
       </ol>
@@ -158,7 +158,8 @@
   .bars {
     grid-area: bars;
     display: grid;
-    gap: 2px;
+    /* 推定のひげ(高さ 10px)が下の棒に重ならない間 */
+    gap: 4px;
   }
   .track {
     position: relative;
@@ -186,6 +187,46 @@
     font-size: var(--fs-note);
     color: var(--ink);
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  /* 推定の幅(low〜high)のひげ: 細い横線と両端の短い縦線(主役の枠の棒と同じ描き方) */
+  .whisker {
+    position: absolute;
+    top: 50%;
+    height: 10px;
+    transform: translateY(-50%);
+    border-left: 1.5px solid var(--s2);
+    border-right: 1.5px solid var(--s2);
+    transition:
+      left 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      width 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .whisker::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    border-top: 1.5px solid var(--s2);
+    transform: translateY(-50%);
+  }
+  /* ハイコントラスト(forced-colors): 記録は塗り、推定は破線の枠 */
+  @media (forced-colors: active) {
+    .bar,
+    .whisker {
+      forced-color-adjust: none;
+    }
+    .bar.rec {
+      background: CanvasText;
+    }
+    .bar.est {
+      background: Canvas;
+      border: 1px dashed CanvasText;
+    }
+    .whisker,
+    .whisker::before {
+      border-color: CanvasText;
+    }
   }
   .proj {
     font-weight: normal;

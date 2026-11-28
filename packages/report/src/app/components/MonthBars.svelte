@@ -54,7 +54,8 @@
   .b {
     display: block;
     width: 100%;
-    background: var(--rule-strong);
+    /* 過去の月は中立の灰(地に対して 3:1 以上。ライト 3.3:1・ダーク 3.9:1) */
+    background: var(--control);
     border-radius: 2px 2px 0 0;
     transition: height 240ms cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -75,5 +76,27 @@
     font-size: 0.6875rem;
     color: var(--ink-3);
     font-variant-numeric: tabular-nums;
+  }
+  /* ハイコントラスト(forced-colors): 塗りが消えるので、棒は文字の色で塗る(最後の月は枠だけにして区別する) */
+  @media (forced-colors: active) {
+    .plot,
+    .b,
+    .na {
+      forced-color-adjust: none;
+    }
+    .plot {
+      border-bottom-color: CanvasText;
+    }
+    .b {
+      background: CanvasText;
+    }
+    .b.last {
+      background: Canvas;
+      border: 1px solid CanvasText;
+    }
+    .na {
+      background: Canvas;
+      border-top: 1px dashed CanvasText;
+    }
   }
 </style>

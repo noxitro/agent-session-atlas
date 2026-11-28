@@ -11,7 +11,9 @@
   <summary
     ><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"
       ><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4" /><path d="M8 7.2v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><circle cx="8" cy="4.9" r="0.95" fill="currentColor" /></svg
-    >{#if of}<span class="sr-only">{of}の</span>{/if}読み方</summary
+    >{#if of}<span class="sr-only">{of}の</span>{/if}読み方<svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false"
+      ><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg
+    ></summary
   >
   <div class="explain-body">{@render children()}</div>
 </details>

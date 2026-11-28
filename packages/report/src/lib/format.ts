@@ -33,6 +33,16 @@ export function duration(ms: number | null | undefined, missing = '不明'): str
   return `${decFmt.format(Math.round((h / 24) * 10) / 10)}日`;
 }
 
+/**
+ * 実働時間の合計(概況の指標の「実働時間」と、AI の効果(推定)の AI の実働の合計)。24 時間以上は「105.6 時間」の時間で、未満は duration と同じ。
+ * duration の「4.4日」は人日(8 時間 × 日数)と読めて、隣の棒の「時間」とも単位が違うため。表などの duration はそのまま
+ */
+export function activeTotal(ms: number | null | undefined, missing = '—'): string {
+  if (ms == null || Number.isNaN(ms)) return missing;
+  if (ms >= 24 * 3_600_000) return `${decFmt.format(Math.round((ms / 3_600_000) * 10) / 10)} 時間`;
+  return duration(ms, missing);
+}
+
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 /** ISO 文字列をローカル時刻の YYYY-MM-DD HH:mm に */

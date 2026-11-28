@@ -100,7 +100,7 @@ export function doneAtSourceText(c: TaskDoneAtCounts | undefined): string {
   return `完了の時刻は記録 ${int(c.recorded)}・観測 ${int(c.observed)}`;
 }
 
-/** 「比べられる完了タスク」の欄の注記(セッションが紐づいたタスクの数と、比べないものの理由、比べるものの完了の時刻の出所)。タスクの節と全体サマリの表紙で同じ言い方にする */
+/** 「比べられる完了タスク」の欄の注記(セッションが紐づいたタスクの数と、比べないものの理由、比べるものの完了の時刻の出所)。タスクの節と概況の AI の効果(推定)のタスクの組で同じ言い方にする */
 export function taskIncludedNote(s: Pick<TaskSummary, 'tasks' | 'excluded' | 'includedSources'>): string {
   const ex = taskExcludedText(s.excluded);
   const src = doneAtSourceText(s.includedSources);

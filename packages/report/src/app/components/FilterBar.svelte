@@ -221,12 +221,12 @@
     padding: 0;
     min-width: 0;
   }
-  /* 行の高さは整数の px(下のタブの帯の位置を小数にしないため。App.svelte のマストヘッドと同じ) */
+  /* 行の高さは単位なし(文字を大きくしたときに項目名と欄が重ならないように) */
   legend,
   .k {
     display: block;
     font-size: 0.75rem;
-    line-height: 18px;
+    line-height: 1.5;
     color: var(--ink-2);
     padding: 0;
     margin-bottom: 4px;
@@ -250,7 +250,8 @@
     border: 1px solid var(--control);
     border-radius: var(--r-ctl);
     padding: 3px 8px;
-    height: 32px;
+    /* 高さは最小だけ決める(固定すると、文字を大きくしたときに字の下が欠ける) */
+    min-height: 32px;
     max-width: 13em;
   }
   /* タスクの名前は長いことがあるので少し広く取る(狭い画面では下の規則でほかと同じ幅) */
@@ -275,7 +276,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 32px;
+    min-height: 32px;
     padding: 0 12px;
     border: 1px solid var(--rule-strong);
     border-radius: var(--r-ctl);
@@ -311,7 +312,7 @@
     overflow: clip;
   }
   .presets .chip {
-    height: 30px;
+    min-height: 30px;
     border: 0;
     border-radius: 0;
   }

@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Aggregate } from '../../lib/aggregate.ts';
-  import { dateTime, dec, duration, int, percent } from '../../lib/format.ts';
+  import { activeTotal, dateTime, dec, int, percent } from '../../lib/format.ts';
   import { backendLabel } from '../../lib/judgment-labels.ts';
   import { judgeHint } from '../../lib/hints.ts';
-  import { EFFORT_RATIO_MIN_SESSIONS, gatedEffortRatio, hoursRangeText, hoursText, ratioText, ratioWhyText } from '../../lib/effort-ratio.ts';
+  import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, hoursRangeText, hoursText, ratioRangeText, ratioText, ratioWhyText } from '../../lib/effort-ratio.ts';
   import { doneAtSourceText, hours, msHours, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
   import type { ReportData, TasksReport } from '../../lib/types.ts';
   import Explain from './Explain.svelte';
@@ -36,6 +36,8 @@
     return 'estimate';
   });
   const gated = $derived(gatedEffortRatio(o));
+  /** 比の幅(推定の幅の下端・上端 ÷ AI の実働)。比を出すときだけ */
+  const range = $derived(gated.ratio != null ? effortRatioRange(o) : null);
   /** 但し書きの札があるか(偏り・確信度の低い推定・中央値。推定のあるときだけ) */
   const hasChips = $derived(mode === 'estimate' && (!!o.humanSkew || o.humanUncertain.sessions > 0 || o.humanMedian != null));
   const aiH = $derived(o.judgedAi.activeMs / H);
@@ -48,8 +50,8 @@
   const coverShare = $derived(o.sessions > 0 ? o.judgedSessions / o.sessions : 0);
   const unjudged = $derived(Math.max(0, o.sessions - o.judgedSessions));
   const barsLabel = $derived(
-    `人手でやった場合の推定 ${hoursText(o.humanHours)}(幅 ${hoursRangeText(o.humanLow, o.humanHigh)})、AI の実働 ${hoursText(aiH)}(実働の記録あり ${o.judgedAi.activeKnown} / ${o.humanSessions} セッション)。` +
-      (gated.ratio != null ? `推定人手工数 ÷ AI の実働は ${ratioText(gated.ratio)}。` : ratioWhyText(gated, o.humanSessions)),
+    `人手でやった場合の推定 ${hoursText(o.humanHours)}(幅 ${hoursRangeText(o.humanLow, o.humanHigh)})、AI の実働 ${hoursText(aiH)}(AI の実働の記録あり ${o.judgedAi.activeKnown} / ${o.humanSessions} セッション)。` +
+      (gated.ratio != null ? `推定人手工数 ÷ AI の実働は ${ratioText(gated.ratio)}(${ratioRangeText(range)})。` : ratioWhyText(gated, o.humanSessions)),
   );
 
   // 管理ツールのタスクの組(比べられる完了タスクの 3 つの時間。比は出さない)
@@ -70,7 +72,7 @@
     <h2 id="effect-h">AI の効果(推定)</h2>
     <Explain of="AI の効果(推定)" testid="effect-explain">
       <p>推定人手工数は、同じ成果を人が AI なしで出す場合の時間を LLM に推定させた値です(推定であり実測ではありません)。AI の実働は記録から数えた、同じセッションの実働時間です。</p>
-      <p>未判定のセッションは両側の比較から除いています。比は、合計に入れた判定済みセッションが {int(EFFORT_RATIO_MIN_SESSIONS)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。</p>
+      <p>未判定のセッションは両側の比較から除いています。比は、合計に入れた推定が {int(EFFORT_RATIO_MIN_SESSIONS)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。比の幅は、推定の幅の下端と上端を同じ AI の実働で割ったものです。</p>
       <p>確信度の低い推定は、合計にも比にも入れていません。それぞれの値は、セッション一覧と詳細ページにそのまま出ています。</p>
     </Explain>
   </div>
@@ -78,15 +80,18 @@
   <div class="card">
     <div class="main">
       <div class="hero">
-        <span class="hero-k">推定人手工数 ÷ AI の実働</span>
+        <!-- 項目名は用語の説明へのリンク(比が何を含まないかを、そこで読める) -->
+        <a class="hero-k" href="glossary.html#human-vs-ai">推定人手工数 ÷ AI の実働</a>
         {#if mode === 'estimate'}
           {#if gated.ratio != null}
             <span class="hero-v" data-testid="effect-ratio">{ratioText(gated.ratio)}</span>
+            {#if range}<span class="hero-range" data-testid="effect-ratio-range">{ratioRangeText(range)}</span>{/if}
           {:else}
             <span class="hero-v off" data-testid="effect-ratio">—</span>
             <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o.humanSessions)}</p>
           {/if}
-          <p class="hero-note">LLM の推定で、実測ではありません。1 を超えるほど、人手より短い時間で済んだと推定されます。</p>
+          <!-- 限定の文は用語の説明(human-vs-ai)の言い方のまま。比を出さないときは、比の読み方の文を出さない -->
+          <p class="hero-note" data-testid="effect-ratio-note">LLM の推定で、実測ではありません。人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です。{#if gated.ratio != null}1 を超えるほど、人手より短い時間で済んだと推定されます。{/if}</p>
           <p class="hero-src">{provenance}</p>
         {:else if mode === 'unjudged'}
           <span class="hero-v off" data-testid="effect-ratio">未判定</span>
@@ -116,13 +121,13 @@
             <div class="row">
               <span class="name">AI の実働(記録)</span>
               <span class="track"><span class="bar rec" style="width:{w(aiH, max)}"></span></span>
-              <span class="val"><strong data-testid="effect-ai">{hoursText(aiH)}</strong><span class="sub">実働の記録あり {int(o.judgedAi.activeKnown)} / {int(o.humanSessions)}</span></span>
+              <span class="val"><strong data-testid="effect-ai">{hoursText(aiH)}</strong><span class="sub">AI の実働の記録あり {int(o.judgedAi.activeKnown)} / {int(o.humanSessions)} セッション</span></span>
             </div>
           </div>
         {:else}
           <div class="ai-only">
             <span class="name">AI の実働(記録)</span>
-            <strong class="ai-total" data-testid="effect-ai-total">{duration(o.activeMs, '—')}</strong>
+            <strong class="ai-total" data-testid="effect-ai-total">{activeTotal(o.activeMs)}</strong>
             <span class="sub">表示中 {int(o.sessions)} セッションの合計。人手の推定が無いので、対比の棒は描いていません</span>
           </div>
         {/if}
@@ -150,7 +155,7 @@
               <li class="chip"><span data-testid="effort-uncertain">確信度の低い推定 {int(o.humanUncertain.sessions)} セッション(計 {dec(o.humanUncertain.hours)} 時間)は入れていません</span></li>
             {/if}
             {#if mode === 'estimate' && o.humanMedian != null}
-              <li class="chip">中央値 {dec(o.humanMedian)} 時間 / セッション</li>
+              <li class="chip">推定人手工数の中央値 {dec(o.humanMedian)} 時間 / セッション</li>
             {/if}
           </ul>
           {/if}
@@ -161,7 +166,7 @@
           <!-- 管理ツールのタスクの工数: 比べられる完了タスクの 3 つの時間を同じ物差しで並べる。値はタスクの節と同じ summary で、比は出さない -->
           <div class="tasks" data-testid="cover-tasks">
             <div class="section-head explained tasks-head">
-              <h3 class="tasks-h">管理ツールのタスクの工数(比べられる完了タスク <span data-testid="cover-tasks-included">{int(ts.included)}</span> 件)</h3>
+              <h3 class="tasks-h">管理ツールのタスクの工数(比べられる完了タスク <span data-testid="cover-tasks-included">{int(ts.included)}</span> 件){#if taskBars}<span class="scale-note" data-testid="cover-tasks-scale">物差しは上の 2 本と別です</span>{/if}</h3>
               <Explain of="管理ツールのタスクの工数" testid="cover-tasks-more">
                 <p>タスクの所要は稼働時間帯({taskWh})に入る時間で、並行して進めたタスクにはそれぞれに同じ時間が入るので、合計が実際の勤務時間を超えることがあります。タスクごとの値は<a href="#tasks">管理ツールのタスク</a>にあります。</p>
               </Explain>
@@ -199,7 +204,7 @@
 <style>
   /* 概況の最初の節。タブの帯のすぐ下なので、節の間の既定より上を詰める(最初の 1 画面に主役の枠と指標の 4 枚を収める) */
   .effect {
-    margin-top: 16px;
+    margin-top: 12px;
   }
   /* 主役の枠: 1 枚の面。広い幅では左に主役の数字、右に対比の棒(4 : 8)。狭い幅は縦に並べる */
   .card {
@@ -219,19 +224,34 @@
       grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
     }
   }
+  /* 主役の数字の大きさは、左の列の幅でも抑える(数と単位の間は改行しないので、文字を大きくしたときに右の列へはみ出さないように) */
   .hero {
+    container-type: inline-size;
     min-width: 0;
   }
   .hero-k {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     font-size: var(--fs-note);
+    color: var(--ink-2);
+    text-decoration-color: var(--rule-strong);
+  }
+  .hero-k:hover {
+    color: var(--accent);
+  }
+  .hero-range {
+    display: block;
+    margin-top: 2px;
+    font-size: 0.875rem;
+    font-weight: 600;
     color: var(--ink-2);
   }
   /* この画面でいちばん大きい字(1 画面に 1 つ)。等幅数字にしない */
   .hero-v {
     display: block;
     margin-top: 2px;
-    font-size: var(--fs-hero);
+    font-size: min(var(--fs-hero), 20cqi);
     font-weight: 600;
     line-height: 1.1;
     letter-spacing: -0.02em;
@@ -260,17 +280,20 @@
     overflow-wrap: anywhere;
   }
   .right {
+    container-type: inline-size;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }
 
-  /* 対比の棒: 名前 | 棒 | 値 の 3 列。値は墨の字(系列の色を字に付けない) */
+  /* 対比の棒: 名前 | 棒 | 値 の 3 列。値は墨の字(系列の色を字に付けない)。
+     列の幅は中身から決め(文字を大きくしても値がはみ出さない)、行どうしは subgrid で同じ列にそろえる(棒の根元を同じ位置にする)。
+     狭い幅では名前・棒・値を縦に並べる */
   .bars {
-    container-type: inline-size;
     display: grid;
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px 12px;
   }
   .row {
     display: grid;
@@ -278,9 +301,13 @@
     gap: 4px 12px;
     align-items: center;
   }
-  @container (min-width: 520px) {
+  @container (min-width: 640px) {
+    .bars {
+      grid-template-columns: minmax(8em, max-content) minmax(96px, 1fr) minmax(7em, max-content);
+    }
     .row {
-      grid-template-columns: 16.5em minmax(0, 1fr) 13em;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
     }
   }
   .name {
@@ -312,8 +339,9 @@
   .bar.rec {
     background: var(--s1);
   }
+  /* タスクの所要(記録): 中立の濃い灰(緑は良否に見えるため使わない)。地に対して 3:1 以上 */
   .bar.task {
-    background: var(--s3);
+    background: var(--ink-3);
   }
   /* 推定: 淡い塗りと、推定の色の細い線(淡い塗りだけでは地との差が小さいため) */
   .bar.est {
@@ -353,6 +381,10 @@
     font-size: 0.9375rem;
     font-weight: 600;
   }
+  /* 縦に並ぶ値の列は数字の幅をそろえる */
+  .val {
+    font-variant-numeric: tabular-nums;
+  }
   .sub {
     font-size: var(--fs-note);
     color: var(--ink-3);
@@ -386,6 +418,8 @@
     height: 8px;
     border-radius: 4px;
     background: var(--rule);
+    /* 地との境目(帯の地は淡いので、枠線で帯の長さを見せる) */
+    border: 1px solid var(--rule-strong);
     overflow: clip;
   }
   .band-fill {
@@ -445,7 +479,7 @@
     padding-top: 8px;
     border-top: 1px solid var(--rule);
     display: grid;
-    gap: 6px;
+    gap: 4px;
   }
   .tasks-head {
     margin-bottom: 0;
@@ -455,6 +489,12 @@
     font-size: 0.8125rem;
     font-weight: 600;
   }
+  .scale-note {
+    margin-left: 8px;
+    font-size: var(--fs-note);
+    font-weight: 400;
+    color: var(--ink-3);
+  }
   .tasks-note {
     margin: 0;
     font-size: var(--fs-note);
@@ -463,6 +503,32 @@
   @media (max-width: 720px) {
     .card {
       padding: 16px;
+    }
+  }
+  /* ハイコントラスト(forced-colors): 塗りが消えるので、記録は塗り、推定は破線の枠、帯は枠で描く */
+  @media (forced-colors: active) {
+    .bar,
+    .whisker,
+    .band,
+    .band-fill {
+      forced-color-adjust: none;
+    }
+    .bar.rec,
+    .bar.task,
+    .band-fill {
+      background: CanvasText;
+    }
+    .bar.est {
+      background: Canvas;
+      border: 1px dashed CanvasText;
+    }
+    .whisker,
+    .whisker::before {
+      border-color: CanvasText;
+    }
+    .band {
+      background: Canvas;
+      border-color: CanvasText;
     }
   }
 </style>

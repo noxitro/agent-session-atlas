@@ -31,12 +31,36 @@ export function gatedEffortRatio(b: RatioInput, min: number = EFFORT_RATIO_MIN_S
   return r == null ? { ratio: null, why: 'noActive' } : { ratio: r, why: null };
 }
 
-/** 「9.1 倍」の形(小数 1 桁)。null は「—」 */
-export const ratioText = (r: number | null): string => (r == null ? '—' : `${dec(Math.round(r * 10) / 10)} 倍`);
+/** 数と単位の間の、改行しない空白(「約 26 倍」が「約 26 / 倍」と割れないように) */
+const NB = ' ';
 
-/** 比を出さないときの 1 文(「。」まで)。出すときは空 */
+/**
+ * 比の数(10 以上は整数、10 未満は小数 1 桁)。推定に幅があるので、それより細かい桁は意味を持たない
+ */
+function ratioNum(r: number): string {
+  return dec(r >= 10 ? Math.round(r) : Math.round(r * 10) / 10);
+}
+
+/** 「約 26 倍」「約 9.1 倍」の形(推定の比なので「約」を付ける)。null は「—」 */
+export const ratioText = (r: number | null): string => (r == null ? '—' : `約${NB}${ratioNum(r)}${NB}倍`);
+
+/**
+ * 比の幅: 推定の幅の下端・上端(humanLow・humanHigh)を、同じ AI の実働で割ったもの。実働の記録が無ければ null。
+ * 比そのものと同じく、下限を掛けたうえで使う(gatedEffortRatio が比を出すときだけ)
+ */
+export function effortRatioRange(b: RatioInput & Pick<Bucket, 'humanLow' | 'humanHigh'>): { low: number; high: number } | null {
+  const ai = b.judgedAi;
+  if (ai.activeKnown === 0 || ai.activeMs <= 0) return null;
+  const h = ai.activeMs / 3_600_000;
+  return { low: b.humanLow / h, high: b.humanHigh / h };
+}
+
+/** 「幅 約 16〜47 倍」の形(丸めは ratioText と同じ)。null は空 */
+export const ratioRangeText = (r: { low: number; high: number } | null): string => (r == null ? '' : `幅${NB}約${NB}${ratioNum(r.low)}〜${ratioNum(r.high)}${NB}倍`);
+
+/** 比を出さないときの 1 文(「。」まで)。出すときは空。件数は合計に入れた推定の数(推定が覆う範囲の「判定済み」とは別の数なので、言葉を分ける) */
 export function ratioWhyText(g: GatedRatio, humanSessions: number, min: number = EFFORT_RATIO_MIN_SESSIONS): string {
-  if (g.why === 'few') return `判定済みが ${humanSessions} 件のため、比は出していません(下限 ${min} 件)。`;
+  if (g.why === 'few') return `合計に入れた推定が ${humanSessions} 件のため、比は出していません(下限 ${min} 件)。`;
   if (g.why === 'noActive') return '判定済みのセッションに実働の記録が無いため、比は出していません。';
   if (g.why === 'none') return '合計に入れる推定が無いため、比は出していません。';
   return '';

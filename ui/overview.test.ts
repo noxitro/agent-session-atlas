@@ -13,7 +13,7 @@ import { shotOnFailure } from './failure-shot.ts';
 import { buildFixtureHome, FIXTURES, ROOT, cliCommand } from '../e2e/fixture-home.ts';
 import { extractEmbedded } from '../packages/report/src/lib/embed.ts';
 import { isLowConfidence } from '../packages/report/src/lib/aggregate.ts';
-import { EFFORT_RATIO_MIN_SESSIONS, ratioText } from '../packages/report/src/lib/effort-ratio.ts';
+import { EFFORT_RATIO_MIN_SESSIONS, ratioRangeText, ratioText } from '../packages/report/src/lib/effort-ratio.ts';
 import { int } from '../packages/report/src/lib/format.ts';
 import type { ReportData, SessionSummary } from '../packages/report/src/lib/types.ts';
 
@@ -104,6 +104,15 @@ describe('概況の最初の節', () => {
     const plot = page.getByTestId('metric-sessions').locator('[role="img"]');
     expect(await plot.getAttribute('aria-label')).toMatch(new RegExp(`^月別のセッション数。${months[0]} から ${months[months.length - 1]}、最大は \\d{4}-\\d{2} の \\d+`));
     expect(await plot.locator('[title]').first().getAttribute('title')).toMatch(/^\d{4}-\d{2}: \d+$/);
+    // 月の値は表でも読める(行 = 月、列 = 4 つの指標)。棒と同じ月
+    const table = page.getByTestId('metrics-months');
+    expect(await table.getAttribute('open')).toBeNull();
+    await table.locator('summary').click();
+    expect(await table.locator('thead th').allInnerTexts()).toEqual(['月', 'セッション', '実働時間', 'AI 使用量(AIU)', '摩擦']);
+    expect(await table.locator('tbody tr').count()).toBe(await plot.locator('[title]').count());
+    expect(await table.locator('tbody tr th').first().innerText()).toBe(months[0]);
+    // 判定が無いレポート: 上の帯は「LLM は使っていません」のまま
+    expect(await page.getByTestId('mast-llm').innerText()).toBe('GitHub Copilot のセッションログの集計(LLM は使っていません)');
   });
 
   it('b. 判定済みが下限未満: 比は「—」と件数・下限。AI 投入量 vs 推定人手工数の比も「—」', async () => {
@@ -114,7 +123,16 @@ describe('概況の最初の節', () => {
     await effect().waitFor({ state: 'visible' });
     expect(await effect().getAttribute('data-state')).toBe('few');
     expect(await page.getByTestId('effect-ratio').innerText()).toBe('—');
-    expect(await page.getByTestId('effect-ratio-why').innerText()).toBe(`判定済みが ${n} 件のため、比は出していません(下限 ${EFFORT_RATIO_MIN_SESSIONS} 件)。`);
+    // 件数は合計に入れた推定の数(推定が覆う範囲の「判定済み」と言葉を分ける)
+    expect(await page.getByTestId('effect-ratio-why').innerText()).toBe(`合計に入れた推定が ${n} 件のため、比は出していません(下限 ${EFFORT_RATIO_MIN_SESSIONS} 件)。`);
+    // 限定の文(用語の説明の言い方)は出し、比の読み方の文は比が無いので出さない
+    const note = await page.getByTestId('effect-ratio-note').innerText();
+    expect(note).toContain('人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です');
+    expect(note).not.toContain('1 を超えるほど');
+    expect(await page.getByTestId('effect-ratio-range').count()).toBe(0);
+    // 判定を取り込んだレポート: 上の帯とフッターは、集計に LLM を使っていないことと判定を取り込んだことを書き分ける
+    expect(await page.getByTestId('mast-llm').innerText()).toContain('集計に LLM は使っていません。推定人手工数などの判定だけ、外部の LLM の結果を取り込んでいます');
+    expect(await page.locator('footer').innerText()).toContain('推定人手工数などの判定だけ、外部の LLM の結果を取り込んでいます');
     // 推定は棒で出す(人手の推定と幅、AI の実働)。比は出していないことを読み上げにも入れる
     const bars = page.getByTestId('effect-bars');
     expect(await bars.getAttribute('role')).toBe('img');
@@ -133,11 +151,22 @@ describe('概況の最初の節', () => {
     const human = xs.reduce((a, s) => a + s.judgment!.hours!, 0);
     const active = xs.reduce((a, s) => a + (s.activeMs ?? 0), 0) / 3_600_000;
     const expected = ratioText(human / active);
+    const low = xs.reduce((a, s) => a + (s.judgment!.low ?? s.judgment!.hours!), 0);
+    const high = xs.reduce((a, s) => a + (s.judgment!.high ?? s.judgment!.hours!), 0);
+    const expectedRange = ratioRangeText({ low: low / active, high: high / active });
+    // 「約」付きで、10 以上は整数(推定の幅があるので細かい桁を出さない)
+    expect(expected).toMatch(/^約 [\d,.]+ 倍$/);
     await page.goto(fileUrl(html.ratio));
     await effect().waitFor({ state: 'visible' });
     expect(await effect().getAttribute('data-state')).toBe('ratio');
     expect(await page.getByTestId('effect-ratio').innerText()).toBe(expected);
     expect(await page.getByTestId('judgments-ratio').innerText()).toBe(expected);
+    // 比の幅(推定の幅の下端・上端 ÷ AI の実働)を主役の数字の下と、AI 投入量 vs 推定人手工数の欄に同じ書き方で
+    expect(await page.getByTestId('effect-ratio-range').innerText()).toBe(expectedRange);
+    expect(await page.getByTestId('judgments-ratio-range').innerText()).toBe(expectedRange);
+    expect(await page.getByTestId('effect-ratio-note').innerText()).toContain('1 を超えるほど、人手より短い時間で済んだと推定されます');
+    // 項目名は用語の説明(推定人手工数 ÷ AI の実働)へのリンク
+    expect(await effect().locator('a.hero-k').getAttribute('href')).toBe('glossary.html#human-vs-ai');
     expect(await page.getByTestId('effect-bars').getAttribute('aria-label')).toContain(`推定人手工数 ÷ AI の実働は ${expected}`);
     // 主役の数字はこの画面でいちばん大きい字
     const sizes = await page.evaluate<{ t: string; s: number }[]>(
@@ -158,7 +187,10 @@ describe('概況の最初の節', () => {
     const top = page.getByTestId('top-projects');
     await top.waitFor({ state: 'visible' });
     expect(await top.getAttribute('data-mode')).toBe('effort');
-    expect(await top.locator('.legend li').allInnerTexts()).toEqual(['人手でやった場合(LLM の推定)', 'AI の実働(記録)']);
+    expect(await top.locator('.legend li').allInnerTexts()).toEqual(['人手でやった場合(LLM の推定)推定', 'AI の実働(記録)']);
+    // 値はどちらが何かを言葉で。推定の棒には幅のひげ
+    expect(await top.locator('.row .val').first().innerText()).toMatch(/^推定 .+ 時間 \/ AI .+$/);
+    expect(await top.locator('.row').first().locator('.whisker').count()).toBe(1);
     const picks = top.getByTestId('top-project-pick');
     expect(await picks.count()).toBe(5);
     const all = await shown();
@@ -204,7 +236,51 @@ describe('概況の最初の節', () => {
     expect(body.width).toBeGreaterThan(600);
     await ex.locator('summary').click();
     expect(await ex.getAttribute('open')).toBeNull();
+    // 「読み方」の開閉は地の色だけでなく山形の印の向きでも分かる(開くと上向き = 180 度回す)
+    const turn = (): Promise<string> => page.evaluate<string>(`getComputedStyle(document.querySelector('[data-testid="effect-explain"] summary .chev')).transform`);
+    await expect.poll(turn).toBe('none');
+    await ex.locator('summary').click();
+    await expect.poll(turn).toMatch(/^matrix\(-1, /);
+    await ex.locator('summary').click();
+    await expect.poll(turn).toBe('none');
     // 残存の節は、評価ではないことを畳まずに見せる(この fixture に照合があれば)
     if (await page.locator('#retention').count()) expect(await page.locator('#retention .section-head > p').innerText()).toContain('採用の意図や良し悪しではありません');
+  });
+
+  it('f. 件数と「解除」は、どのタブでも 1440×900 の最初の 1 画面にある(サイドバーの目次の上)。390px の上部の行では今のタブが隠れない', async () => {
+    // 絞り込みを 1 つ効かせて(「K 条件で絞り込み中」と「解除」が出る状態)
+    await page.goto(fileUrl(html.ratio) + `#project=${encodeURIComponent(visible(data.ratio!)[0].project)}`);
+    await page.getByTestId('shown-count').waitFor({ state: 'visible' });
+    for (const t of ['overview', 'breakdown', 'list'] as const) {
+      await page.getByTestId(`tab-${t}`).click();
+      await page.evaluate('window.scrollTo(0, 0)');
+      for (const sel of ['[data-testid="shown-count"]', '.status .active.on', '.status .btn']) {
+        const box = (await page.locator(sel).boundingBox())!;
+        expect(box, `${t} ${sel}`).not.toBeNull();
+        expect(box.y + box.height, `${t} ${sel}`).toBeLessThanOrEqual(900);
+      }
+      // 目次より上
+      const status = (await page.locator('.status').boundingBox())!;
+      const toc = (await page.locator('nav.toc').boundingBox())!;
+      expect(status.y + status.height).toBeLessThanOrEqual(toc.y);
+    }
+    expect(await page.locator('.status .count').getAttribute('aria-live')).toBe('polite');
+    await page.setViewportSize({ width: 390, height: 800 });
+    try {
+      await page.goto(fileUrl(html.ratio));
+      await page.getByTestId('tab-overview').click();
+      // 節のリンクの行を右端まで流しても、今のタブ(概況)は行の先頭に見えたまま
+      await page.evaluate("document.querySelector('nav.toc').scrollLeft = 99999");
+      const current = page.locator('.toc-tabs a[aria-current="page"]');
+      expect(await current.innerText()).toBe('概況');
+      const box = (await current.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      // 留めたタブの上に、流れた節のリンクが重ならない(タブの位置で、いちばん上に見えるのがタブ自身)
+      const hit = await page.evaluate<boolean>(`(() => { const a = document.querySelector('.toc-tabs a[aria-current="page"]'); const r = a.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return a.contains(e); })()`);
+      expect(hit).toBe(true);
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
   });
 });

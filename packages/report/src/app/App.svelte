@@ -54,6 +54,11 @@
   const emptyCount = $derived(sessions.filter((s) => s.empty).length);
   const judged = $derived(!!data?.judgments.available);
   /**
+   * LLM の判定(工数・依頼ごと)を取り込んだレポートか。集計そのものは LLM を使わないが、判定の値は外部の LLM の結果なので、
+   * 上の帯とフッターの「LLM は使っていません」を書き分ける(判定の値と同じ画面で食い違わないように)
+   */
+  const hasLlmJudgments = $derived(judged || !!data?.turnJudgments?.available);
+  /**
    * 管理ツールのタスク。serve から開いた画面は API から読んだもの(詳細ページで直した紐づけも出る)、ほかは埋め込み。
    * 値はすべて集計(Rust)が決めたもので、ここでは数え直さない。紐づけは絞り込み(filter.task)と一覧の 1 行に使う
    */
@@ -620,9 +625,12 @@
     const a = railEl?.querySelector<HTMLElement>('.toc a[aria-current="true"]');
     const ol = a?.closest<HTMLElement>('.toc');
     if (!a || !ol || ol.scrollWidth <= ol.clientWidth) return;
-    const l = a.offsetLeft;
+    // 行(.toc)の中身の座標で測る(offsetLeft は位置の基準が行の外の帯になり、行の余白の分ずれる)
+    const l = a.getBoundingClientRect().left - ol.getBoundingClientRect().left + ol.scrollLeft;
     const r = l + a.offsetWidth;
-    if (l < ol.scrollLeft) ol.scrollLeft = l - 12;
+    // 行の先頭に留めたタブの幅の分は、リンクが隠れる
+    const pinned = ol.querySelector<HTMLElement>('.toc-tabs')?.offsetWidth ?? 0;
+    if (l < ol.scrollLeft + pinned) ol.scrollLeft = l - pinned - 12;
     else if (r > ol.scrollLeft + ol.clientWidth) ol.scrollLeft = r - ol.clientWidth + 12;
   });
   // 詳細・用語ページの「← 戻る」が history.back() で絞り込みを保てるよう、このページから別ページへ移るときに印を残す(file:// では referrer が無い)
@@ -677,7 +685,7 @@
 
 {#if !data}
   <main class="wrap error-page">
-    <h1>Copilot Session Atlas</h1>
+    <h1 translate="no">Copilot Session Atlas</h1>
     <p role="alert" class="error-box">{error ?? 'データを読めませんでした。'}</p>
   </main>
 {:else}
@@ -685,10 +693,10 @@
   <header class="masthead">
     <div class="wrap mast-row" class:wide={tab === 'list'}>
       <div class="mast-title">
-        <h1>Copilot Session Atlas</h1>
+        <h1 translate="no">Copilot Session Atlas</h1>
         <!-- 生成日時と集計対象を 1 行に。区切りの「・」で項目を分け、日付と件数の項目の途中では折り返さない(狭い幅では項目ごとに次の行へ。先頭の説明は長いので途中でも折り返す) -->
         <p class="mast-sub">
-          <span>GitHub Copilot のセッションログの集計(LLM は使っていません)</span><span class="sep">・</span><span class="nw">生成 {dateTime(data.generatedAt)}</span><span class="sep">・</span><span class="nw">記録期間 {date(all.overall.firstAt)}〜{date(all.overall.lastAt)}</span><span class="sep">・</span>{#if filter.empty === '1'}<span class="nw">記録 {int(sessions.length)} 件すべてを集計</span><span class="nw">(うち空のセッション {int(emptyCount)} 件)</span>{:else}<span class="nw">記録 {int(sessions.length)} 件のうち {int(scoped.length)} 件を集計</span><span class="nw">(空のセッション {int(emptyCount)} 件を除外)</span>{/if}
+          <span data-testid="mast-llm">{#if hasLlmJudgments}GitHub Copilot のセッションログの集計(集計に LLM は使っていません。推定人手工数などの判定だけ、外部の LLM の結果を取り込んでいます){:else}GitHub Copilot のセッションログの集計(LLM は使っていません){/if}</span><span class="sep">・</span><span class="nw">生成 {dateTime(data.generatedAt)}</span><span class="sep">・</span><span class="nw">記録期間 {date(all.overall.firstAt)}〜{date(all.overall.lastAt)}</span><span class="sep">・</span>{#if filter.empty === '1'}<span class="nw">記録 {int(sessions.length)} 件すべてを集計</span><span class="nw">(うち空のセッション {int(emptyCount)} 件)</span>{:else}<span class="nw">記録 {int(sessions.length)} 件のうち {int(scoped.length)} 件を集計</span><span class="nw">(空のセッション {int(emptyCount)} 件を除外)</span>{/if}
         </p>
       </div>
       <div class="mast-tools">
@@ -711,6 +719,16 @@
   <div class="shell" class:wide={tab === 'list'}>
     <div class="rail" bind:this={railEl} bind:offsetHeight={railHeight}>
       <div class="rail-in wrap">
+        <!-- 件数と絞り込みの解除。広い幅では目次の上(どのタブでも最初の 1 画面に入る)、狭い幅では上部の 1 行の右端(order で後ろへ) -->
+        <div class="status">
+          <p class="count" aria-live="polite" aria-atomic="true">
+            <span class="w">表示中</span> <strong data-testid="shown-count">{int(filtered.length)}</strong> / <span class="w">集計対象</span> {int(scoped.length)} <span class="w">セッション</span><span class="u" aria-hidden="true">件</span>
+          </p>
+          <p class="active" class:on={activeConditions > 0}>
+            {#if activeConditions > 0}<span class="badge">{activeConditions}</span> <span class="w">条件で絞り込み中</span><span class="u" aria-hidden="true">条件</span><span class="sr-only">条件で絞り込み中</span>{/if}
+          </p>
+          <button type="button" class="btn" disabled={isEmptyFilter(filter)} onclick={reset}>解除</button>
+        </div>
         <nav class="toc" aria-label="ページ内の移動">
           <!-- 狭い幅の行の先頭のタブ。広い幅では、タブは下の群の題に出す -->
           <div class="toc-group toc-tabs" role="group" aria-label="タブ">
@@ -737,15 +755,6 @@
             </div>
           {/each}
         </nav>
-        <div class="status">
-          <p class="count" aria-live="polite" aria-atomic="true">
-            <span class="w">表示中</span> <strong data-testid="shown-count">{int(filtered.length)}</strong> / <span class="w">集計対象</span> {int(scoped.length)} <span class="w">セッション</span><span class="u" aria-hidden="true">件</span>
-          </p>
-          <p class="active" class:on={activeConditions > 0}>
-            {#if activeConditions > 0}<span class="badge">{activeConditions}</span> <span class="w">条件で絞り込み中</span><span class="u" aria-hidden="true">条件</span><span class="sr-only">条件で絞り込み中</span>{/if}
-          </p>
-          <button type="button" class="btn" disabled={isEmptyFilter(filter)} onclick={reset}>解除</button>
-        </div>
       </div>
     </div>
 
@@ -819,7 +828,7 @@
       </main>
       <footer class="wrap foot">
         <p>
-          このレポートはローカルのログ(~/.copilot)を複製して集計したもので、LLM は使っていません。入力トークン・AI 使用量(AIU)・premium request・変更行数は記録が残っているセッションだけの合計です。
+          このレポートはローカルのログ(~/.copilot)を複製して集計したもので、{#if hasLlmJudgments}集計に LLM は使っていません。推定人手工数などの判定だけ、外部の LLM の結果を取り込んでいます。{:else}LLM は使っていません。{/if}入力トークン・AI 使用量(AIU)・premium request・変更行数は記録が残っているセッションだけの合計です。
           {#if data.warnings.unknownEventTypes > 0 || data.warnings.badLines > 0}
             読み取り時の注意: 未知のイベント種別 {int(data.warnings.unknownEventTypes)} 件、読めなかった行 {int(data.warnings.badLines)} 行。
           {/if}
@@ -848,18 +857,27 @@
     padding-bottom: 12px;
   }
   /* タブの帯より上の行は、行の高さを整数の px にする(帯の上端が小数の位置になると、タブを押して帯を上端へ送ったときに 1px 未満ずれる) */
+  /* 行の高さは単位なし(文字を大きくしたときに表題と説明が重ならないように) */
   .mast-title h1 {
     font-size: 1rem;
-    line-height: 20px;
+    line-height: 1.25;
   }
   .mast-sub {
     margin: 2px 0 0;
     color: var(--ink-2);
     font-size: 0.75rem;
-    line-height: 18px;
+    line-height: 1.5;
   }
   .mast-sub .nw {
     white-space: nowrap;
+  }
+  /* 表題の側は残りの幅に収めて折り返し(長い 1 行で、右の操作と配色を次の行へ押し出さない) */
+  .mast-title {
+    flex: 1 1 24em;
+    min-width: 0;
+  }
+  .mast-tools {
+    flex: 0 1 auto;
   }
   .mast-sub .sep {
     margin: 0 0.4em;
@@ -874,6 +892,7 @@
   /* 件数と解除(目次の帯の中。帯そのものの見た目は base.css の .rail / .toc) */
   .status {
     flex: 0 0 auto;
+    order: 1;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -932,10 +951,10 @@
     .mast-row.wide {
       max-width: none;
     }
-    /* サイドバーでは、目次の下の小さな面 */
+    /* サイドバーでは、目次の上の小さな面(目次が長くても、件数と「解除」が最初の 1 画面に入る) */
     .status {
       display: block;
-      margin: 24px 0 0;
+      margin: 0 0 20px;
       padding: 12px 14px;
       background: var(--surface);
       border: 1px solid var(--rule);
@@ -1016,7 +1035,7 @@
   }
   /* 本文のタブの帯(本文の上端。どの幅でも出す)。今のタブは墨の太字とアクセントの 2px の下線(地は付けない)と aria-current="page" */
   .tabs {
-    margin-top: 16px;
+    margin-top: 12px;
     border-bottom: 1px solid var(--rule);
   }
   .tabs ul {
@@ -1111,12 +1130,21 @@
   .toc .toc-group.off {
     display: none;
   }
+  /* 狭い幅の行: タブ 3 つは行の先頭に留め(横に流れる範囲の外)、流れるのは節のリンクだけ。今いるタブが流れて隠れないように */
+  .toc .toc-tabs {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    padding-right: 10px;
+    background: var(--surface);
+  }
   .toc .toc-tab {
     display: none;
   }
   @media (min-width: 768px) {
     .toc .toc-tabs {
       display: none;
+      position: static;
     }
     .toc .toc-tabs + .toc-group {
       margin-top: 0;
