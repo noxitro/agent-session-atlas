@@ -1,66 +1,108 @@
 ---
 name: Copilot Session Atlas
-description: セッションログの集計を、罫で仕切った様式(記入済みの帳票)として読ませるレポート
+description: セッションログの集計を、利用状況の分析ダッシュボードの定番の形で読ませるレポート
 colors:
-  form: "#1b6549"
-  form-wash: "#e8f2ec"
-  page: "#f3f5f3"
+  page: "#f4f5f7"
   surface: "#ffffff"
-  ink: "#141816"
-  ink-2: "#464e4a"
-  ink-3: "#636b67"
-  rule: "#c5d4cc"
-  rule-strong: "#86a898"
-  control: "#6f7f77"
+  surface-2: "#f8f9fb"
+  ink: "#12151a"
+  ink-2: "#454c59"
+  ink-3: "#636b78"
+  rule: "#e4e7ec"
+  rule-strong: "#cdd2da"
+  control: "#868e9c"
+  accent: "#1c5cab"
+  accent-strong: "#164a8a"
+  accent-wash: "#e9f1fc"
+  on-accent: "#ffffff"
+  select: "rgba(42, 120, 214, 0.12)"
   warn: "#8a4b00"
-  warn-wash: "#fbf1e3"
-  series-1: "#2a78d6"
-  series-2: "#eb6834"
-  series-3: "#1baf7a"
-  series-4: "#eda100"
+  warn-wash: "#fdf3e1"
+  bad: "#a32a2a"
+  bad-wash: "#fdecec"
+  good: "#006300"
+  good-wash: "#e7f6e7"
+  s1: "#2a78d6"
+  s2: "#eb6834"
+  s3: "#1baf7a"
+  s4: "#eda100"
+  est-wash: "#fbdccf"
   missing: "#b9bcb8"
   grid: "#e1e0d9"
   axis: "#c3c2b7"
-  form-dark: "#7cc3a3"
-  form-wash-dark: "#1b2822"
-  page-dark: "#0e1110"
-  surface-dark: "#161a18"
-  ink-dark: "#e8ece9"
-  ink-2-dark: "#bcc4c0"
-  ink-3-dark: "#939c97"
-  rule-dark: "#34423b"
-  rule-strong-dark: "#5c7568"
-  control-dark: "#7a8c84"
+  scroll-shade: "rgba(18, 21, 26, 0.12)"
+  page-dark: "#0e1014"
+  surface-dark: "#171a1f"
+  surface-2-dark: "#1d2127"
+  ink-dark: "#eceef2"
+  ink-2-dark: "#b8bec8"
+  ink-3-dark: "#979eaa"
+  rule-dark: "#2a2f37"
+  rule-strong-dark: "#3b414b"
+  control-dark: "#6f7785"
+  accent-dark: "#6da7ec"
+  accent-strong-dark: "#8dbbf1"
+  accent-wash-dark: "#172438"
+  on-accent-dark: "#0e1014"
+  select-dark: "rgba(109, 167, 236, 0.16)"
   warn-dark: "#f0b25c"
   warn-wash-dark: "#2a2116"
-  series-1-dark: "#3987e5"
-  series-2-dark: "#d95926"
-  series-3-dark: "#199e70"
-  series-4-dark: "#c98500"
+  bad-dark: "#f08a8a"
+  bad-wash-dark: "#2e1a1a"
+  good-dark: "#4cc24c"
+  good-wash-dark: "#15291a"
+  s1-dark: "#3987e5"
+  s2-dark: "#d95926"
+  s3-dark: "#199e70"
+  s4-dark: "#c98500"
+  est-wash-dark: "#4a2a1c"
   missing-dark: "#4b504d"
   grid-dark: "#2c2c2a"
   axis-dark: "#383835"
+  scroll-shade-dark: "rgba(0, 0, 0, 0.55)"
 typography:
-  headline:
+  hero:
     fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
-    fontSize: "1.25rem"
+    fontSize: "3.25rem"
     fontWeight: 600
-    lineHeight: 1.3
-  title:
+    lineHeight: 1.1
+    letterSpacing: "-0.02em"
+  metric:
     fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
-    fontSize: "1.0625rem"
+    fontSize: "1.75rem"
     fontWeight: 600
-    lineHeight: 1.3
-  subtitle:
-    fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
-    fontSize: "0.9375rem"
-    fontWeight: 600
-    lineHeight: 1.3
-  value:
+    lineHeight: 1.2
+    letterSpacing: "-0.01em"
+  field:
     fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
     fontSize: "1.375rem"
     fontWeight: 600
     lineHeight: 1.25
+  field-narrow:
+    fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
+    fontSize: "1.125rem"
+    fontWeight: 600
+    lineHeight: 1.25
+  h1:
+    fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
+    fontSize: "1.25rem"
+    fontWeight: 600
+    lineHeight: 1.3
+  h2:
+    fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 600
+    lineHeight: 1.3
+  subhead:
+    fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 600
+    lineHeight: 1.3
+  h3:
+    fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 600
+    lineHeight: 1.3
   body:
     fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
     fontSize: "0.875rem"
@@ -71,159 +113,278 @@ typography:
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: 1.55
-  label:
+  note:
     fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 400
     lineHeight: 1.5
-    letterSpacing: "0.02em"
+  micro:
+    fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif"
+    fontSize: "0.6875rem"
+    fontWeight: 600
+    lineHeight: 1.45
   mono:
     fontFamily: "'Cascadia Mono', Consolas, 'BIZ UDGothic', ui-monospace, monospace"
-    fontSize: "0.8125rem"
+    fontSize: "0.75rem"
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: 1.5
 rounded:
-  none: "0"
+  card: "12px"
+  ctl: "8px"
+  tag: "6px"
+  bar: "4px"
+  swatch: "3px"
+  bar-sm: "2px"
 spacing:
-  cell-y: "5px"
-  cell-x: "8px"
-  field-x: "12px"
-  gap: "12px"
+  gap-section: "32px"
+  gap-grid: "16px"
+  pad-card-y: "16px"
+  pad-card-x: "20px"
+  cell-y: "8px"
+  cell-x: "12px"
   gutter: "24px"
-  section: "28px"
+  gutter-narrow: "12px"
   rail-gap: "32px"
 components:
   button:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.form}"
+    textColor: "{colors.ink}"
     typography: "{typography.table}"
-    rounded: "{rounded.none}"
+    rounded: "{rounded.ctl}"
     padding: "4px 12px"
+    height: "32px"
   button-hover:
-    backgroundColor: "{colors.form-wash}"
-    textColor: "{colors.form}"
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.ink}"
+  button-primary:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+    typography: "{typography.table}"
+    rounded: "{rounded.ctl}"
+    padding: "4px 12px"
+    height: "32px"
+  button-primary-hover:
+    backgroundColor: "{colors.accent-strong}"
+    textColor: "{colors.on-accent}"
   button-disabled:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink-3}"
   segment:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink-2}"
-    typography: "{typography.label}"
-    rounded: "{rounded.none}"
+    typography: "{typography.note}"
+    rounded: "{rounded.ctl}"
     padding: "3px 10px"
-    height: "24px"
+    height: "28px"
+  segment-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.ink}"
   segment-pressed:
-    backgroundColor: "{colors.form}"
-    textColor: "{colors.surface}"
+    backgroundColor: "{colors.accent-wash}"
+    textColor: "{colors.accent}"
   select:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     typography: "{typography.table}"
-    rounded: "{rounded.none}"
-    padding: "3px 6px"
-    height: "30px"
+    rounded: "{rounded.ctl}"
+    padding: "3px 8px"
+    height: "32px"
   tag:
+    backgroundColor: "{colors.surface-2}"
     textColor: "{colors.ink-2}"
-    typography: "{typography.label}"
-    rounded: "{rounded.none}"
+    typography: "{typography.note}"
+    rounded: "{rounded.tag}"
     padding: "0 6px"
   tag-warn:
     backgroundColor: "{colors.warn-wash}"
     textColor: "{colors.warn}"
+  chip:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.ink-2}"
+    typography: "{typography.note}"
+    rounded: "{rounded.tag}"
+    padding: "3px 8px"
+  est-tag:
+    textColor: "{colors.ink-2}"
+    typography: "{typography.micro}"
+    rounded: "{rounded.tag}"
+    padding: "0 5px"
+  fields:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.card}"
   field:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
-    typography: "{typography.value}"
-    rounded: "{rounded.none}"
-    padding: "8px 12px 10px"
+    typography: "{typography.field}"
+    padding: "16px 20px"
   ledger-head:
-    backgroundColor: "{colors.form-wash}"
-    textColor: "{colors.form}"
-    typography: "{typography.label}"
-    padding: "5px 8px"
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.ink-2}"
+    typography: "{typography.note}"
+    padding: "8px 12px"
   ledger-cell:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     typography: "{typography.table}"
-    padding: "5px 8px"
+    padding: "8px 12px"
   toc-link:
     textColor: "{colors.ink-2}"
     typography: "{typography.table}"
-    height: "36px"
+    rounded: "{rounded.ctl}"
+    padding: "5px 10px"
+    height: "32px"
+  toc-link-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.ink}"
   toc-link-current:
-    textColor: "{colors.form}"
+    backgroundColor: "{colors.accent-wash}"
+    textColor: "{colors.accent}"
   tab:
     textColor: "{colors.ink-2}"
-    typography: "{typography.subtitle}"
-    rounded: "{rounded.none}"
-    padding: "0 18px"
+    typography: "{typography.body}"
+    padding: "0 14px"
     height: "40px"
   tab-current:
+    textColor: "{colors.ink}"
+  status-card:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.form}"
-  toc-tab-current:
-    backgroundColor: "{colors.form}"
-    textColor: "{colors.surface}"
+    textColor: "{colors.ink-2}"
+    typography: "{typography.note}"
+    rounded: "{rounded.card}"
+    padding: "12px 14px"
+  hero-card:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    typography: "{typography.hero}"
+    rounded: "{rounded.card}"
+    padding: "18px 24px"
+  metric-card:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    typography: "{typography.metric}"
+    rounded: "{rounded.card}"
+    padding: "14px 18px 12px"
+  card:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+    padding: "16px 20px"
+  bar-recorded:
+    backgroundColor: "{colors.s1}"
+    rounded: "{rounded.bar}"
+    height: "20px"
+  bar-estimate:
+    backgroundColor: "{colors.est-wash}"
+    rounded: "{rounded.bar}"
+    height: "20px"
+  explain-summary:
+    textColor: "{colors.accent}"
+    typography: "{typography.note}"
+    rounded: "{rounded.ctl}"
+    padding: "0 8px"
+    height: "28px"
+  explain-summary-open:
+    backgroundColor: "{colors.accent-wash}"
+    textColor: "{colors.accent}"
+  explain-body:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.ink-2}"
+    typography: "{typography.table}"
+    rounded: "{rounded.ctl}"
+    padding: "10px 14px"
+  down-band:
+    backgroundColor: "{colors.warn-wash}"
+    textColor: "{colors.ink}"
+    typography: "{typography.table}"
+    padding: "8px 16px"
+  job-band:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    typography: "{typography.table}"
+    rounded: "{rounded.card}"
+    padding: "10px 16px"
+  job-band-warn:
+    backgroundColor: "{colors.warn-wash}"
+    textColor: "{colors.ink}"
 ---
 
 # Design System: Copilot Session Atlas
 
-この文書は、レポート(`out/atlas.html`・詳細ページ・用語ページ)の今の見た目を、コード(`packages/report/src/styles/base.css` と各部品の `<style>`)から書き起こしたものです。値の正は上のフロントマター(とその元の CSS 変数)で、本文は使いどころの説明です。色の名前に `-dark` が付くものは、ダーク配色のときの同じ役の値です。
+この文書は、レポート(`out/atlas.html` と、詳細・用語などの静的ページ)の今の見た目を、コード(`packages/report/src/styles/base.css` と各部品の `<style>`、静的ページの CSS)から書き起こしたものです。値の正は上のフロントマター(とその元の CSS 変数)で、本文は使いどころの説明です。トークンの名前は CSS 変数から `--` を取ったもので、`-dark` が付くものはダーク配色のときの同じ役の値です。
+
+以前の方針「記入済みの様式」(罫線の帳票・緑 1 色・直角・高密度)は、結論が読み取りにくいという読み手の指摘でやめました。
 
 ## Overview
 
-**Creative North Star: "記入済みの様式"**
+**Creative North Star: "定番の分析ダッシュボード"**
 
-役所や経理の帳票のように、罫で仕切った欄に値が記入されている紙面です。欄の左上に小さな項目名があり、その下に値が入ります。飾りで注意を引くのではなく、罫と項目名の位置で「どこに何が書いてあるか」を先に分からせます。CSS の中でもこの考え方を「様式」と呼んでいて、基調の緑の変数名も `--form` です。
+利用状況の分析ダッシュボードとして読み慣れた形を、そのまま高い水準で作ります。独自の世界観は足しません。中立の灰の地に、白い面を 1px の枠線で区切って並べ、数字の大きさの段で「どれが結論か」を先に分からせます。
 
-密度は高めです。本文は 14px(0.875rem)、表は 13px、項目名は 12px で、1 画面に全体 → 絞り込み → 根拠のセッションまでを並べます。その代わり、面は平らで、角は丸めず、影も付けません。色は緑 1 色(見出しの罫・項目名・リンク・押せるもの)と、注意の茶色、グラフの系列色だけです。
+最初の 1 画面の主役は「AI の効果(推定)」1 つです。推定人手工数と AI の実働を同じ物差しの棒で並べ、その比をこの画面でいちばん大きな数字にします。その下に指標の 4 枚(規模と月ごとの動き)、プロジェクト上位と要点が続き、そこから絞り込み・内訳・根拠のセッションへ降ります。説明は見出しの下に 1 文だけ見せ、残りは「読み方」に畳みます。
 
-読む人は、元のセッションを知らない相手のこともあります。だから、記録が無い値は「記録なし」と書き、推定は推定と書き、色だけで区別させません。
+読む人は、元のセッションを知らない相手のこともあります。だから、記録された値・推定の値・欠測を、どのグラフでも同じ描き分けで示し、色だけで区別させません。推定の比は、言い切らずに「約」と幅で出します。
 
 **Key Characteristics:**
 
-- 罫で仕切った欄と表が紙面の骨格。面を浮かせず、罫の濃さ(薄い罫・濃い罫・緑の 2px)で区切りの強さを表す
-- 角丸なし、影なし、動きは画面内の移動(スムーズスクロール)だけ
-- 緑は「様式の色」: 項目名・見出しの下の罫・リンク・ボタンの枠
-- 数値は右寄せの等幅数字(`tabular-nums`)、桁区切りあり
-- 記録の無い値は灰色の「記録なし」「—」で、0 と区別する
+- 最初の 1 画面の主役は「AI の効果(推定)」1 つ。主役の大きさの数字は 1 画面に 1 つだけ
+- 数字の大きさの段(主役 → 指標 → 欄の値 → 本文 → 補足)で順位を付ける。書体は端末の UI 書体のまま
+- 中立の灰の地に白い面。面は 1px の枠線で区切り、影は使わない。角は面 12px・部品 8px・札 6px
+- 色は仕事ごとに 1 つ: 墨 = 文字と項目名、アクセントの青 = 押せるもの・今いる場所・焦点、状態色 = 注意と良否(印と言葉つき)、系列色 = グラフ
+- 記録 = 濃い塗り、推定 = 淡い塗りと細い線と幅のひげと「推定」の札、欠測 = 灰の斜線
+- 記録の無い値は「記録なし」「—」で、0 と区別する
 - ライト・ダークの両方で同じ役割の色を持つ(自動・ライト・ダークを切り替えられる)
 
 ## Colors
 
-白い紙に緑の罫、という 1 色の帳票です。ダークでは、暗い紙に明るい緑の罫になります。
+青みのある中立の灰を土台に、仕事ごとに色を 1 つずつ割り当てます。括弧の中は「ライト / ダーク」の値です。
 
 ### Primary
 
-- **様式の緑**(`form`): 項目名、表の見出しの文字、見出しの下の 2px の罫、リンク、ボタンの枠と文字、選ばれている切り替えボタンの地、キーボードの焦点の枠。「押せる」「ここが項目名」を表す色です。
-- **様式の緑の淡い地**(`form-wash`): 表の見出しの地、ボタンや切り替えにカーソルを載せたときの地。
+- **アクセントの青**(`accent`。#1c5cab / #6da7ec): リンク、主ボタンの地、選ばれている切り替え・今いる目次の項目・効いている条件の印の文字、今いるタブの下線、キーボードの焦点の枠、「読み方」の印。
+- **アクセントの濃い青**(`accent-strong`。#164a8a / #8dbbf1): 主ボタンにカーソルを載せたときの地。
+- **アクセントの淡い地**(`accent-wash`。#e9f1fc / #172438): 選ばれている切り替え、今いる目次の項目、開いている「読み方」の印、絞り込み中の条件の数の印の地。
+- **アクセントの上の字**(`on-accent`。#ffffff / #0e1014): 主ボタンの文字。ダークではアクセントが明るいので暗い字にします。
+- **選択の地**(`select`。rgba(42, 120, 214, 0.12) / rgba(109, 167, 236, 0.16)): 絞り込み中の行、チェックした行の地。必ず「絞り込み中」の文字かチェックの印を伴います。
 
 ### Secondary
 
-- **注意の茶**(`warn`)と**その淡い地**(`warn-wash`): 警告の札、サーバが止まったときの帯、詰まったターンの左の印。失敗や要注意だけに使います。
+状態色です。どれも色だけでは出さず、印か言葉を添えます。
+
+- **注意**(`warn`。#8a4b00 / #f0b25c)と**注意の淡い地**(`warn-wash`。#fdf3e1 / #2a2116): 注意の札、サーバが止まったときの帯、失敗・中止の処理の帯、該当なしの枠、但し書きの札の注意の印。今の画面で使う状態色はほとんどがこれです。
+- **良い**(`good`。#006300 / #4cc24c)と**良いの淡い地**(`good-wash`。#e7f6e7 / #15291a): 取り込みが済んだ知らせの文と、差分の足した行。淡い地は変数だけがあり、まだ使っている所はありません。
+- **悪い**(`bad`。#a32a2a / #f08a8a)と**悪いの淡い地**(`bad-wash`。#fdecec / #2e1a1a): 変数だけがあり、まだ使っている所はありません。使うときも印と言葉を添えます。
 
 ### Tertiary
 
-- **グラフの系列色**(`series-1` 青・`series-2` 橙・`series-3` 緑・`series-4` 黄): グラフの系列だけに使います。画面の部品には使いません。
-- **記録なしの灰**(`missing`): グラフで、記録が無い分を表す色。凡例でも必ず言葉で示します。
-- **目盛りの線**(`grid`)と**軸の線**(`axis`): グラフの中だけ。
+グラフの色です。グラフと、その凡例・「推定」の札にだけ使います。
+
+- **系列 1 の青**(`s1`。#2a78d6 / #3987e5): 記録された AI の値(AI の実働の棒、月ごとの棒の最後の月、月別推移)。
+- **系列 2 の橙**(`s2`。#eb6834 / #d95926): 人手の推定の細い線・幅のひげ・「推定」の札の枠。濃い塗りとして使うのは、内訳の帯の区分と、内訳タブの失敗率の棒だけです。
+- **系列 3 の緑**(`s3`。#1baf7a / #199e70)と**系列 4 の黄**(`s4`。#eda100 / #c98500): 内訳の帯(入力トークン記録の内訳、AI の変更の残存)の区分。
+- **人手の推定の淡い塗り**(`est-wash`。#fbdccf / #4a2a1c): 推定の棒の地。面の地との差が小さいので、必ず `s2` の 1px の線で縁取ります。
+- **欠測の灰**(`missing`。#b9bcb8 / #4b504d): 記録が無い分。斜線を重ね、凡例でも言葉で示します。
+- **目盛りの線**(`grid`。#e1e0d9 / #2c2c2a)と**軸の線**(`axis`。#c3c2b7 / #383835): グラフの中だけ。
 
 ### Neutral
 
-- **紙の外**(`page`): ページの地。わずかに緑がかった灰色。
-- **紙**(`surface`): 欄・表・帯の地。
-- **墨**(`ink`): 本文と値。
-- **薄墨**(`ink-2`): 説明文、札の文字、選ばれていない切り替えの文字。
-- **淡墨**(`ink-3`): 補足、記録なしの表示、無効な部品の文字。
-- **罫**(`rule`): 欄と表のふつうの罫。
-- **濃い罫**(`rule-strong`): 欄の上端、表の見出しの下、帯の下端。
-- **入力部品の枠**(`control`): select・日付・札・切り替えの枠。罫より濃く、紙の上で 3:1 以上のコントラストを保ちます。
+- **地**(`page`。#f4f5f7 / #0e1014): ページの地。絞り込みの行と節の見出しは、面に載せずこの地の上に置きます。
+- **面**(`surface`。#ffffff / #171a1f): 上の帯、カード、表、指標の格子、入力部品、ダイアログ。
+- **沈んだ面**(`surface-2`。#f8f9fb / #1d2127): 表の見出し、札の地、押せる部品にカーソルを載せたときの地、「読み方」の開いた中身。
+- **墨**(`ink`。#12151a / #eceef2): 本文、値、見出し、棒の横の値。
+- **薄墨**(`ink-2`。#454c59 / #b8bec8): 項目名、説明文、札の文字、選ばれていない切り替えとタブの文字。
+- **淡墨**(`ink-3`。#636b78 / #979eaa): 補足、「記録なし」「—」、無効な部品の文字。タスクの所要(記録)の棒もこの色で塗ります(緑にすると良否に見えるため)。面の上で 4.5:1 以上(実測 5.4:1 / 6.5:1)。
+- **枠線**(`rule`。#e4e7ec / #2a2f37): 面の外枠、表の行の下の線、面の中の区切り。
+- **濃い枠線**(`rule-strong`。#cdd2da / #3b414b): ボタンと切り替えの枠、表の見出しの下、合計の行の上、畳んだ条件の行の上の破線。
+- **入力部品の枠**(`control`。#868e9c / #6f7785): select・日付・テキスト欄の枠。面の上で 3:1 以上(実測 3.3:1 / 3.9:1)。月ごとの小さな棒の、過去の月の塗りにも使います。
+- **続きの手掛かり**(`scroll-shade`。rgba(18, 21, 26, 0.12) / rgba(0, 0, 0, 0.55)): 横に流せる表と目次の端のぼかしだけ。
 
 ### Named Rules
 
-**緑は様式の色の規則。** 緑(`form`)は項目名・罫・押せるものにだけ使います。値そのものや、良い・悪いの評価には塗りません。
+**アクセントは押せるものの規則。** アクセントの青は、押せるもの・今いる場所(選ばれている、効いている状態を含む)・焦点にだけ使います。押せないもの(項目名、見出し、値、飾りの線)には使いません。項目名は薄墨です。
 
-**色だけにしない規則。** 状態や系列の違いは、色に加えて言葉・印・位置のどれかでも分かるようにします(例: 絞り込み中の行は地の色と「絞り込み中」の文字、別のウィンドウで開くリンクは「↗」)。
+**描き分けの規則。** 記録 = 濃い塗り。推定 = 淡い塗り(`est-wash`)+ 細い線(`s2`)+ 幅のひげ + 「推定」の札。欠測 = 灰(`missing`)の斜線。どのグラフでもこの 3 つを崩しません。色だけにせず、塗りの濃さ・線・斜線・言葉でも見分けられるようにします(ハイコントラスト表示では、記録は塗り、推定は破線の枠になります)。系列の色を文字に付けません。棒の横の値と凡例の文字は墨です。
+
+**状態色は印と言葉つきの規則。** 注意・良い・悪いの色は、印か言葉と一緒に出します。良否を表さない量(割合の帯、タスクの所要)には、状態色にも系列色にも見えない墨か淡墨を使います。
 
 ## Typography
 
@@ -231,105 +392,176 @@ components:
 **Body Font:** 同じ
 **Label/Mono Font:** Cascadia Mono(続いて Consolas、BIZ UDGothic、ui-monospace)
 
-**Character:** 読む端末に入っている UI 用の書体をそのまま使います。Web フォントは読み込みません(レポートは 1 つの HTML で、ネットワーク無しで開くため)。書体で個性を出さず、大きさと太さの差を小さく保って、表と欄を主役にします。
+**Character:** 読む端末に入っている UI 用の書体をそのまま使います。Web フォントは読み込みません(レポートは 1 つの HTML で、ネットワーク無しで開くため)。書体で個性を出さず、数字の大きさの段で順位を付けます。太さは 400 と 600 の 2 つが基本です。
 
 ### Hierarchy
 
-- **Headline**(`headline`): ページの題(レポート名、詳細ページのセッション名)。1 ページに 1 つ。
-- **Title**(`title`): 節の見出し(「全体サマリ」「人別」「プロジェクト別」など)。下に緑の 2px の罫が付きます。
-- **Subtitle**(`subtitle`): 節の中の小見出し。
-- **Value**(`value`): 欄の値(セッション数、実働時間など)。紙面でいちばん大きい字は題ではなく値です。
-- **Body**(`body`): 本文。節の説明文は 1 段小さい `table` の大きさで、70 字ほどで折り返します。
-- **Table**(`table`): 表の中身、ボタン、select、目次。
-- **Label**(`label`): 欄の項目名、表の見出し、札、補足。絞り込みの行の項目名だけはさらに小さい 0.6875rem です。
-- **Mono**(`mono`): ID、パス、ファイル名、コマンド。
+- **主役**(`hero`。`--fs-hero` 3.25rem、600、行の高さ 1.1、字間 -0.02em): 「AI の効果(推定)」の比。1 画面に 1 つだけ。左の列が狭いときは列の幅に合わせて縮みます(`min(var(--fs-hero), 20cqi)`)。
+- **指標**(`metric`。`--fs-metric` 1.75rem、600、行の高さ 1.2、字間 -0.01em): 指標カードの値。比を出さないときの主役の枠の「—」「未判定」もこの大きさに落とします。
+- **欄の値**(`field`。`--fs-field` 1.375rem、600、行の高さ 1.25): 指標の格子の値、サイドバーの件数、対比の棒が無いときの AI の実働。720px 以下の格子では 1 段小さい 1.125rem(`field-narrow`)。
+- **ページの題**(`h1`。1.25rem、600): 静的ページの題。レポートの上の帯の製品名は 1rem です。
+- **節の見出し**(`h2`。`--fs-h2` 1rem、600、行の高さ 1.3): 「AI の効果(推定)」「規模と推移」など。
+- **節の中の小見出し**(`subhead` 0.9375rem・600 と `h3` 0.875rem・600): 内訳の節の小見出しと、要点の群の題。対比の棒の横の値も 0.9375rem・600 です。
+- **本文**(`body`。`--fs-body` 0.875rem、400、行の高さ 1.55): 本文とタブ。
+- **表**(`table`。`--fs-table` 0.8125rem): 表の中身、ボタン、select、目次、節の説明文(90 字ほどで折り返す)。
+- **補足**(`note`。`--fs-note` 0.75rem): 項目名、表の見出し、札、補足、上の帯の 1 行。
+- **小さな札**(`micro`。0.6875rem): 「推定」の札(600)、月ごとの棒の下の期間、条件の数の印。
+- **等幅**(`mono`。0.75rem): ID、パス、コマンド、ログ。
 
 ### Named Rules
 
-**値が主役の規則。** いちばん大きく太い字は欄の値です。見出しは値より小さく、罫で区切りを示します。
+**主役は 1 つの規則。** 主役の大きさの数字は 1 画面に 1 つだけです。ほかの数字は指標か欄の値の段に置きます。空の値(「—」「未判定」)は主役の大きさで見せません。
 
-**文節で折る規則。** 見出しと説明文は日本語の文節で折り返します(`word-break: auto-phrase`、見出しは `text-wrap: balance`)。数値と表の見出しは折り返しません。
+**大きな単独の数字は等幅にしない規則。** 主役と指標の数字には等幅数字(`tabular-nums`)を使いません。等幅数字は、表の数値の列と、縦に揃えて読む列(棒の横の値、軸の目盛り、件数)だけです。
+
+**文節で折る規則。** 見出しと説明文は日本語の文節で折り返します(`word-break: auto-phrase`、見出しは `text-wrap: balance`)。数と単位の間、表の数値と見出しは折り返しません。
 
 ## Layout
 
-- 768px 以上は 2 列です。左に幅 13em の目次(スクロールしても残る)、右に本文。本文の最大幅は 1360px、左右の余白は 24px、列の間は 32px。
-- 768px 未満は 1 列です。目次は上に固定した 1 行の帯になり、横に流れます(続きがあることは端の影で示します)。その右に、表示中の件数と絞り込みの解除が出ます。
-- 節の間は 28px。節の見出しの行には、左に見出し、右に説明文を並べ、幅が足りなければ説明文が下に回ります。
-- 欄は格子に並べます(既定は 4 列)。720px 以下では 2 列にし、値の字を 1 段小さくします。
-- 列の多い表は、表だけを横にスクロールさせます。ページの幅は広げません。続きがある側の端に影が出ます。
-- 押す的は 24px 以上(目次は 36px、select と日付は 30px)。
+- **上の帯:** 面の地に下 1px の枠線。左に製品名(1rem)と、生成日時・記録期間・集計対象をまとめた 1 行(0.75rem、薄墨。項目の途中では折り返さない)。右に操作のボタン(サーバから開いた画面だけ)、出所の札、配色の切り替え。上下の余白は 12px。
+- **768px 以上:** 左に幅 13em のサイドバー(スクロールしても残る)、右に本文の 2 列。列の間は 32px、左右の余白は 24px、本文の最大幅は 1360px(全体は 1360px + 13em + 32px)。一覧タブだけは幅の上限を外します。
+- **サイドバー:** いちばん上に件数の枠(面。「表示中」の件数を欄の値の大きさで、その下に集計対象の件数、絞り込み中なら条件の数の印、幅いっぱいの「解除」)。その下に目次(群の題と節)。
+- **768px 未満:** サイドバーは出さず、上に貼り付いた 1 行の帯にします。先頭にタブ 3 つ(切り替えと同じ形。流れずに留まる)、続いて今のタブの節(横に流れる。高さ 36px)、右端に件数と「解除」。
+- **絞り込みの行:** 面にせず、地の上に置きます。項目名(0.75rem、薄墨)を上に、その下に高さ 32px の入力部品。間は縦 8px・横 12px。使う頻度の低い条件は「その他の条件」に畳み、開いた行の上だけ破線で区切ります。
+- **タブ:** 絞り込みの行の下。下 1px の枠線の上に、概況・内訳・一覧のリンクを並べます。720px 以下では 3 つを等分の幅にします。
+- **概況の並び:** 主役の枠「AI の効果(推定)」(タブのすぐ下。上の間を 12px に詰める)→ 規模と推移(指標カード 4 枚。間 16px。900px 以下は 2 列、480px 以下は 1 列)→ プロジェクト上位と要点(1200px 以上で横に 5 : 7、それより狭ければ縦)→ 根拠の節。
+- **節:** 節の間は 32px。見出しは左、見出しの横の操作は右、説明文は次の行に幅いっぱい。見出しの下に線は引きません(面の枠線が区切りになります)。見出しと中身の間は 12px。
+- **面の中の切り替え:** 主役の枠は面の幅 700px 以上で左に数字・右に棒(4 : 8)、対比の棒は 640px 以上で「名前・棒・値」の 3 列、要点は面の幅 620px 以上で 2 列。どれも画面の幅ではなく、面の幅で切り替えます(コンテナクエリ)。
+- **狭い幅(720px 以下):** 左右の余白は 12px、指標の格子は 2 列。
+- **表:** 列の多い表は、表だけを横にスクロールさせます。ページの幅は広げません。続きがある側の端にぼかしが出ます。
+- **押す的:** 24px 以上(ボタンと入力部品 32px、切り替え 28px、タブ 40px、目次 32px。狭い幅の目次は 36px)。
 
 ## Elevation & Depth
 
-面は平らです。浮かせる影は使いません。重なりは、罫の濃さと地の色(紙の外・紙・緑の淡い地)で表します。
+影は使いません。面は 1px の枠線(`rule`)で区切り、重なりは地・面・沈んだ面の 3 段の明るさで表します。上に貼り付く帯(目次の帯、処理の帯、サーバ停止の帯)も、影ではなく枠線で地と分けます。
 
-例外は 2 つだけで、どちらも「浮き」ではなく手掛かりです。
+影に見えるものは 2 つだけで、どちらも「浮き」ではありません。
 
-- 横にスクロールできる表と目次の、端のぼかし(続きがあることを示す)
-- 上に貼り付いた帯の下の 1px の線、詰まったターンの行の左の 3px の印
+- 横に流せる表と目次の、端のぼかし(`scroll-shade`。続きがあることの手掛かり)
+- ダイアログの後ろを暗くする幕(rgba(14, 16, 20, 0.45))
 
 ### Named Rules
 
-**平らな紙の規則。** 欄・表・ボタン・ダイアログに、浮かせるための影を付けません。区切りは罫で引きます。
+**枠線か影かの規則。** 面の輪郭は 1px の枠線だけで描きます。枠線と影を重ねません(輪郭が二重に見えるため)。カード・ボタン・ダイアログ・貼り付いた帯のどれにも、浮かせる影を付けません。
 
 ## Shapes
 
-角はすべて直角です(`border-radius: 0`。ブラウザ既定で丸くなる select や入力欄も 0 に戻しています)。丸いのは、チャットで判定する手順の番号の印 1 つだけです。
+角は 3 段です。面(カード、表、指標の格子、ダイアログ、件数の枠)は 12px(`--r-card`)、部品(ボタン、切り替え、入力部品、目次の項目、「読み方」)は 8px(`--r-ctl`)、札は 6px(`--r-tag`)。グラフの棒は根元を直角にして、値の側の端だけ 4px 丸めます(`bar`。月ごとの小さな棒は幅が細いので、上端だけ 2px の `bar-sm`)。凡例の色の印は 12px の四角で、角 3px(`swatch`)です。
 
-罫は 1px の実線が基本で、強さは 3 段です。薄い罫(欄・表の仕切り)、濃い罫(欄の上端、表の見出しの下、帯の下端)、緑の 2px(節の見出しの下、目次の今いる項目)。畳んである条件の行の上だけ、破線を使います。
+線は 1px の実線が基本で、役で色を分けます。面の外枠と面の中の区切りは `rule`、ボタンと切り替えの枠は `rule-strong`、入力部品の枠は `control`。破線は、畳んである条件の行の上にだけ使います。
 
-隣り合う欄の罫は 1px 重ねて、線が二重にならないようにします。
+表は縦の線を引かず、行の下の線だけで区切ります。指標の格子は、1 枚の面を欄の間の 1px の線で区切ります。どちらも、外枠と中の線が重なって二重にならないように作っています(最後の行の線を引かない、はみ出た線を外枠で切り落とす)。
+
+キーボードの焦点は、アクセントの 2px の枠を 2px 離して出します(角で切り落とされる部品では内側に描きます)。
 
 ## Components
 
 ### Buttons
 
-- **形:** 直角、緑の 1px の枠、紙の地に緑の文字(`button`)。
-- **カーソルを載せたとき:** 地が緑の淡い色になります(`button-hover`)。キーボードの焦点は、緑の 2px の枠を 2px 離して出します(全部品共通)。
-- **無効:** 枠が薄い罫の色、文字が淡墨になります(`button-disabled`)。
-- **切り替え(配色・グラフの値):** 枠でひとまとめにしたボタンの並び(`segment`)。選ばれているものは緑の地に紙の色の文字(`segment-pressed`)で、`aria-pressed` も付けます。
+- **既定のボタン**(`button`): 面の地に墨の文字、`rule-strong` の 1px の枠、角 8px、高さ 32px 以上、余白 4px 12px。カーソルを載せると沈んだ面の地になり、枠が `control` の色になります(`button-hover`)。
+- **主ボタン**(`button-primary`): アクセントの地に `on-accent` の太字。その場の主な操作に使います(処理が済んだ帯の「再読み込み」、ダイアログの保存やダウンロードなど)。カーソルを載せると濃い青(`button-primary-hover`)。
+- **無効**(`button-disabled`): 枠が `rule`、文字が淡墨、太さは 400 に戻します。
+- **切り替え**(`segment`。配色、グラフの値、直近 30 / 90 日): `rule-strong` の枠と角 8px でひとまとめにしたボタンの並び。中の仕切りは `rule` の 1px。選ばれているものは淡いアクセントの地にアクセントの太字(`segment-pressed`)で、`aria-pressed` も付けます。濃い塗りにはしません。
 
 ### Chips
 
-- **札**(`tag`): 入力部品の枠と同じ色の 1px の枠、薄墨の文字。詳細ページの「人」「プロジェクト」「クライアント」など、値の種類と値を「種類: 値」の形で書きます。長いパスは折り返します。
-- **注意の札**(`tag-warn`): 茶の枠と文字、茶の淡い地。
+- **札**(`tag`): 沈んだ面の地、`rule-strong` の枠、薄墨の文字、角 6px。出所や状態を短く書きます(「対象: …」「読むだけ」など)。長いパスは折り返します。
+- **注意の札**(`tag-warn`): 注意の色の枠と文字、注意の淡い地。
+- **但し書きの札**(`chip`): 主役の枠の下の但し書き(偏り、入れていない推定、中央値)。沈んだ面の地に `rule` の枠。注意のものだけ、注意の色の三角の印(SVG)と、読み上げ用の「注意:」を付けます。
+- **「推定」の札**(`est-tag`): 推定の値の名前の横に必ず付ける小さな札。枠は `s2`、文字は薄墨(系列の色を字に付けない)。
+- **条件の数の印:** 淡いアクセントの地にアクセントの太字の数字。効いている絞り込みの条件の数を示します。
 
 ### Cards / Containers
 
-- **欄**(`field`): 罫で仕切った記入欄。左上に緑の小さな項目名、その下に大きな値、その下に淡墨の補足。上端だけ濃い罫です。カードのように離して並べず、罫を共有して 1 枚の表のように組みます。
-- **節:** 見出しの行の下に緑の 2px の罫。節を箱で囲みません。
+- **カード**(`card`): 面の地、`rule` の 1px の枠、角 12px、余白 16px 20px(`--pad-card`)。影は付けません。面の中をさらに分けるときは、カードを重ねずに 1px の線で区切ります。
+- **指標の格子**(`.fields` / `.field`): 角 12px の 1 枚の面を、欄の間の 1px の線で区切った格子(既定 4 列、720px 以下 2 列)。欄の左上に薄墨の小さな項目名、その下に欄の値、その下に淡墨の補足。集計明細のように、同じ重さの値を多く並べる所で使います。
+- **節の見出し**(`.section-head`): 見出しの下に線は引きません。右上に「読み方」の印か、見出しの横の操作を置きます。
 
 ### Inputs / Fields
 
-- **select・日付**(`select`): 直角、入力部品の枠、高さ 30px。カーソルを載せると枠が緑になります。無効のときは文字が淡墨になり、理由を横に書きます。
-- **項目名:** 入力部品の上に、緑の小さな字で置きます(`label` 要素でつなぐ)。
+- **select・日付・テキスト欄**(`select`): 面の地、`control` の 1px の枠、角 8px、高さ 32px 以上。カーソルを載せると枠がアクセントの色になります。無効のときは文字が淡墨、枠が `rule` になり、理由を横に書きます。
+- **項目名:** 入力部品の上に、薄墨の小さな字で置きます(`label` 要素でつなぐ)。
+- **チェックボックス・ラジオ:** 印はアクセントの色(`accent-color`)。ラベルの字の上でも押せます。
 
 ### Navigation
 
-- **目次:** 広い画面では左の列に、群の題つきの縦の一覧。狭い画面では上の帯に横 1 行。今いる項目は緑の太字と緑の 2px の線(`toc-link-current`)で、`aria-current` も付けます。
-- **タブの帯**(atlas.html の本文の上端。概況・内訳・一覧): 下に濃い罫を引いた横 1 行のリンク(`tab`)。今のタブは緑の字と緑の 2px の下線に紙の地(`tab-current`)で、`aria-current="page"` を付けます(URL で開ける画面なので、ARIA の tablist ではなくリンクにする)。720px 以下では 3 つを等分の幅に並べます。目次の中では、広い画面は群の題がタブへのリンクになり、狭い画面は帯の先頭に枠でまとめたリンクを並べます。どちらも今のタブは緑の地に紙の色の字(`toc-tab-current`)にして、目次の今いる項目(緑の字と線)と見分けます。
-- **絞り込み中の行:** 表の中で、絞り込みに使っている行は地の色を変え、名前の下に「絞り込み中(もう一度押すと解除)」と書きます。
+- **目次のナビ**(768px 以上のサイドバー): 群の題(0.75rem・600・薄墨。タブへのリンクで、今のタブはアクセントの字)の下に、節の項目を縦に並べます。項目は高さ 32px・角 8px の行(`toc-link`)で、カーソルを載せると沈んだ面の地、今いる節は淡いアクセントの地にアクセントの太字(`toc-link-current`)と `aria-current`。
+- **目次の帯**(768px 未満): 上に貼り付いた 1 行。今いる節はアクセントの太字と 2px の下線。
+- **タブ**(`tab`): 高さ 40px、0.875rem・500・薄墨のリンク。今のタブは墨の太字とアクセントの 2px の下線(`tab-current`。地は付けません)で、`aria-current="page"`。カーソルを載せると墨の字に `rule-strong` の下線。URL で開ける画面なので、ARIA の tablist ではなくリンクにしています。
+- **絞り込み中の行:** プロジェクト上位と表で、絞り込みに使っている行は名前を太字にし(表は `select` の地も付けます)、名前の下に「絞り込み中(もう一度押すと解除)」と書きます。
 
-### 罫線の表
+### 主役の枠(AI の効果)
 
-このレポートの中心の部品です(`ledger-head`・`ledger-cell`)。すべてのセルに 1px の罫を引き、見出しは緑の淡い地に緑の文字、下端だけ濃い罫。数値の列は右寄せの等幅数字で折り返しません。列見出しを押すと並べ替えられ、今の並びは印と `aria-sort` で示します。記録の無いセルは淡墨の「記録なし」です。
+1 枚のカード(`hero-card`。余白 18px 24px)に、左に主役の数字、右に対比の棒を置きます。
+
+- **左:** 薄墨の小さな項目名「推定人手工数 ÷ AI の実働」(用語の説明へのリンク)、主役の数字、その下に幅(0.875rem・600・薄墨)、限定の文(0.8125rem・薄墨・44 字ほどで折り返す)、判定の出所(0.75rem・淡墨)。
+- **右:** 「名前・棒・値」の行を 2 本。人手でやった場合 = 淡い橙の塗りに `s2` の細い線、幅のひげ(低い側から高い側までの細い横線と、両端の短い縦線)、名前の横に「推定」の札。AI の実働 = `s1` の濃い塗り。棒の高さは 20px、根元は直角で値の側だけ 4px 丸めます(`bar-recorded`・`bar-estimate`)。値は墨の 0.9375rem・600 で、横に淡墨の補足(幅、記録のある件数)。0 より大きい値は、どれだけ小さくても 2px は描きます。
+- **推定が覆う範囲:** 棒の下に、高さ 8px の細い帯(`rule` の地に `rule-strong` の枠、塗りは薄墨)と「判定済み n / m セッション」。割合であって系列ではないので、青も橙も使いません。
+- **タスクの組:** 管理ツールのタスクの記録があれば、細い線で区切った下段に、タスクの所要(淡墨の濃い塗り)・推定人手工数・AI の実働の 3 本を別の物差しで並べます(「物差しは上の 2 本と別です」と書きます)。比は出しません。
+- **推定が無いとき:** 主役の数字の場所に、指標の大きさの淡墨で「未判定」か「—」を出し、右には AI の実働の合計だけを出します。対比の棒は描きません。
+- **動き:** 絞り込みで棒の長さが変わるときだけ、幅を 240ms で動かします。`prefers-reduced-motion` では止めます。
+
+**比は「約」と幅の規則。** 推定の比は「約 12 倍」のように「約」を付け、すぐ下に「幅 約 8〜20 倍」と幅を並べます(数字は架空の例)。10 以上は整数、10 未満は小数 1 桁までで、それより細かい桁は出しません。合計に入れた推定の件数が下限に届かなければ、比は出さずに「—」と、件数と下限を書いた 1 文を出します(下限は実行時に既存の定数で決まります。この文書に数字は固定しません)。限定の文(LLM の推定で実測ではないこと、削減量そのものではなく目安であること)は、数字のすぐ下に置きます。畳んだ先には送りません。
+
+### 指標カードと月ごとの小さな棒
+
+指標カード(`metric-card`。余白 14px 18px 12px)は 4 枚(セッション・実働時間・AI 使用量・摩擦)。上から、薄墨の項目名、指標の大きさの値、淡墨の補足 1 行、月ごとの小さな棒。棒はカードの下端にそろえます。
+
+月ごとの小さな棒は、高さ 32px、棒の間 2px、根元に `axis` の 1px の線。直近 12 か月までで、過去の月は `control` の灰、最後の月だけ `s1` の青。記録の無い月は棒を描かず、根元に灰の斜線の短い印(高さ 4px)を置いて 0 と分けます。月が 2 つ未満なら何も描きません。棒の下に期間を 0.6875rem の淡墨で書き、同じ値を「月別の値を表で見る」でも出します。
+
+### プロジェクト上位
+
+1 枚のカードに上位 5 件を並べます。行は「名前(押すと絞り込むリンク)・値」の下に、高さ 8px の棒を置き、行の間は `rule` の 1px の線。判定があれば、推定(淡い塗りと線とひげ)と AI の実働(濃い青)の 2 本を全行で同じ物差しに並べ、見出しの下に凡例(色の印 + 言葉 + 「推定」の札)を出します。判定が無ければ実働の 1 本だけです。値は墨の 0.75rem。下に「表で見る」と「すべてのプロジェクトを見る」。
+
+### 表(`table.ledger`)
+
+面の地に `rule` の外枠、角 12px。縦の線は引かず、行の下の 1px の線だけで区切ります。見出しは沈んだ面の地に薄墨の 0.75rem・600 で、下だけ `rule-strong`(`ledger-head`)。セルの余白は 8px 12px(`ledger-cell`)。数値の列は右寄せの等幅数字で折り返しません。合計の行は上に `rule-strong` の線。行にホバーの地は付けません(押せない行が押せるように見えるため)。列見出しを押すと並べ替えられ、今の並びは三角の印(SVG)と `aria-sort` で示します。記録の無いセルは淡墨の「記録なし」です。
+
+### 「読み方」(`details.explain`)
+
+節の説明の続きを畳む部品です。印は見出しの行の右上に置く小さなボタン(`explain-summary`。丸に i の印と山形の印はどちらも SVG、アクセントの 0.75rem、高さ 28px、角 8px)。カーソルを載せると沈んだ面の地、開くと淡いアクセントの地になり、山形が上を向きます(150ms)。開いた中身は、説明文の下に幅いっぱいで出る、沈んだ面の地に `rule` の枠・角 8px の注記です(`explain-body`)。読み上げでは「〈節の名前〉の読み方」と読ませます。
+
+### 表ビュー(`details.tableview`)
+
+グラフと同じ値を表で読むための畳み込みです。印はアクセントの 0.8125rem の文字で、カーソルを載せると下線。開くと、横に流せる枠に入った表が出ます。棒にカーソルを載せないと読めない値は、必ずここでも読めるようにします。
+
+### 帯
+
+- **サーバ停止の帯**(`down-band`): 本文の上に貼り付く 1 行。注意の淡い地に下 1px の注意の色の線、墨の文字。閲覧はそのままできることを文で書きます。
+- **処理の帯**(`job-band`): 本文の上の、角 12px の面(`rule-strong` の枠)。実行中と完了は面の地で上に貼り付き、完了には主ボタンの「再読み込み」を出します。失敗と中止は注意の淡い地と注意の色の枠(`job-band-warn`)で、ログを開くので貼り付けません。状態は必ず文で書きます。
+
+### まだ作り込んでいない範囲
+
+作り込んだのは、共通の土台(色・形・文字の段・共通部品)と概況タブの上半分(主役の枠、指標の 4 枚、プロジェクト上位、要点)です。内訳タブ、一覧タブ、ダイアログ(判定・設定・フォルダ)、詳細・用語・改善点・指示文などの静的ページは、色と角を今のトークンに置き換えたところまでで、並びや密度は以前の作りのままです。たとえば、内訳の棒は端の丸みが 4px ではなく 3px で、記録の無い分を斜線なしの灰で塗っている所があり、一覧の選択の件数は文字の段に無い大きさ(1.0625rem)で、詳細ページの詰まった依頼の行には注意の色の 3px の左の印が残っています。リンクの末尾の「→」、別のウィンドウで開く印の「↗」、条件を外す札の「×」も文字のままです。これらは今の決まりではなく、これから直す対象です。新しく作る所は、上の節の決まりに合わせます。
 
 ## Do's and Don'ts
 
 ### Do:
 
-- **Do** 新しい集計は、欄(`.fields` / `.field`)か罫線の表(`table.ledger`)で出す。
-- **Do** 色は CSS 変数(`--form`、`--ink-2` など)で指定し、ライトとダークの両方で確かめる。
-- **Do** 記録が無い値は「記録なし」か「—」にして、0 と区別する。推定の値には推定と書く。
-- **Do** 数値は右寄せ・等幅数字・桁区切りにする。
-- **Do** 列の多い表は `.table-scroll` に入れて、表だけを横にスクロールさせる。
-- **Do** 押せるものは 24px 以上の的にし、キーボードで操作できるようにする。
+- **Do** 最初の 1 画面の主役を 1 つにする。主役の大きさ(`--fs-hero`)の数字は 1 画面に 1 つだけ。
+- **Do** 色は CSS 変数(`--accent`、`--ink-2`、`--s1` など)で指定し、ライトとダークの両方で確かめる。
+- **Do** 記録は濃い塗り、推定は淡い塗りと細い線と幅のひげと「推定」の札、欠測は灰の斜線で描く。
+- **Do** 推定の比は「約」と幅で出し、限定の文を数字のすぐ下に置く。件数が下限に届かなければ「—」と理由を出す。
+- **Do** 記録が無い値は「記録なし」か「—」にして、0 と区別する。
+- **Do** 面は 1px の枠線で区切り、角は `--r-card`(12px)・`--r-ctl`(8px)・`--r-tag`(6px)から選ぶ。
+- **Do** 説明は見出しの下に 1 文だけ見せ、続きは「読み方」に畳む。
+- **Do** グラフと同じ値を表でも読めるようにする(「表で見る」)。
+- **Do** 表の数値の列と、縦に揃えて読む列は、右寄せ・等幅数字・桁区切りにする。
+- **Do** 押せるものは 24px 以上の的にし、キーボードで操作できるようにする。アイコンはインラインの SVG で描く。
 
 ### Don't:
 
-- **Don't** 角を丸めない。浮かせる影を付けない。
-- **Don't** 緑を、値の強調や良し悪しの表示に使わない。
-- **Don't** グラフの系列色を、画面の部品(ボタン・札・罫)に使わない。
+- **Don't** 緑の罫線で欄を仕切る帳票の見た目に戻さない。角を直角にしない。
+- **Don't** アクセントの青を、押せないもの(項目名、見出し、値、飾りの線)に使わない。項目名をアクセント色にしない。
+- **Don't** 影を付けない。枠線と影を重ねない。
+- **Don't** カードの中にカードを入れ子にしない。面の中の区切りは 1px の線にする。
+- **Don't** 色付きの太い左線で、行やカードを目立たせない。
+- **Don't** 表の行にホバーの地を付けない(押せない行が押せるように見えるため)。
+- **Don't** 見出しの上に小さな札(英字の小見出しや分類の札)を載せない。
+- **Don't** 字の記号や絵文字をアイコンの代わりにしない。
+- **Don't** 系列の色を文字に付けない。グラフの系列色を、グラフと関係のない部品(ボタン・入力部品・面の枠線)に使わない。
 - **Don't** 色だけで状態や系列を区別させない。
+- **Don't** 主役と指標の大きな数字を等幅数字にしない。
+- **Don't** 推定の比を、幅と限定の文なしで出さない。件数が下限に届かない比を出さない。
 - **Don't** Web フォントや外部の画像を読み込まない(レポートは 1 つの HTML で、`file://` でも開く)。
 - **Don't** 記録が無いことを空欄や 0 で隠さない。
