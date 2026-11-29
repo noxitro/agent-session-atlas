@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { untrack } from 'svelte';
   import {
     COMPARE_KIND_LABEL,
@@ -18,14 +19,17 @@
     modelChoices,
     modelEffortChoices,
     modelSplit,
+    resolveCompareRequest,
     wikiSplit,
     type CompareKind,
+    type CompareRequest,
     type CompareRow,
     type CompareSession,
   } from '../../lib/compare.ts';
   import { hasPersons, personPhasePaired, personSessionPaired, type PersonPairedRow } from '../../lib/compare-person.ts';
   import { effortLabel } from '../../lib/exec-labels.ts';
   import { wikiStateNote, type WikiState } from '../../lib/wiki.ts';
+  import Explain from './Explain.svelte';
   import { MAIN_EFFORT_SHARE } from '../../lib/main-effort.ts';
   import { aggregateRetention, modeDiffer, modeMix, RETENTION_MIN_SESSIONS } from '../../lib/retention.ts';
   import { PHASE_LABEL, PHASES, type Phase } from '../../shared/turns.ts';
@@ -38,6 +42,7 @@
     lastAt,
     retention,
     wiki,
+    request = null,
   }: {
     /** 比べる母集団(空のセッションを含めるかの条件だけを掛けたもの。上の絞り込みには従わない) */
     sessions: CompareSession[];
@@ -47,9 +52,37 @@
     retention: boolean;
     /** llm-wiki の参照を数えた集計か(数えていなければ wiki の参照では比べられない) */
     wiki: WikiState;
+    /**
+     * 概況の「何が効くか」の群から開くときの条件(seq が変わるたびに当てる)。推論強度どうしはモデルと A の強度、モデルどうしは A と B のモデル、wiki の参照はその単位。
+     * 期間は今の選び方のまま。A と B が同じになる選び方にはしない(lib/compare.ts の resolveCompareRequest。強度が 1 つしか無いモデルはモデルどうしで開く)
+     */
+    request?: (CompareRequest & { seq: number }) | null;
   } = $props();
 
   let kind = $state<CompareKind>('period');
+  $effect(() => {
+    const r = request;
+    if (!r) return;
+    untrack(() => {
+      const v = resolveCompareRequest(sessions, r, effB);
+      if (!v) return;
+      if (v.kind === 'wiki') {
+        if (!wikiNote) kind = 'wiki';
+        return;
+      }
+      if (v.kind === 'effort') {
+        kind = 'effort';
+        effModel = v.model;
+        effA = v.a;
+        effB = v.b;
+        return;
+      }
+      kind = 'model';
+      modelA = v.a;
+      modelB = v.b;
+      modelEffort = v.effort;
+    });
+  });
   // 既定の期間は開いたときの最後の日から決める(選び直した期間を、集計の更新で上書きしない)
   const periods = untrack(() => defaultPeriods(lastAt));
   let periodA = $state({ ...periods.a });
@@ -251,15 +284,15 @@
 </script>
 
 <section class="section" id="compare" aria-labelledby="compare-h">
-  <div class="section-head">
+  <!-- 差が相関であることは、何を並べるかの文と一緒に畳まずに見せる(差を条件の効果と読まないように) -->
+  <div class="section-head explained">
     <h2 id="compare-h">比べる</h2>
     <p data-testid="compare-lead">2 つの条件(期間・プロジェクト・工程・推論強度・モデル・wiki の参照)を並べます。差は相関で、条件の違いが原因とは限りません。</p>
-    <details class="notes" data-testid="compare-notes">
-      <summary>数え方と注意</summary>
+    <Explain of="比べる" testid="compare-notes">
       <p>
       上の絞り込みには従わず、全セッション(空のセッションを含めるかの条件だけ)から選びます。セッションが {COMPARE_MIN_SESSIONS} 件未満の側の割合と、割る数(記録のあるセッション)が {COMPARE_MIN_SESSIONS} 件未満の平均は「—」です。工程は依頼(ターン)の単位で並べ、依頼が {COMPARE_MIN_TURNS} 件未満の割合と平均を「—」にします(AI の変更の残存の割合は、その工程に照合できたまとまりのあるセッションが {RETENTION_MIN_SESSIONS} 件未満なら「—」)。差の幅(95%)はセッションを互いに独立とみなした近似で、同じ人のセッションは結果が似るため、実際の幅はこれより広くなります{#if byPerson}(人の違いの影響を減らした比べ方は、表の下の「人ごとの差」){/if}。モデルどうしは、本体のモデルと推論強度の組が決まったセッション(本体のリクエストの {Math.round(MAIN_EFFORT_SHARE * 100)}% 以上が同じ組。推論強度どうしと同じ決め方)を、選んだモデルで分けます。wiki の参照は、llm-wiki を参照したセッション(改善点の llm-wiki の箱・絞り込みと同じ決め方。書き込みだけのセッションは参照していない側)と参照していないセッションを分けます。手戻りのないセッションの割合を依頼の数で分けた行は、推論強度を比べるときだけ出します。テストの結果の 2 行は、テストを実行したセッション(テストの結果の記録が 1 回以上あるもの。その数も並べます)を割る数にし、それが {COMPARE_MIN_SESSIONS} 件未満の側は「—」です(テストの記録のあるセッションが無いときと、工程どうしでは出しません)。テストを走らせるか・いつ走らせるかは条件で変わりうるので、テストを実行したセッションの数も見比べてください。最初の実行は、そのとき走らせたテストだけの結果です。
       </p>
-    </details>
+    </Explain>
   </div>
 
   <div class="controls">
@@ -376,8 +409,9 @@
       <thead>
         <tr>
           <th scope="col">指標</th>
-          <th scope="col" class="num">A: <span class="sidename">{sideLabel('a')}</span></th>
-          <th scope="col" class="num">B: <span class="sidename">{sideLabel('b')}</span></th>
+          <!-- 「A:」と名前は 2 段に分ける(1 行に並べると、長い名前だけが次の行に落ちて「A:」が右上に取り残される) -->
+          <th scope="col" class="num side-h"><span class="side-k">A:</span> <span class="sidename">{sideLabel('a')}</span></th>
+          <th scope="col" class="num side-h"><span class="side-k">B:</span> <span class="sidename">{sideLabel('b')}</span></th>
           <th scope="col" class="num">差(B − A)</th>
           <th scope="col" class="num">差の幅(95%)</th>
           <th scope="col">数え方</th>
@@ -455,7 +489,7 @@
       <p class="sides" data-testid="compare-person-sides">A: {sideLabel('a')} / B: {sideLabel('b')}{#if kind === 'wiki'}。差(B − A)は「wiki を参照していない − 参照した」です{/if}</p>
       <p class="note" data-testid="compare-person-lead">同じ人の中での差を平均したもので、人の違いの影響を減らします。差は相関で、条件の違いが原因とは限りません。</p>
       <details class="notes" data-testid="compare-person-notes">
-        <summary>数え方と注意</summary>
+        <summary class="disc"><Icon name="chevron" />数え方と注意</summary>
         <p class="note">
         人の数が少ないと幅は広くなります。両方の側にそれぞれ {countWord} {minCount} 件以上ある人だけを使います(記録のある {int(persons.groups.length)} 人のうち {int(persons.eligible)} 人)。行ごとに、その人の A と B の値がどちらも出ているもの(上の表と同じ「—」の決まり)の差(B − A)を、人を単位にして平均します。差の幅(95%)は、人ごとの差の平均 ± t × 標準偏差 ÷ √人数(t は自由度 = 使えた人の数 − 1 の t 分布の値)で、使えた人が 2 人未満の行には出しません。割合の行の幅は、差のとりうる範囲(±100 ポイント)で切り、切ったときは「(端で切った)」と書きます。どの人も同じ重みで平均する(セッションの数によらない)ので、上の表の差とは一致しません。ツールの失敗・拒否の率は、その人のツール呼び出しが {minCount} 回未満の側を「—」にします{#if kind === 'phase'}(次の依頼で直し・差し戻しの割合も、次の依頼があった依頼が {minCount} 件未満の側は「—」){/if}。{#if persons.unassigned.a + persons.unassigned.b > 0}人の記録が無い{countWord}(A {int(persons.unassigned.a)} 件・B {int(persons.unassigned.b)} 件)は入れていません。{/if}
         </p>
@@ -517,7 +551,7 @@
         </div>
       {/if}
       <details class="tableview" data-testid="compare-person-detail">
-        <summary>人ごとの表({int(persons.groups.length)} 人)</summary>
+        <summary class="disc"><Icon name="chevron" />人ごとの表({int(persons.groups.length)} 人)</summary>
         <div class="table-scroll">
           <table class="ledger" aria-labelledby="compare-person-groups-h" data-testid="compare-person-groups">
             <caption id="compare-person-groups-h" class="cap">人ごとの値(A: {sideLabel('a')} / B: {sideLabel('b')}。値はその人の差 B − A)</caption>
@@ -573,14 +607,17 @@
     align-items: center;
     gap: 6px;
     margin: 0;
-    padding: 2px 8px 4px;
+    padding: 2px 10px 6px;
     border: 1px solid var(--rule);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
     min-width: 0;
     max-width: 100%;
   }
   .side legend {
     font-size: 0.75rem;
-    color: var(--form);
+    font-weight: 600;
+    color: var(--ink-2);
     padding: 0 4px;
   }
   input[type='date'],
@@ -590,9 +627,9 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 0;
-    padding: 3px 6px;
-    height: 30px;
+    border-radius: var(--r-ctl);
+    padding: 3px 8px;
+    height: 32px;
     max-width: 16em;
   }
   input[type='date'] {
@@ -600,16 +637,26 @@
   }
   select:hover,
   input[type='date']:hover {
-    border-color: var(--form);
+    border-color: var(--accent);
   }
   .lab {
     font-weight: normal;
     min-width: 12em;
   }
+  /* A / B の列見出し: 上の段に「A:」、下の段に名前(右寄せ)。名前は短いもの(medium など)が語の途中で割れないよう最小の幅を持たせ、
+     長い名前は途中で折り返す */
+  .side-h {
+    vertical-align: bottom;
+  }
+  .side-k {
+    display: block;
+    color: var(--ink-3);
+  }
   .sidename {
-    /* 短い名前(medium など)が語の途中で割れないよう、最小の幅を持たせる。長い名前はこれまでどおり途中で折り返す */
-    display: inline-block;
+    display: block;
     min-width: 4em;
+    max-width: 14em;
+    margin-left: auto;
     font-weight: normal;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -633,24 +680,6 @@
   .persons {
     margin-top: 18px;
   }
-  /* 説明の続き(数え方と注意)は畳む。最初の 2 文だけを見せる */
-  .notes {
-    /* 見出しの行(折り返す flex)の中では、行いっぱいに置いて見出しの横に入らないようにする */
-    flex: 1 1 100%;
-    margin: 4px 0 8px;
-    max-width: 100%;
-    min-width: 0;
-  }
-  .notes > summary {
-    font-size: 0.8125rem;
-    color: var(--form);
-    min-height: 24px;
-    cursor: pointer;
-  }
-  .notes > p {
-    margin: 4px 0 0;
-    overflow-wrap: anywhere;
-  }
   .persons h3 {
     margin-bottom: 4px;
   }
@@ -673,7 +702,7 @@
     font-size: 0.75rem;
     font-weight: normal;
   }
-  /* 無効の部品は DESIGN.md の button-disabled(淡墨の文字、地は紙の色) */
+  /* 無効の切り替えは淡墨の文字、地は面の色のまま */
   .seg button:disabled,
   .seg button:disabled:hover {
     color: var(--ink-3);
@@ -685,6 +714,7 @@
     text-align: left;
     font-size: 0.8125rem;
     color: var(--ink-2);
-    padding-bottom: 4px;
+    /* 表の題は表の枠の内側の上に入るので、セルと同じ左右の余白を取る */
+    padding: 8px 12px 4px;
   }
 </style>

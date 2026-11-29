@@ -110,14 +110,23 @@ pub struct ChatParts {
     /// 今の束をまとめた ZIP(あるときだけ)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zip: Option<ChatZip>,
-    /// ZIP の中の、判定済みの数(工数とタスクはセッション、依頼ごとは依頼。count のうち)
+    /// ZIP の中の、判定済みの数(工数とタスクはセッション、依頼ごとは依頼。count のうち。今の判定の束はパケット)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub judged: Option<i64>,
+    /// 今の判定の束(工数と依頼ごと)だけ: count・parts[].sessions・judged はパケットの数。束のセッションの数・依頼の数と、入れた理由ごとのセッションの数
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub packets: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turns: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasons: Option<indexmap::IndexMap<String, i64>>,
 }
 
 impl ChatParts {
     fn none() -> Self {
-        ChatParts { exists: false, generated_at: None, unjudged_only: None, count: None, parts: None, decidable: None, zip: None, judged: None }
+        ChatParts { exists: false, generated_at: None, unjudged_only: None, count: None, parts: None, decidable: None, zip: None, judged: None, packets: None, sessions: None, turns: None, reasons: None }
     }
 }
 
@@ -197,6 +206,7 @@ pub fn list_chat_parts(out_dir: &Path, files: &JudgedFiles<'_>, target: ChatTarg
                 decidable: d.map(|d| ChatDecidable { turns: d.turns, parts: d.parts, chunks: d.chunks }),
                 zip: bundle_zip(out_dir, &dir, target),
                 judged: Some(done),
+                ..ChatParts::none()
             })
         }
         ChatTarget::Tasks => {
@@ -210,9 +220,36 @@ pub fn list_chat_parts(out_dir: &Path, files: &JudgedFiles<'_>, target: ChatTarg
                 .collect();
             let done = m.sessions.iter().filter(|e| linked.contains(&e.id)).count() as i64;
             // 束はいつも紐づけの無いセッションだけで作る
-            Ok(ChatParts { exists: true, generated_at: Some(m.generated_at), unjudged_only: Some(true), count: Some(m.count), parts: Some(parts), decidable: None, zip: bundle_zip(out_dir, &dir, target), judged: Some(done) })
+            Ok(ChatParts { exists: true, generated_at: Some(m.generated_at), unjudged_only: Some(true), count: Some(m.count), parts: Some(parts), decidable: None, zip: bundle_zip(out_dir, &dir, target), judged: Some(done), ..ChatParts::none() })
+        }
+        ChatTarget::Effort if atlas_judge::judge_bundle::manifest_version(&dir) == Some(atlas_judge::judge_bundle::JUDGE_MANIFEST_VERSION) => {
+            // 今の判定の束(工数と依頼ごと): パケットごとに、この束の版と基準で取り込んだかを見る
+            let m = atlas_judge::judge_bundle::read_judge_manifest(&dir)?;
+            let marks = atlas_judge::judge_bundle::read_marks(files.judgments, files.turn_judgments)?;
+            let done: HashSet<&str> = m.packets.iter().filter(|p| atlas_judge::judge_bundle::packet_done(&m, p, &marks)).map(|p| p.name.as_str()).collect();
+            let parts = m
+                .parts
+                .iter()
+                .filter(|p| atlas_core::jsfs::join_slash(&dir, &p.path).exists())
+                .map(|p| ChatPart { path: format!("bundle/{}", p.path), name: name_of(&p.path), sessions: p.packets.len() as i64, judged: p.packets.iter().filter(|n| done.contains(n.as_str())).count() as i64, bytes: p.bytes, last_only: None })
+                .collect();
+            Ok(ChatParts {
+                exists: true,
+                generated_at: Some(m.generated_at.clone()),
+                unjudged_only: Some(m.unjudged_only),
+                count: Some(m.packet_count),
+                parts: Some(parts),
+                decidable: None,
+                zip: bundle_zip(out_dir, &dir, target),
+                judged: Some(done.len() as i64),
+                packets: Some(true),
+                sessions: Some(m.count),
+                turns: Some(m.turn_count),
+                reasons: Some(m.reasons.clone()),
+            })
         }
         ChatTarget::Effort => {
+            // 前の版の束(工数だけ。manifest.json の版 1)
             let m = read_bundle_manifest(&dir)?;
             let judged = judged_session_ids(files.judgments)?;
             let parts = m
@@ -224,12 +261,12 @@ pub fn list_chat_parts(out_dir: &Path, files: &JudgedFiles<'_>, target: ChatTarg
                 .collect();
             let unjudged = m.scope.get("unjudged").and_then(|v| v.as_deref()) == Some("yes");
             let done = m.sessions.iter().filter(|e| judged.contains(&e.id)).count() as i64;
-            Ok(ChatParts { exists: true, generated_at: Some(m.generated_at), unjudged_only: Some(unjudged), count: Some(m.count), parts: Some(parts), decidable: None, zip: bundle_zip(out_dir, &dir, target), judged: Some(done) })
+            Ok(ChatParts { exists: true, generated_at: Some(m.generated_at), unjudged_only: Some(unjudged), count: Some(m.count), parts: Some(parts), decidable: None, zip: bundle_zip(out_dir, &dir, target), judged: Some(done), ..ChatParts::none() })
         }
     }
 }
 
-/// 今の束をまとめた ZIP(出力先の直下の <束の名前>.zip。bundle・turns bundle・tasks bundle の --zip が既定の束の隣に書くもの)。
+/// 今の束をまとめた ZIP(出力先の直下の <束の名前>.zip。bundle・tasks bundle の --zip が既定の束の隣に書くもの)。
 /// 束の一覧(manifest.json)より前に書かれた ZIP は、前の束の中身なので無いものとして扱う
 /// (--zip なしで束を作り直すと ZIP は消すが、消せなかったときと、消さなかった古い版が残したものに備える)
 fn bundle_zip(out_dir: &Path, bundle_dir: &Path, target: ChatTarget) -> Option<ChatZip> {

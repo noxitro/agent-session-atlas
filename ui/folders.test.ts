@@ -247,7 +247,7 @@ describe('別のフォルダを開く', () => {
       const people = other.locator('#people');
       await expect.poll(() => people.locator('tbody tr').count()).toBe(2);
       expect(await people.locator('h2').innerText()).toBe('人別');
-      expect(await people.locator('.section-head p').innerText()).toContain('2 人。');
+      expect(await people.locator('.section-head > p').first().innerText()).toContain('2 人。');
       // 人別はプロジェクト別の上。目次からも行ける
       expect(await other.evaluate<boolean>("!!(document.getElementById('people').compareDocumentPosition(document.getElementById('projects')) & Node.DOCUMENT_POSITION_FOLLOWING)")).toBe(true);
       expect(await other.locator('a[href="#people"]').count()).toBeGreaterThan(0);

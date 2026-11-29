@@ -3,6 +3,7 @@
   import { aggregateRetention, DEFAULT_LAG_DAYS, enoughMeasured, measuredOf, median, MODE_LABEL, REASON_LABEL, REASONS, RETENTION_MIN_SESSIONS, retentionByPhase, shareOf, STATUS_LABEL, STATUSES, UNKNOWN_PHASE, VCS_LABEL, type RetentionMeta } from '../../lib/retention.ts';
   import { PHASE_LABEL, PHASES } from '../../shared/turns.ts';
   import type { SessionSummary } from '../../lib/types.ts';
+  import Explain from './Explain.svelte';
 
   let { sessions, meta }: { sessions: SessionSummary[]; meta: RetentionMeta } = $props();
 
@@ -74,16 +75,20 @@
 </script>
 
 <section class="section" id="retention" aria-labelledby="retention-h">
-  <div class="section-head">
+  <!-- 採用や良し悪しの評価ではないこと、見つからない・照合不可を不採用とみなさないことは、畳まずに見せる(AGENTS.md の「AI の変更の残存」) -->
+  <div class="section-head explained">
     <h2 id="retention-h">AI の変更の残存(VCS)</h2>
-    <p>
-      AI が足した行が、その後の VCS のファイルに残っているかを数えます。残っているかの記録で、採用の意図や良し悪しではありません。「{L.missing}」「{L.unattributable}」を不採用とはみなしません。{meta.note ?? ''}
-      {#if meta.computedOn === 'sender'}
-        送った側の PC で照合した結果です{senderText ? `(${senderText})` : '(添えられた結果はありません)'}。
-      {:else}
-        比べる版: {meta.mode === 'fixed' ? `セッションの終わりから ${int(meta.lagDays ?? DEFAULT_LAG_DAYS)} 日後の版(その時点で取り込まれていた変更だけ)` : MODE_LABEL[meta.mode]}・照合 {dateTime(meta.generatedAt)}{meta.pathMap ? `・パスの読み替え ${int(meta.pathMap)} 件` : ''}
-      {/if}
-    </p>
+    <p>AI が足した行が、その後の VCS のファイルに残っているかを数えます。残っているかの記録で、採用の意図や良し悪しではありません。「{L.missing}」「{L.unattributable}」を不採用とはみなしません。</p>
+    <Explain of="AI の変更の残存">
+      <p>
+        {meta.note ?? ''}
+        {#if meta.computedOn === 'sender'}
+          送った側の PC で照合した結果です{senderText ? `(${senderText})` : '(添えられた結果はありません)'}。
+        {:else}
+          比べる版: {meta.mode === 'fixed' ? `セッションの終わりから ${int(meta.lagDays ?? DEFAULT_LAG_DAYS)} 日後の版(その時点で取り込まれていた変更だけ)` : MODE_LABEL[meta.mode]}・照合 {dateTime(meta.generatedAt)}{meta.pathMap ? `・パスの読み替え ${int(meta.pathMap)} 件` : ''}
+        {/if}
+      </p>
+    </Explain>
   </div>
 
   {#if a.withAi === 0}
@@ -227,10 +232,7 @@
 </section>
 
 <style>
-  .sub-h {
-    margin: 16px 0 6px;
-    font-size: 0.9375rem;
-  }
+  /* 小見出し(.sub-h)の形は base.css(上の表との間を広く取る) */
   .proj {
     font-weight: normal;
     min-width: 11em;
@@ -245,8 +247,13 @@
     font-weight: normal;
     padding-left: 3em;
   }
+  /* 状態の内訳は角の丸い面(上の表と 16px 空ける) */
   .coverage {
-    margin-top: 14px;
+    margin-top: var(--gap-grid);
+    padding: var(--pad-card);
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card);
   }
   .cov-head h3 {
     margin: 0;
@@ -260,14 +267,16 @@
     display: flex;
     gap: 2px;
     height: 18px;
-    margin-top: 10px;
+    margin-top: 12px;
     background: var(--surface);
+    border-radius: var(--r-bar);
+    overflow: clip;
   }
   .piece {
     display: block;
     min-width: 3px;
     flex-basis: 0;
-    transition: opacity 150ms ease-out;
+    transition: opacity var(--dur-fast) var(--ease-out);
   }
   .piece.dim {
     opacity: 0.35;

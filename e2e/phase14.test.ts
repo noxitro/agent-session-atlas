@@ -1,10 +1,10 @@
 // 「画面からの操作」の E2E(docs/PLAN.md の同じ題の節): 架空の fixture で atlas all → atlas serve(同じプロセス、port 0)を立て、
-// 本物の子プロセス(atlas all・bundle・turns bundle・export)とサーバ内の全文の書き出しを API から動かす。LLM は呼ばない(判定するのは外部の LLM)。
+// 本物の子プロセス(atlas all・bundle・export)とサーバ内の全文の書き出しを API から動かす。LLM は呼ばない(判定するのは外部の LLM)。
 //  a. refresh: 集計し直すと atlas.html が作り直され(埋め込みの生成日時が変わる)、記録(.md)もある
 //  b. full: out/full/<id>.md(と assets/)だけができ、atlas.html・詳細ページ・他のファイルは 1 バイトも変わらず、coverage.json も作らない。表示の API で描ける
 //  c. このツールの中で判定するジョブ(judge・turn-judge・task-link)は無い(前の版の画面が送っても、分かる文言で断る)
 //  c2. チャットでの判定: 添付ファイルを未判定のセッションだけで作り(bundle --unjudged)、貼った返答を取り込み、export でレポートに反映する
-//  c3. 依頼ごとの判定: 添付ファイルと ZIP(turns bundle --unjudged --zip)を作り、返答を依頼単位で取り込み、レポートに出す
+//  c3. 判定の ZIP(bundle --unjudged --zip)を作り、結果のファイルをいくつか選んで(results/ のファイル)工数と依頼ごとを取り込み、レポートに出す。依頼ごとだけの束のジョブは無い(410)
 //  d. cancel: 実行中の集計を止めると canceled になり、次の要求を受け付ける
 //  d2. cancel はジョブの子の子まで止める: M365 Copilot の自動の判定(画面の操作は偽物 fixtures/fake-m365.mjs。30 秒待つ)を止めると、数秒で終わり、偽物のプロセスも残らない
 import { spawnSync } from 'node:child_process';
@@ -268,8 +268,14 @@ describe('Phase 14 E2E: 画面からの操作(jobs)', () => {
     // 始めていない(前のジョブのまま)
     expect((await api('/api/jobs/current')).body.kind).toBe('full');
     const preview = (await api('/api/jobs/judge-preview')).body;
-    expect(preview).toEqual({ eligible: preview.pending, judged: 0, pending: preview.pending });
+    expect(preview).toEqual({ eligible: preview.pending, judged: 0, pending: preview.pending, reasons: { unjudged: preview.pending, stale: 0, continued: 0, noVersion: 0, current: 0 } });
     expect(preview.pending).toBeGreaterThanOrEqual(2);
+    // 依頼ごとの判定だけの束のジョブ(前の版の画面が送る)は、工数とまとめたと書いて断る
+    for (const kind of ['turn-bundle', 'turn-bundle-zip']) {
+      const r = await startJob({ kind });
+      expect(r.status, kind).toBe(410);
+      expect(r.body.error).toMatch(/工数と 1 つの判定にまとめました/);
+    }
   });
 
   it('c2. チャットでの判定: 未判定だけの添付ファイル → 返答の取り込み → 反映', async () => {
@@ -279,7 +285,8 @@ describe('Phase 14 E2E: 画面からの操作(jobs)', () => {
     const b = await waitJob();
     expect(b.state, b.log.join('\n')).toBe('done');
     const list = (await api('/api/judge/parts')).body;
-    expect(list).toMatchObject({ exists: true, unjudgedOnly: true, count: before.pending });
+    // 束の数はパケット(fixture のセッションは短いので、セッションと同じ数)
+    expect(list).toMatchObject({ exists: true, unjudgedOnly: true, packets: true, sessions: before.pending, count: before.pending });
     // 判定済みの 2 件は入らない
     const judged = new Set(existsSync(join(out, 'judgments.json')) ? (JSON.parse(await readFile(join(out, 'judgments.json'), 'utf8')) as { items: { sessionId: string }[] }).items.map((i) => i.sessionId) : []);
     const first = list.parts[0];
@@ -289,7 +296,7 @@ describe('Phase 14 E2E: 画面からの操作(jobs)', () => {
     expect(ids).toHaveLength(first.sessions);
     expect(ids.some((id) => judged.has(id))).toBe(false);
 
-    // チャットの返答のつもりで、そのファイルの全セッションの判定を書いて貼る
+    // チャットの返答のつもりで、そのファイルの全セッションの判定を書いて貼る(前の版の形: 工数だけの items。依頼ごとは未判定のまま)
     const item = (id: string) => ({
       sessionId: id,
       taskCategory: 'feature',
@@ -303,8 +310,9 @@ describe('Phase 14 E2E: 画面からの操作(jobs)', () => {
     const reply = `判定結果です。\n\n\`\`\`json\n${JSON.stringify({ schemaVersion: 1, judge: { backend: 'external', model: 'm365-copilot', ranAt: null }, items: ids.map(item) })}\n\`\`\`\n`;
     const r = await api('/api/judge/import', { method: 'POST', body: JSON.stringify({ text: reply }) });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body).toMatchObject({ imported: ids.length, overwritten: 0, unknownIds: [] });
-    expect(r.body.parts.parts[0]).toMatchObject({ name: 'part-01.md', judged: ids.length });
+    expect(r.body).toMatchObject({ imported: ids.length, overwritten: 0, unknownIds: [], detail: { sessions: ids.length, turns: 0, files: 1 } });
+    // 依頼ごとの判定がまだなので、パケットは取り込み済みにならない
+    expect(r.body.parts.parts[0]).toMatchObject({ name: 'part-01.md', judged: 0 });
 
     expect((await startJob({ kind: 'export' })).status).toBe(202);
     const e = await waitJob();
@@ -314,53 +322,55 @@ describe('Phase 14 E2E: 画面からの操作(jobs)', () => {
     expect(existsSync(join(out, 'sessions', `${ids[0]}.md`))).toBe(true);
   });
 
-  it('c3. 依頼ごとの判定: 添付ファイルと ZIP を作り、返答を依頼単位で取り込んでレポートに出す', async () => {
-    const pre = (await api('/api/jobs/judge-preview?target=turns')).body;
-    expect(pre.judged).toBe(0);
+  it('c3. 判定の ZIP: 結果のファイルをいくつか選んで、工数と依頼ごとを 1 回で取り込み、レポートに出す', async () => {
+    const pre = (await api('/api/jobs/judge-preview')).body;
     expect(pre.pending).toBeGreaterThan(2);
-    // 未判定の依頼だけで添付ファイルと ZIP を同じ回に作る
-    expect((await startJob({ kind: 'turn-bundle-zip' })).status).toBe(202);
+    // 判定するセッション(工数だけ取り込んだセッションは、依頼ごとが未判定なので入る)で、添付ファイルと ZIP を同じ回に作る
+    expect((await startJob({ kind: 'bundle-zip' })).status).toBe(202);
     expect((await waitJob()).state).toBe('done');
-    const parts = (await api('/api/judge/parts?target=turns')).body;
-    expect(parts).toMatchObject({ exists: true, unjudgedOnly: true, judged: 0, zip: { path: 'turn-bundle.zip' } });
-    expect(parts.decidable).toMatchObject({ turns: expect.any(Number), parts: expect.any(Number), chunks: expect.any(Number) });
-    // ZIP は out/ の下のファイルとして取れる(保存のリンク)。中に INSTRUCTIONS.md と塊が入る
+    const parts = (await api('/api/judge/parts')).body;
+    expect(parts).toMatchObject({ exists: true, unjudgedOnly: true, packets: true, judged: 0, zip: { path: 'bundle.zip' } });
+    // ZIP は out/ の下のファイルとして取れる(保存のリンク)。中に INSTRUCTIONS.md・サブエージェントの定義・パケットが入る
     const z = await fetch(`http://127.0.0.1:${h.port}/${parts.zip.path}`);
     expect(z.status).toBe(200);
     const zip = Buffer.from(await z.arrayBuffer()).toString('latin1');
-    expect(zip).toContain('turn-bundle/INSTRUCTIONS.md');
-    expect(zip).toContain('turn-bundle/chunks/0001.md');
-    expect(zip).not.toContain('turn-bundle/parts/');
-    const first = parts.parts[0];
-    const text = (await api(`/api/judge/parts/${first.name}?target=turns`)).body.text as string;
-    const want = [...text.matchAll(/^- セッション (\S+) の依頼 (\d+)(?:〜(\d+))?$/gm)].flatMap((m) => {
-      const a = Number(m[2]);
-      const b = m[3] ? Number(m[3]) : a;
-      return Array.from({ length: b - a + 1 }, (_, i) => ({ sessionId: m[1], turn: a + i }));
-    });
-    expect(want.length).toBe(first.sessions);
-    const items = want.map((w) => ({ ...w, kind: 'question', outcome: 'follow_up', mismatch: null, phase: '調査', confidence: 0.5, note: 'チャット(テスト用)' }));
-    const bad = await api('/api/judge/import?target=turns', { method: 'POST', body: JSON.stringify({ text: '```json\n' + JSON.stringify({ items: [{ ...items[0], outcome: 'as_is' }] }) + '\n```' }) });
+    for (const n of ['bundle/INSTRUCTIONS.md', 'bundle/.github/agents/atlas-judge.agent.md', 'bundle/packets/']) expect(zip).toContain(n);
+    expect(zip).not.toContain('bundle/parts/');
+    const m = JSON.parse(await readFile(join(out, 'bundle', 'manifest.json'), 'utf8')) as { phases: string[]; packets: { name: string; sessionId: string; effort: boolean; turns: number[] }[] };
+    // エージェントが results/ に書いた結果のつもりで、パケットごとに 1 ファイル
+    const files = m.packets.map((p) => ({
+      name: `${p.name}.json`,
+      text: JSON.stringify({
+        sessions: p.effort ? [{ sessionId: p.sessionId, taskCategory: 'docs', taskSummary: 'ZIP で判定', humanEffort: { hours: 1, low: 1, high: 2, confidence: 0.5, rationale: '根拠' }, aiOutcome: { completed: true, quality: 4, rework: 0, rationale: '成果' }, instructionsEffect: { score: 0, evidence: '参照なし' }, wikiEffect: { score: 0, evidence: '参照なし' }, skillsAgentsEffect: { score: 0, evidence: '参照なし' } }] : [],
+        turns: p.turns.map((turn) => ({ sessionId: p.sessionId, turn, kind: 'question', outcome: 'follow_up', mismatch: null, phase: '調査', confidence: 0.5, note: 'ZIP(テスト用)' })),
+      }),
+    }));
+    const turns = m.packets.reduce((a, p) => a + p.turns.length, 0);
+    // 1 ファイルでも形が合わなければ、何も取り込まない(どのファイルの何件目かを出す)
+    const broken = [...files.slice(0, -1), { name: 'bad.json', text: JSON.stringify({ sessions: [], turns: [{ sessionId: m.packets[0].sessionId, turn: 1, kind: 'question', outcome: 'as_is', mismatch: null, phase: '調査', confidence: 0.5, note: 'x' }] }) }];
+    const bad = await api('/api/judge/import', { method: 'POST', body: JSON.stringify({ files: broken }) });
     expect(bad.status).toBe(400);
-    expect(bad.body.problems.join()).toMatch(/kind が question のとき/);
-    const ok = await api('/api/judge/import?target=turns', { method: 'POST', body: JSON.stringify({ text: '```json\n' + JSON.stringify({ items }) + '\n```' }) });
+    expect(bad.body.problems.join()).toMatch(/^bad\.json: 1 件目\(セッション \S+ の依頼 1\)の outcome は kind が question のとき/);
+    const ok = await api('/api/judge/import', { method: 'POST', body: JSON.stringify({ files }) });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
-    expect(ok.body).toMatchObject({ imported: items.length, overwritten: 0 });
-    expect(ok.body.parts.parts[0]).toMatchObject({ name: first.name, judged: first.sessions });
-    expect(ok.body.parts.judged).toBe(items.length);
-    expect((await api('/api/jobs/judge-preview?target=turns')).body.judged).toBe(items.length);
+    expect(ok.body.detail).toEqual({ sessions: m.packets.filter((p) => p.effort).length, turns, files: files.length });
+    expect(ok.body.parts.judged).toBe(m.packets.length);
+    // 取り込んだ後は、どのセッションも今の版で判定済み
+    const after = (await api('/api/jobs/judge-preview')).body;
+    expect(after.reasons).toMatchObject({ unjudged: 0, stale: 0, continued: 0, current: m.packets.filter((p) => p.effort).length });
     expect((await startJob({ kind: 'export' })).status).toBe(202);
     expect((await waitJob()).state).toBe('done');
     const e = await embedded();
-    expect(e.turnJudgments).toMatchObject({ available: true, items: items.length });
+    expect(e.turnJudgments).toMatchObject({ available: true, items: turns });
     expect(e.sessions.some((x) => (x.turnVerdicts?.length ?? 0) > 0)).toBe(true);
+    for (const p of m.packets.filter((x) => x.effort)) expect(e.sessions.find((x) => x.id === p.sessionId)?.judgeState?.state).toBe('done');
     // 表にも判定の列が付く
     expect((await readFile(join(out, 'tables', 'turns.csv'), 'utf8')).split('\r\n')[0]).toContain('判定:扱い');
     // ZIP なしで作り直すと、前の ZIP は消える(画面にも出ない)
-    expect((await startJob({ kind: 'turn-bundle' })).status).toBe(202);
+    expect((await startJob({ kind: 'bundle' })).status).toBe(202);
     expect((await waitJob()).state).toBe('done');
-    expect((await api('/api/judge/parts?target=turns')).body.zip).toBeUndefined();
-    expect(existsSync(join(out, 'turn-bundle.zip'))).toBe(false);
+    expect((await api('/api/judge/parts')).body.zip).toBeUndefined();
+    expect(existsSync(join(out, 'bundle.zip'))).toBe(false);
   });
 
   it('d. cancel: 実行中の集計を止めると canceled になり、次の要求を受け付ける', async () => {

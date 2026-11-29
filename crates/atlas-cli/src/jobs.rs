@@ -2,9 +2,9 @@
 //! (判定するのは外部の LLM。チャットに貼る・ZIP をエージェントに渡す・M365 Copilot のアプリを操作する)。
 //! - refresh: 子プロセス `atlas all --out <out> --notes-dir <notes>`(集計し直す)
 //! - full:    サーバ内で 1 件だけ全文記録を書く(write_full_record。atlas.html・coverage.json・他のセッションは触らない)
-//! - bundle / bundle-zip: 子プロセス `atlas bundle --unjudged [--zip] …`(工数の判定でチャットに添付する評価バンドルを未判定のセッションだけで作る。
-//!   bundle-zip は 1 つの ZIP にもまとめる。フォルダを読めるエージェントに渡す用)
-//! - turn-bundle / turn-bundle-zip: 子プロセス `atlas turns bundle --unjudged [--zip] …`(依頼ごとの判定の添付ファイルと ZIP)
+//! - bundle / bundle-zip: 子プロセス `atlas bundle --unjudged [--zip] …`(工数と依頼ごとの採用の判定の束を、未判定・版が古い・判定の後に続いた
+//!   セッションだけで作る。bundle-zip は 1 つの ZIP にもまとめる。フォルダを読めるエージェントに渡す用)
+//! - 前の版の turn-bundle / turn-bundle-zip(依頼ごとの判定だけの束)は bundle にまとめたので、無くなったと書いて断る(410)
 //! - task-bundle / task-bundle-zip: 子プロセス `atlas tasks bundle [--zip] …`(管理ツールのタスクへの紐づけを頼む添付ファイルと ZIP)
 //! - export:  子プロセス `atlas export …`(返答を取り込んだ後、レポートに反映する)
 //! - m365 / turn-m365 / task-m365: 子プロセス `atlas judge m365 …` / `atlas turns m365 …` / `atlas tasks m365 …`(M365 Copilot のアプリを操作する)
@@ -181,7 +181,10 @@ pub fn release_out_lock(out_dir: &Path) {
 
 // ---------- ジョブ ----------
 
-pub const JOB_KINDS: [&str; 12] = ["refresh", "full", "bundle", "bundle-zip", "export", "turn-bundle", "turn-bundle-zip", "task-bundle", "task-bundle-zip", "m365", "turn-m365", "task-m365"];
+pub const JOB_KINDS: [&str; 10] = ["refresh", "full", "bundle", "bundle-zip", "export", "task-bundle", "task-bundle-zip", "m365", "turn-m365", "task-m365"];
+/// 前の版の画面が送る、依頼ごとの判定だけの束を作るジョブ(bundle にまとめた。分かる文言で断る)
+const MERGED_KINDS: [&str; 2] = ["turn-bundle", "turn-bundle-zip"];
+pub const MERGED_MESSAGE: &str = "依頼ごとの採用の判定は、工数と 1 つの判定にまとめました。「判定する…」の「判定(工数と依頼ごとの採用)」で束を作ってください(この画面は前の版で作ったものです。「集計し直す」か atlas export でレポートを作り直すと、新しい画面になります)";
 /// 前の版の画面が送る、このツールの中で判定するジョブ(無くなった。分かる文言で断る)
 const GONE_KINDS: [&str; 3] = ["judge", "turn-judge", "task-link"];
 /// 前の版の画面(このツールの中で判定するボタンのある画面)への知らせ。画面は集計し直すと作り直されるので、読み込み直すだけでは変わらないことがある
@@ -210,8 +213,6 @@ pub enum JobRequest {
     Bundle,
     BundleZip,
     Export,
-    TurnBundle,
-    TurnBundleZip,
     /// 管理ツールのタスクへの紐づけを外部の LLM に頼む添付ファイル(紐づけの無いセッションだけ)
     TaskBundle,
     TaskBundleZip,
@@ -228,8 +229,6 @@ impl JobRequest {
             JobRequest::Bundle => "bundle",
             JobRequest::BundleZip => "bundle-zip",
             JobRequest::Export => "export",
-            JobRequest::TurnBundle => "turn-bundle",
-            JobRequest::TurnBundleZip => "turn-bundle-zip",
             JobRequest::TaskBundle => "task-bundle",
             JobRequest::TaskBundleZip => "task-bundle-zip",
             JobRequest::M365 => "m365",
@@ -314,6 +313,9 @@ pub fn parse_job_request(body: &Map<String, Value>, known_id: &dyn Fn(&str) -> b
         Some(Value::String(k)) if GONE_KINDS.contains(&k.as_str()) => {
             return Err(JobError::new(410, GONE_MESSAGE));
         }
+        Some(Value::String(k)) if MERGED_KINDS.contains(&k.as_str()) => {
+            return Err(JobError::new(410, MERGED_MESSAGE));
+        }
         _ => return Err(JobError::new(400, format!("kind は {} のどれかです", JOB_KINDS.join(" / ")))),
     };
     let allowed = job_keys(kind);
@@ -326,8 +328,6 @@ pub fn parse_job_request(body: &Map<String, Value>, known_id: &dyn Fn(&str) -> b
         "bundle" => JobRequest::Bundle,
         "bundle-zip" => JobRequest::BundleZip,
         "export" => JobRequest::Export,
-        "turn-bundle" => JobRequest::TurnBundle,
-        "turn-bundle-zip" => JobRequest::TurnBundleZip,
         "task-bundle" => JobRequest::TaskBundle,
         "task-bundle-zip" => JobRequest::TaskBundleZip,
         "m365" => JobRequest::M365,
@@ -364,8 +364,6 @@ pub fn job_args(req: &JobRequest, p: &JobArgsInput<'_>) -> Option<Vec<String>> {
         // 束と ZIP を同じ回に作る(前の束から作った ZIP を渡させない)
         JobRequest::BundleZip => vec!["bundle".into(), "--unjudged".into(), "--zip".into()],
         JobRequest::Export => vec!["export".into()],
-        JobRequest::TurnBundle => vec!["turns".into(), "bundle".into(), "--unjudged".into()],
-        JobRequest::TurnBundleZip => vec!["turns".into(), "bundle".into(), "--unjudged".into(), "--zip".into()],
         // タスクの紐づけの束は、いつも紐づけの無いセッションだけで作る
         JobRequest::TaskBundle => vec!["tasks".into(), "bundle".into()],
         JobRequest::TaskBundleZip => vec!["tasks".into(), "bundle".into(), "--zip".into()],
@@ -571,8 +569,6 @@ fn label(kind: &str) -> &'static str {
         "bundle" => "添付ファイルを作る",
         "bundle-zip" => "ZIP を作る",
         "export" => "レポートに反映する",
-        "turn-bundle" => "依頼の判定の添付ファイルを作る",
-        "turn-bundle-zip" => "依頼の判定の ZIP を作る",
         "task-bundle" => "タスクの紐づけの添付ファイルを作る",
         "task-bundle-zip" => "タスクの紐づけの ZIP を作る",
         "m365" => "M365 Copilot で工数を判定する",

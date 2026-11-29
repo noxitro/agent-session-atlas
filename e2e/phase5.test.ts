@@ -176,7 +176,7 @@ describe('Phase 5 E2E: fixtures', () => {
     // 評価バンドルの依頼文も同じ規則(自動継続を含めない)で、削除したファイルも載る
     const b = atlas(['bundle', '--out', out]);
     expect(b.status, b.stderr).toBe(0);
-    const md = await readFile(join(out, 'bundle', 'sessions', `${id(8)}.md`), 'utf8');
+    const md = await readFile(join(out, 'bundle', 'packets', `${id(8)}.md`), 'utf8');
     expect(md).toContain('ユーザーの依頼 1 件');
     expect(md).toContain('作成 1 件 / 変更 2 件 / 削除 2 件');
     expect(md).toContain('削除: X:\\synthetic-new\\tmp\\a.txt');

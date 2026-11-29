@@ -4,11 +4,13 @@
   // llm-wiki のページごとの参照率と役立った率(画面だけ。役立ったかの列だけは、判定を回したときの LLM の見立て)。
   // 全記録の群: 「長いのに注入が少ない」(全体での希少さの話なので allSessions)と、スキル化の候補
   // (依頼文の本文が要るので build 時に全セッションで計算して埋め込んだもの。全件は insights.html)
+  import Icon from './Icon.svelte';
   import { date, dec, duration, int } from '../../lib/format.ts';
   import { cleanHeading, instructionFindings, instructionVersions, skillStats, stuckByProject, stuckSessions, SKILL_RATE_CAUSE, THRESHOLDS, type Candidate, type VersionMeta } from '../../lib/insights.ts';
   import type { SessionSummary } from '../../lib/types.ts';
   import { WIKI_JUDGED_PAGES_MAX, WIKI_PAGES_OLD_DATA, shortPageNames, sortWikiPageRows, wikiPageTable, wikiStateNote, wikiUsageSummary, type WikiPageRow, type WikiPageSortKey, type WikiPageVerdictValue, type WikiState } from '../../lib/wiki.ts';
   import SortMark from './SortMark.svelte';
+  import Explain from './Explain.svelte';
 
 
   let {
@@ -133,11 +135,12 @@
 </script>
 
 <section class="section" id="insights" aria-labelledby="insights-h">
-  <div class="section-head">
+  <div class="section-head explained">
     <h2 id="insights-h">改善点</h2>
-    <p>
-      LLM を呼ばない規則の集計(llm-wiki のページの「役立った」の列だけは、判定を回したときの LLM の見立て)。分かるのは相関までで、「傾向」として読んでください。指示文の効果は直接測れません(同じ版でも依頼が違う)。率は {THRESHOLDS.MIN_SESSIONS} セッション以上のものだけ。{#if hasPage}全件は <a href="insights.html">改善点のページ</a>。{/if}
-    </p>
+    <p>LLM を呼ばない規則の集計(llm-wiki のページの「役立った」の列だけは、判定を回したときの LLM の見立て)。</p>
+    <Explain of="改善点">
+      <p>分かるのは相関までで、「傾向」として読んでください。指示文の効果は直接測れません(同じ版でも依頼が違う)。率は {THRESHOLDS.MIN_SESSIONS} セッション以上のものだけ。{#if hasPage}全件は <a href="insights.html">改善点のページ</a>。{/if}</p>
+    </Explain>
   </div>
   <p class="group" id="insights-g-filtered">絞り込みに従う: 上の絞り込みの {int(sessions.length)} セッションで計算します。</p>
   <div class="grid" role="group" aria-labelledby="insights-g-filtered">
@@ -249,7 +252,7 @@
         {@render pageTable(sortedPages.slice(0, PAGE_ROWS), `${sortLabel}(上位 ${Math.min(PAGE_ROWS, sortedPages.length)} / 全 ${int(sortedPages.length)} ページ)。${showShare ? '参照率の分母は ' : ''}wiki を参照したセッション ${int(wikiPages.referenced)} 件`, 'insights-wiki-pages-table')}
         {#if sortedPages.length > PAGE_ROWS}
           <details class="tableview">
-            <summary>全件を表で見る({int(sortedPages.length)} ページ)</summary>
+            <summary class="disc"><Icon name="chevron" />全件を表で見る({int(sortedPages.length)} ページ)</summary>
             {@render pageTable(sortedPages, `全 ${int(sortedPages.length)} ページ(${sortLabel})`, 'insights-wiki-pages-all')}
           </details>
         {/if}
@@ -292,7 +295,7 @@
             {@const rid = `${testid}-r-${i}`}
             <tr>
               <th scope="row" class="page">
-                <button type="button" class="open" aria-expanded={!!openPages[key]} aria-controls={openPages[key] ? rid : undefined} title={r.page} onclick={() => (openPages[key] = !openPages[key])}>{pageNames.short.get(r.page) ?? r.page}</button>
+                <button type="button" class="open" aria-expanded={!!openPages[key]} aria-controls={openPages[key] ? rid : undefined} title={r.page} onclick={() => (openPages[key] = !openPages[key])}><Icon name="chevron" />{pageNames.short.get(r.page) ?? r.page}</button>
               </th>
               {#each pageCols as c (c.key)}
                 <td class="num">{c.rate ? pct(r[c.key]) : int(r[c.key] ?? 0)}</td>
@@ -345,7 +348,7 @@
             <li>
               {#if c.kind === 'tools'}<span class="seq">{c.key}</span>{:else}{clip((c.representative ?? c.key).replace(/\s+/g, ' '), 70)}{/if}
               <span class="meta">{int(c.count)} 回 · {int(c.sessions.length)} セッション · スコア {dec(c.score)}</span>
-              {#if hasPage}<a class="go" href="insights.html#c-{i + 1}" aria-label="候補 {i + 1} を詳しく">詳しく →</a>{/if}
+              {#if hasPage}<a class="go" href="insights.html#c-{i + 1}" aria-label="候補 {i + 1} を詳しく">詳しく<Icon name="arrow-right" class="trail" /></a>{/if}
             </li>
           {/each}
         </ol>
@@ -356,7 +359,7 @@
 
 <style>
   .group {
-    margin: 14px 0 6px;
+    margin: 24px 0 8px;
     font-size: 0.8125rem;
     font-weight: 600;
     color: var(--ink-2);
@@ -364,16 +367,16 @@
   .group:first-of-type {
     margin-top: 0;
   }
+  /* 箱は角の丸い面を 16px の間で並べる */
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
-    border-top: 1px solid var(--rule-strong);
-    border-left: 1px solid var(--rule);
+    gap: var(--gap-grid);
   }
   .box {
-    padding: 10px 12px 12px;
-    border-right: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
+    padding: var(--pad-card);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card);
     background: var(--surface);
     min-width: 0;
   }
@@ -407,7 +410,7 @@
   .sort:hover {
     text-decoration: underline;
   }
-  /* ページの名前: 押すと読んだセッションの一覧を開く(開閉は ▸ / ▾ と aria-expanded) */
+  /* ページの名前: 押すと読んだセッションの一覧を開く(開閉は山形の向きと aria-expanded。閉じると右向き、開くと下向き) */
   .open {
     display: inline-flex;
     align-items: baseline;
@@ -415,20 +418,21 @@
     min-height: 24px;
     padding: 2px 0;
     font: inherit;
-    color: var(--form);
+    color: var(--accent);
     text-align: left;
     background: none;
     border: 0;
     cursor: pointer;
     overflow-wrap: anywhere;
   }
-  .open::before {
-    content: '▸';
-    flex: none;
+  .open > :global(.chev) {
+    align-self: center;
     color: var(--ink-3);
+    transform: rotate(-90deg);
+    transition: transform var(--dur-fast) var(--ease-out);
   }
-  .open[aria-expanded='true']::before {
-    content: '▾';
+  .open[aria-expanded='true'] > :global(.chev) {
+    transform: none;
   }
   .open:hover {
     text-decoration: underline;
@@ -458,7 +462,7 @@
   .box h3 {
     margin: 0 0 4px;
     font-size: 0.875rem;
-    color: var(--form);
+    color: var(--ink);
   }
   .basis {
     margin: 0 0 6px;
@@ -488,13 +492,14 @@
     white-space: nowrap;
   }
   table.small {
-    margin-top: 6px;
+    margin-top: 8px;
     font-size: 0.75rem;
   }
+  /* 表の題は表の枠の内側の上に入るので、セルと同じ左右の余白を取る */
   caption.cap {
     caption-side: top;
     text-align: left;
-    padding: 0 0 2px;
+    padding: 8px 12px 4px;
     color: var(--ink-2);
   }
 </style>

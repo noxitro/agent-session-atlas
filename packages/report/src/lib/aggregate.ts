@@ -65,6 +65,8 @@ export interface Bucket {
   frictionDetail: SessionSummary['friction'];
   activeMs: number;
   activeMedianMs: number | null;
+  /** 実働の記録があるセッション数(activeMs の和に入れたもの) */
+  sessionsWithActive: number;
   durationMs: number;
   firstAt: string | null;
   lastAt: string | null;
@@ -90,15 +92,27 @@ export interface Bucket {
   judgedConfidence: number | null;
   /** 同じセッションに AI が使った量(AI 投入量 vs 推定人手工数の比較用) */
   judgedAi: { activeMs: number; activeKnown: number; output: number; input: number; inputKnown: number; premiumRequests: number };
+  /**
+   * 比の母集団: 合計に入れた推定と、実働の記録の両方があるセッション(sessions は judgedAi.activeKnown と同じ数)。
+   * 「推定人手工数 ÷ AI の実働」・比の幅・概況の主役の組(2 つの時間)は、分子も分母もこのセッションだけで数える
+   * (実働が欠測のセッションの推定を分子に入れると、比が膨らむため)
+   */
+  ratioBase: { sessions: number; hours: number; low: number; high: number; activeMs: number };
+  /** 判定済みのセッション(確信度の低い推定も含む)のうち実働の記録があるものの、実働の和と件数(推定が覆う範囲を実働で見る) */
+  judgedActive: { ms: number; known: number };
   /** 確信度の低い推定(isLowConfidence)。合計に入れず、別枠で出す */
   humanUncertain: { sessions: number; hours: number; low: number; high: number };
   /** 依頼ごとの LLM の判定(turnVerdicts。LLM の推定で、推定人手工数や AI の変更の残存とは混ぜない) */
   turnVerdicts: BucketVerdicts;
 }
 
-/** 依頼ごとの判定の数(判定した依頼・判定できた作業の依頼・そのまま採用・直し(中身・体裁)・合わなかった点ごと) */
+/**
+ * 依頼ごとの判定の数(判定した依頼・判定できた作業の依頼・そのまま採用・直し(中身・体裁)・合わなかった点ごと)。
+ * judged は確信度の低い判定も含む。lowConfidence はそのうち確信度の低い判定(isLowVerdict)で、ほかの数には入れない
+ */
 export interface BucketVerdicts {
   judged: number;
+  lowConfidence: number;
   workDecided: number;
   asIs: number;
   fix: number;
@@ -245,6 +259,13 @@ export const LOW_CONFIDENCE = 0.3;
 /** 確信度の低い推定か(確信度の記録が無い古い判定は、低いとはみなさない) */
 export const isLowConfidence = (j: { confidence: number | null } | null | undefined): boolean => j?.confidence != null && j.confidence <= LOW_CONFIDENCE;
 
+/**
+ * 依頼ごとの判定(VerdictTuple。確信度は 0〜100 の整数)の確信度が低いか。セッションの判定と同じ LOW_CONFIDENCE を使う。
+ * 依頼ごとの判定の指示も、材料が足りず判断できないときは確信度を 0.3 以下にさせている(judge の turn_bundle の「材料が足りないとき」)。
+ * 確信度の低い判定は、採用率・役に立った率・直しの割合・合わなかった点の割合の分子と分母に入れず、件数を別に出す
+ */
+export const isLowVerdict = (confidencePct: number): boolean => isLowConfidence({ confidence: confidencePct / 100 });
+
 /** 推定人手工数の合計の偏り: 推定の大きい上位 sessions 件(計 hours 時間)が、合計の share(0〜1)を占める */
 export interface EffortSkew {
   sessions: number;
@@ -302,6 +323,7 @@ export function bucket(key: string, label: string, sessions: SessionSummary[]): 
     frictionDetail: emptyFriction(),
     activeMs: 0,
     activeMedianMs: null,
+    sessionsWithActive: 0,
     durationMs: 0,
     firstAt: null,
     lastAt: null,
@@ -316,7 +338,9 @@ export function bucket(key: string, label: string, sessions: SessionSummary[]): 
     humanSkew: null,
     judgedConfidence: null,
     judgedAi: { activeMs: 0, activeKnown: 0, output: 0, input: 0, inputKnown: 0, premiumRequests: 0 },
-    turnVerdicts: { judged: 0, workDecided: 0, asIs: 0, fix: 0, byMismatch: Object.fromEntries(MISMATCHES.map((m) => [m, 0])) as Record<Mismatch, number> },
+    ratioBase: { sessions: 0, hours: 0, low: 0, high: 0, activeMs: 0 },
+    judgedActive: { ms: 0, known: 0 },
+    turnVerdicts: { judged: 0, lowConfidence: 0, workDecided: 0, asIs: 0, fix: 0, byMismatch: Object.fromEntries(MISMATCHES.map((m) => [m, 0])) as Record<Mismatch, number> },
   };
   let confSum = 0;
   let confN = 0;
@@ -354,6 +378,7 @@ export function bucket(key: string, label: string, sessions: SessionSummary[]): 
     b.friction += frictionTotal(s.friction);
     if (s.activeMs != null) {
       b.activeMs += s.activeMs;
+      b.sessionsWithActive++;
       actives.push(s.activeMs);
     }
     b.durationMs += s.durationMs ?? 0;
@@ -365,7 +390,13 @@ export function bucket(key: string, label: string, sessions: SessionSummary[]): 
     const up = s.updatedAt ?? s.createdAt;
     if (up && (!b.updatedAt || Date.parse(up) > Date.parse(b.updatedAt))) b.updatedAt = up;
     const j = s.judgment;
-    if (j?.hours != null) b.judgedSessions++;
+    if (j?.hours != null) {
+      b.judgedSessions++;
+      if (s.activeMs != null) {
+        b.judgedActive.ms += s.activeMs;
+        b.judgedActive.known++;
+      }
+    }
     if (j?.hours != null && isLowConfidence(j)) {
       // 根拠の弱い推定は合計に入れない(大量に生成されたセッションの大きな推定が、数件で合計を決めてしまうため)
       const u = b.humanUncertain;
@@ -387,6 +418,13 @@ export function bucket(key: string, label: string, sessions: SessionSummary[]): 
       if (s.activeMs != null) {
         ai.activeMs += s.activeMs;
         ai.activeKnown++;
+        // 比の母集団(推定と実働の記録の両方がある)
+        const r = b.ratioBase;
+        r.sessions++;
+        r.hours += j.hours;
+        r.low += j.low ?? j.hours;
+        r.high += j.high ?? j.hours;
+        r.activeMs += s.activeMs;
       }
       ai.output += t.output;
       if (t.input != null) {
@@ -401,6 +439,11 @@ export function bucket(key: string, label: string, sessions: SessionSummary[]): 
       const outcome = OUTCOMES[v[2]];
       if (!outcome) continue;
       tv.judged++;
+      // 確信度の低い判定は、割合の分子にも分母にも入れない(件数だけ数える)
+      if (isLowVerdict(v[5])) {
+        tv.lowConfidence++;
+        continue;
+      }
       if (outcome === 'as_is' || outcome === 'fix_content' || outcome === 'fix_style' || outcome === 'rejected') tv.workDecided++;
       if (outcome === 'as_is') tv.asIs++;
       if (outcome === 'fix_content' || outcome === 'fix_style') tv.fix++;
@@ -415,7 +458,10 @@ export function bucket(key: string, label: string, sessions: SessionSummary[]): 
   b.humanHours = Math.round(b.humanHours * 100) / 100;
   b.humanLow = Math.round(b.humanLow * 100) / 100;
   b.humanHigh = Math.round(b.humanHigh * 100) / 100;
-  for (const k of ['hours', 'low', 'high'] as const) b.humanUncertain[k] = Math.round(b.humanUncertain[k] * 100) / 100;
+  for (const k of ['hours', 'low', 'high'] as const) {
+    b.humanUncertain[k] = Math.round(b.humanUncertain[k] * 100) / 100;
+    b.ratioBase[k] = Math.round(b.ratioBase[k] * 100) / 100;
+  }
   b.judgedAi.premiumRequests = Math.round(b.judgedAi.premiumRequests * 1000) / 1000;
   // 浮動小数の誤差(premium request は 0.33 倍などの和)を丸める
   b.tokens.premiumRequests = Math.round(b.tokens.premiumRequests * 1000) / 1000;
@@ -428,6 +474,21 @@ export function monthOf(s: Pick<SessionSummary, 'createdAt' | 'updatedAt'>): str
   if (!t) return '(unknown)';
   const d = new Date(t);
   return Number.isNaN(d.getTime()) ? '(unknown)' : d.toISOString().slice(0, 7);
+}
+
+/**
+ * 月ごとの値の最後の月が途中までのときの印(「11 月は 23 日まで」)。end は記録期間の最後(いちばん後に始まったセッションの開始日時)。
+ * 月は monthOf と同じ UTC で決めるので、日も UTC。最後の月が end の月でない(その後の月まで記録がある)・end がその月の最後の日なら null
+ */
+export function partialMonthText(lastKey: string | undefined, end: string | null | undefined): string | null {
+  if (!lastKey || !end) return null;
+  const d = new Date(end);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 7) !== lastKey) return null;
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth();
+  const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const day = d.getUTCDate();
+  return day < days ? `${m + 1} 月は ${day} 日まで` : null;
 }
 
 /** first〜last の間の月を欠けなく並べる(記録の無い月も 0 として出す) */

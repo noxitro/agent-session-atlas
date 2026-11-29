@@ -4,7 +4,8 @@
 use crate::format::{date_n, date_time_n, dec_n, duration, int_n};
 use crate::html::esc;
 use crate::insights::{clean_heading, thresholds as T, SKILL_RATE_CAUSE, Candidate, InstructionFindings, SkillStats, StuckProject, StuckSession, VersionMeta, VersionStat};
-use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, NavLink, PageNavOptions, NAV_JS};
+use crate::icons::{explain, CHEV};
+use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, NavLink, PageNavOptions, NAV_JS, STATIC_CSS};
 use crate::viewer::asset_folder;
 use atlas_core::js::{self, JsMap};
 use atlas_core::jsnum::to_fixed;
@@ -75,7 +76,7 @@ pub fn render_insights_html(o: &InsightsPageOptions<'_>) -> String {
     let item = |href: &str, label: &str, count: usize, unit: &str| NavItem { href: href.into(), label: label.into(), count: Some(count as i64), count_label: Some(unit.into()), ..Default::default() };
     let nav = PageNavOptions {
         crumb_href: "atlas.html".into(),
-        crumb_label: "← レポートに戻る".into(),
+        crumb_label: "レポートに戻る".into(),
         toc_label: "改善点の節".into(),
         groups: vec![NavGroup {
             title: None,
@@ -151,11 +152,18 @@ pub fn render_insights_html(o: &InsightsPageOptions<'_>) -> String {
         ));
     }
     let instructions = format!(
-        "<section class=\"section ins\" id=\"i-instructions\" aria-labelledby=\"h-i-instructions\"><div class=\"section-head\"><h2 id=\"h-i-instructions\">指示文の傾向</h2><p>版(内容のハッシュ)ごとの、注入されたセッションでの傾向。指示文の効果は直接測れない(同じ版でも依頼が違う)ので、相関として読む。率は {min} セッション以上のものだけ結論に使う。「長いのに注入が少ない」は字数が全版の上位 25%({long} 字以上)で注入 {rare} セッション未満の、系列ごとの今の版(最後に読み込まれた版)。「悪化」は失敗率か手戻り率が {worse} ポイント以上上がったもの。</p></div><p class=\"note\">版を変えた前後の比較: {compared} 組を判定、悪化 {nworse}{insuff}。</p>{findings}<div class=\"table-scroll\"><table class=\"ledger\"><thead><tr><th scope=\"col\">版</th><th scope=\"col\" class=\"num\">文字数</th><th scope=\"col\" class=\"num\">セッション</th><th scope=\"col\" class=\"num\">注入回数 / セッション</th><th scope=\"col\" class=\"num\">失敗率</th><th scope=\"col\" class=\"num\">手戻り率</th><th scope=\"col\" class=\"num\">compaction / セッション</th><th scope=\"col\" class=\"num\">出力トークン / セッション</th></tr></thead><tbody>{rows}</tbody></table></div><p class=\"note\">注入回数 / セッション: 1 セッションあたりにその版が注入された回数。失敗率: ツールの失敗・拒否 / 呼び出し。手戻り率: 同じファイルを 2 回以上編集したセッションの割合。— は {min} セッション未満。</p></section>",
+        "<section class=\"section ins\" id=\"i-instructions\" aria-labelledby=\"h-i-instructions\"><div class=\"section-head explained\"><h2 id=\"h-i-instructions\">指示文の傾向</h2><p>版(内容のハッシュ)ごとの、注入されたセッションでの傾向。指示文の効果は直接測れない(同じ版でも依頼が違う)ので、相関として読む。</p>{explain}</div><p class=\"note\">版を変えた前後の比較: {compared} 組を判定、悪化 {nworse}{insuff}。</p>{findings}<div class=\"table-scroll\"><table class=\"ledger\"><thead><tr><th scope=\"col\">版</th><th scope=\"col\" class=\"num\">文字数</th><th scope=\"col\" class=\"num\">セッション</th><th scope=\"col\" class=\"num\">注入回数 / セッション</th><th scope=\"col\" class=\"num\">失敗率</th><th scope=\"col\" class=\"num\">手戻り率</th><th scope=\"col\" class=\"num\">compaction / セッション</th><th scope=\"col\" class=\"num\">出力トークン / セッション</th></tr></thead><tbody>{rows}</tbody></table></div><p class=\"note\">注入回数 / セッション: 1 セッションあたりにその版が注入された回数。失敗率: ツールの失敗・拒否 / 呼び出し。手戻り率: 同じファイルを 2 回以上編集したセッションの割合。— は {min} セッション未満。</p></section>",
+        explain = explain(
+            "指示文の傾向",
+            &format!(
+                "<p>率は {} セッション以上のものだけ結論に使う。「長いのに注入が少ない」は字数が全版の上位 25%({} 字以上)で注入 {} セッション未満の、系列ごとの今の版(最後に読み込まれた版)。「悪化」は失敗率か手戻り率が {} ポイント以上上がったもの。</p>",
+                T::MIN_SESSIONS,
+                esc(&int_n(o.findings.long_chars as f64)),
+                T::RARE_SESSIONS,
+                num(T::WORSE_POINTS)
+            )
+        ),
         min = T::MIN_SESSIONS,
-        long = esc(&int_n(o.findings.long_chars as f64)),
-        rare = T::RARE_SESSIONS,
-        worse = num(T::WORSE_POINTS),
         compared = esc(&int_n(o.findings.compared as f64)),
         nworse = esc(&int_n(o.findings.worsened.len() as f64)),
         insuff = if o.findings.compared_insufficient != 0 {
@@ -257,12 +265,18 @@ pub fn render_insights_html(o: &InsightsPageOptions<'_>) -> String {
         )
     };
     let stuck = format!(
-        "<section class=\"section ins\" id=\"i-stuck\" aria-labelledby=\"h-i-stuck\"><div class=\"section-head\"><h2 id=\"h-i-stuck\">止まっている箇所</h2><p>閾値(最初のトークンまでの待ち(TTFT)の中央値 {ttft} 以上、ツールの失敗の連続 {cf} 回以上、余分な編集 {ee} 回以上、権限確認 {perm} 回以上、compaction {comp} 回以上)を超えたセッション。理由の数の多い順、同数なら余分な編集・失敗の連続の多い順。待ち時間はリクエスト単位の記録があるセッションだけ判定できます(無ければ「記録なし」)。</p></div><p class=\"note\">待ち(TTFT): 最初のトークンまでの時間、全体: リクエストの開始から応答の終わりまでの時間(どちらもセッション内の中央値)。失敗の連続: ツールの失敗・拒否が続いた最長の回数。余分な編集: 同じファイルの 2 回目以降の編集を全ファイルで合計した数。</p><div class=\"table-scroll\"><table class=\"ledger\"><thead><tr><th scope=\"col\">セッション</th><th scope=\"col\">プロジェクト</th><th scope=\"col\">理由</th><th scope=\"col\" class=\"num\">待ち(TTFT)中央値</th><th scope=\"col\" class=\"num\">全体 中央値</th><th scope=\"col\" class=\"num\">失敗の連続</th><th scope=\"col\" class=\"num\">余分な編集</th><th scope=\"col\" class=\"num\">権限確認</th><th scope=\"col\" class=\"num\">compaction</th></tr></thead><tbody>{rows}</tbody></table></div>{projects}</section>",
-        ttft = esc(&duration(Some(T::STUCK_TTFT_MS), "不明")),
-        cf = T::STUCK_CONSECUTIVE_FAILURES,
-        ee = T::STUCK_EXTRA_EDITS,
-        perm = T::STUCK_PERMISSIONS,
-        comp = T::STUCK_COMPACTIONS,
+        "<section class=\"section ins\" id=\"i-stuck\" aria-labelledby=\"h-i-stuck\"><div class=\"section-head explained\"><h2 id=\"h-i-stuck\">止まっている箇所</h2><p>待ち・失敗の連続・余分な編集・権限確認・compaction のどれかが閾値を超えたセッション。理由の数の多い順、同数なら余分な編集・失敗の連続の多い順。</p>{explain}</div><div class=\"table-scroll\"><table class=\"ledger\"><thead><tr><th scope=\"col\">セッション</th><th scope=\"col\">プロジェクト</th><th scope=\"col\">理由</th><th scope=\"col\" class=\"num\">待ち(TTFT)中央値</th><th scope=\"col\" class=\"num\">全体 中央値</th><th scope=\"col\" class=\"num\">失敗の連続</th><th scope=\"col\" class=\"num\">余分な編集</th><th scope=\"col\" class=\"num\">権限確認</th><th scope=\"col\" class=\"num\">compaction</th></tr></thead><tbody>{rows}</tbody></table></div>{projects}</section>",
+        explain = explain(
+            "止まっている箇所",
+            &format!(
+                "<p>閾値は、最初のトークンまでの待ち(TTFT)の中央値 {} 以上、ツールの失敗の連続 {} 回以上、余分な編集 {} 回以上、権限確認 {} 回以上、compaction {} 回以上。待ち時間はリクエスト単位の記録があるセッションだけ判定できます(無ければ「記録なし」)。</p><p>待ち(TTFT): 最初のトークンまでの時間、全体: リクエストの開始から応答の終わりまでの時間(どちらもセッション内の中央値)。失敗の連続: ツールの失敗・拒否が続いた最長の回数。余分な編集: 同じファイルの 2 回目以降の編集を全ファイルで合計した数。</p>",
+                esc(&duration(Some(T::STUCK_TTFT_MS), "不明")),
+                T::STUCK_CONSECUTIVE_FAILURES,
+                T::STUCK_EXTRA_EDITS,
+                T::STUCK_PERMISSIONS,
+                T::STUCK_COMPACTIONS
+            )
+        ),
         rows = if st_rows.is_empty() { "<tr><td colspan=\"9\">閾値を超えたセッションはありません。</td></tr>".to_string() } else { st_rows },
     );
 
@@ -290,7 +304,7 @@ pub fn render_insights_html(o: &InsightsPageOptions<'_>) -> String {
             }
             let uses: String = c.sessions.iter().take(30).map(|id| format!("<li>{}</li>", sess(id))).collect();
             format!(
-                "<details class=\"cand\" id=\"c-{n}\"{open}><summary><b>{n}.</b> {head} <span>{kind}</span> <span>{count} 回</span> <span>{ns} セッション</span> <span>実働 中央値 {med}</span> <span>スコア {score}</span></summary>{body}<div class=\"uses\">関係セッション: <ul>{uses}</ul>{more}</div></details>",
+                "<details class=\"fold cand\" id=\"c-{n}\"{open}><summary>{CHEV}<b>{n}.</b> <b class=\"cand-head\">{head}</b> <span>{kind}</span> <span>{count} 回</span> <span>{ns} セッション</span> <span>実働 中央値 {med}</span> <span>スコア {score}</span></summary>{body}<div class=\"uses\">関係セッション: <ul>{uses}</ul>{more}</div></details>",
                 n = i + 1,
                 open = if i < 3 { " open" } else { "" },
                 kind = if c.kind == "tools" { "ツールの並び" } else { "似た依頼文" },
@@ -303,17 +317,23 @@ pub fn render_insights_html(o: &InsightsPageOptions<'_>) -> String {
         })
         .collect();
     let candidates = format!(
-        "<section class=\"section ins\" id=\"i-candidates\" aria-labelledby=\"h-i-candidates\"><div class=\"section-head\"><h2 id=\"h-i-candidates\">スキル化の候補</h2><p>似た依頼文の繰り返し(正規化した文の 3-gram の Jaccard 類似度 {sim} 以上)と、同じツールの並びの繰り返し(本体のターンごとの列から長さ {smin}〜{smax})。{rep} 回以上・2 セッション以上のもの。スコアは回数 × 1 回の実働の中央値(分。1 分未満は 1 分、2 時間で頭打ち)。実働はターンの中で 5 分を超えて出来事が無かった区間(返答待ちや放置)を除いた時間です。全記録(絞り込み前、空のセッションを含む)で計算。LLM は使っていない。下書きは <code>bin\\atlas.exe skill-draft &lt;番号&gt;</code>(クレジットを消費。明示したときだけ)。</p></div>{cands}</section>",
-        sim = num(T::SIMILARITY),
-        smin = T::SEQ_MIN,
-        smax = T::SEQ_MAX,
+        "<section class=\"section ins\" id=\"i-candidates\" aria-labelledby=\"h-i-candidates\"><div class=\"section-head explained\"><h2 id=\"h-i-candidates\">スキル化の候補</h2><p>似た依頼文の繰り返しと、同じツールの並びの繰り返しを、skill にまとめる候補として挙げたもの({rep} 回以上・2 セッション以上)。LLM は使っていない。</p>{explain}</div>{cands}</section>",
+        explain = explain(
+            "スキル化の候補",
+            &format!(
+                "<p>似た依頼文は正規化した文の 3-gram の Jaccard 類似度 {} 以上、ツールの並びは本体のターンごとの列から長さ {}〜{}。スコアは回数 × 1 回の実働の中央値(分。1 分未満は 1 分、2 時間で頭打ち)。実働はターンの中で 5 分を超えて出来事が無かった区間(返答待ちや放置)を除いた時間です。全記録(絞り込み前、空のセッションを含む)で計算。</p><p>下書きは <code>bin\\atlas.exe skill-draft &lt;番号&gt;</code>(クレジットを消費。明示したときだけ)。</p>",
+                num(T::SIMILARITY),
+                T::SEQ_MIN,
+                T::SEQ_MAX
+            )
+        ),
         rep = T::MIN_REPEAT,
         cands = if cands.is_empty() { "<p class=\"note\">候補はありません(繰り返しが閾値に届かない)。</p>".to_string() } else { cands },
     );
 
     format!(
         "{head}<body>\n{top}\n<div class=\"shell\">\n{rail}\n<div class=\"content\">\n<main class=\"wrap\">\n<div class=\"title\"><h1>改善点(全件)</h1><p class=\"lead\">LLM を呼ばない規則の集計。分かるのは相関までで、「傾向」として読んでください。全記録 {n} 件(絞り込み前。空のセッション {empty} 件を含みますが、空のセッションは結果に影響しません)で計算。生成 {at}。</p></div>\n{instructions}\n{skills}\n{stuck}\n{candidates}\n</main>\n<footer class=\"wrap page-foot\"><p>atlas.html の「改善点」の節は、絞り込みに従って同じ規則で再計算したもの(スキル化の候補だけは全セッションで計算)。</p></footer>\n</div>\n</div>\n<script>{NAV_JS}</script>\n</body>\n</html>\n",
-        head = page_head(o.code, "改善点 | Copilot Session Atlas", &format!("{}{CSS}", o.css)),
+        head = page_head(o.code, "改善点 | Copilot Session Atlas", &format!("{}{STATIC_CSS}{CSS}", o.css)),
         top = render_top(&nav),
         rail = render_rail(&nav),
         n = esc(&int_n(o.sessions as f64)),

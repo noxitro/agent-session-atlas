@@ -262,7 +262,8 @@ describe('集計する人が見る列と行', () => {
     expect(await page.locator('#projects thead').innerText()).not.toContain('採用率');
     for (const width of [390]) {
       await page.setViewportSize({ width, height: 900 });
-      expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')).toBe(true);
+      // 月別推移などのグラフは、幅を測ってから(ResizeObserver の次の描画で)描き直すので、描き直した後の幅で確かめる
+      await expect.poll(() => page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')).toBe(true);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   });
@@ -384,5 +385,69 @@ describe('集計する人が見る列と行', () => {
     // 質問の依頼が無いので、役に立った率はどの行も —
     expect(await t.locator('tfoot td').nth(9).innerText()).toBe('—');
     expect(await page.locator('#phases').innerText()).toContain('分母が 5 件に届かない割合は、人別の表・タスクの表と同じく「—」にします');
+  });
+
+  it('i. 確信度の低い判定は割合に入れず件数を出す。合わなかった点は工程ごとの割合と分母を並べ、モデルの表も同じ定義の列名にする', async () => {
+    // 判定のあるセッションに、確信度の低い判定を 2 件ずつ足す(そのまま採用・中身の直し(誤り))
+    let sessions = 0;
+    const low = await variant('low-verdicts', (d) => {
+      edit(d);
+      for (const s of d.sessions) {
+        if (!s.turnVerdicts?.length) continue;
+        sessions++;
+        s.turnVerdicts = [...s.turnVerdicts, [3, 0, 0, null, 0, 30], [4, 0, 1, 1, 0, 20]];
+      }
+    });
+    expect(sessions).toBeGreaterThanOrEqual(5);
+    await page.goto(fileUrl(low) + '#phases');
+    const t = page.getByTestId('verdict-table');
+    await t.waitFor({ state: 'visible' });
+    expect(await t.locator('thead th').allInnerTexts()).toContain('確信度が低い');
+    const foot = t.locator('tfoot td');
+    // 判定はすべて(4 件 × セッション)、確信度が低いは 2 件 × セッション。採用率の分子と分母には確信度の低い判定を入れない
+    expect(await foot.nth(0).innerText()).toBe(String(sessions * 4));
+    expect(await foot.nth(11).innerText()).toBe(String(sessions * 2));
+    /** セルの行(読み上げ用の区切り「、」は除く) */
+    const lines = async (l: ReturnType<Page['locator']>): Promise<string[]> => (await l.innerText()).split('\n').filter((x) => x !== '、');
+    expect(await lines(foot.nth(5))).toEqual(['50%', `${sessions} / ${sessions * 2}`]);
+    expect(await page.getByTestId('verdicts-low').innerText()).toBe(`${sessions * 2} 件`);
+    // 合わなかった点: 実装の列は、合わなかった点のある依頼(確信度の低いものを除く)に占める割合と件数。下の行が分母
+    const mm = page.getByTestId('mismatch-table');
+    expect(await mm.locator('thead th').allInnerTexts()).toEqual(['合わなかった点', '実装', '合計']);
+    const defect = mm.locator('tbody tr', { has: page.getByRole('rowheader', { name: '誤り・不具合', exact: true }) }).locator('td');
+    expect(await lines(defect.nth(0))).toEqual(['100%', `${sessions} 件`]);
+    expect((await page.getByTestId('mismatch-base').locator('td').allInnerTexts())).toEqual([String(sessions), String(sessions)]);
+    const note = await page.getByTestId('mismatch-note').innerText();
+    expect(note).toContain('合わなかった点のある依頼(中身・体裁の修正、不採用、的外れ)に占める種類ごとの割合');
+    expect(note).toContain('確信度が 30% 以下の判定は入れていません');
+    // 人別の表・信じてよいか・モデルの表にも、外した件数を出す
+    expect(await page.getByTestId('people-verdict-low').innerText()).toBe(`${sessions * 2} 件`);
+    expect(await page.getByTestId('trust-verdicts-low').innerText()).toContain(`${sessions * 2} 件`);
+    const mv = page.getByTestId('model-value-table');
+    const head = await mv.locator('thead th').allInnerTexts();
+    expect(head).toContain('採用率');
+    expect(head).toContain('役に立った率');
+    expect(head).not.toContain('依頼の採用率');
+    expect(await page.getByTestId('model-value-low-verdicts').innerText()).toContain(`${sessions * 2} 件`);
+  });
+
+  it('i. 合わなかった点の割合は、分母が下限に届かない工程では件数だけ', async () => {
+    // 判定のあるセッションを 1 つだけにする(合わなかった点のある依頼は 1 件)
+    const few = await variant('few-mismatch', (d) => {
+      edit(d);
+      let kept = false;
+      for (const s of d.sessions) {
+        if (!s.turnVerdicts?.length) continue;
+        if (kept) s.turnVerdicts = undefined;
+        kept = true;
+      }
+    });
+    await page.goto(fileUrl(few) + '#phases');
+    const mm = page.getByTestId('mismatch-table');
+    await mm.waitFor({ state: 'visible' });
+    const defect = mm.locator('tbody tr', { has: page.getByRole('rowheader', { name: '誤り・不具合', exact: true }) }).locator('td');
+    expect(await defect.nth(0).innerText()).toBe('1 件');
+    expect((await page.getByTestId('mismatch-base').locator('td').first().innerText()).split('\n')).toEqual(['1', '割合なし']);
+    expect(await page.getByTestId('mismatch-note').innerText()).toContain('分母が 5 件に届かない列は、件数だけを出します');
   });
 });

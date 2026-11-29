@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { categoryLabel } from '../../lib/judgment-labels.ts';
   import { NO_JUDGMENT, NO_TASK, UNKNOWN, type FilterState, type Option } from '../../lib/filter.ts';
   import { int, modelLabel, truncate } from '../../lib/format.ts';
@@ -130,22 +131,28 @@
           class="chip on"
           data-testid="tool-filter"
           aria-label="ツール {toolLabel(filter.tool)} の絞り込みを外す"
-          onclick={() => onchange({ tool: '' })}>{toolLabel(filter.tool)} を使った <span aria-hidden="true">×</span></button
+          onclick={() => onchange({ tool: '' })}>{toolLabel(filter.tool)} を使った<Icon name="close" /></button
         >
       </div>
     {/if}
 
-    <button
-      type="button"
-      class="chip more-toggle"
-      aria-expanded={showMore}
-      aria-controls="filter-more"
-      disabled={moreActive}
-      title={moreActive ? '効いている条件があるため閉じられません(解除で外せます)' : ''}
-      onclick={() => (moreOpen = !moreOpen)}
-    >
-      {showMore ? 'その他の条件を閉じる' : 'その他の条件'}{#if moreCount > 0}<span class="badge" aria-label="{moreCount} 件が有効">{moreCount}</span>{/if}
-    </button>
+    <!-- 効いている条件があるときは閉じられない。disabled にすると焦点が当たらず理由を読めないので、aria-disabled にして理由を見える文で添える -->
+    <div class="more-wrap">
+      <button
+        type="button"
+        class="chip more-toggle"
+        aria-expanded={showMore}
+        aria-controls="filter-more"
+        aria-disabled={moreActive ? 'true' : undefined}
+        aria-describedby={moreActive ? 'filter-more-why' : undefined}
+        onclick={() => {
+          if (!moreActive) moreOpen = !moreOpen;
+        }}
+      >
+        {showMore ? 'その他の条件を閉じる' : 'その他の条件'}{#if moreCount > 0}<span class="badge" aria-hidden="true">{moreCount}</span><span class="sr-only">({moreCount} 件が有効)</span>{/if}
+      </button>
+      {#if moreActive}<span class="why more-why" id="filter-more-why" data-testid="filter-more-why">効いている条件があるので閉じられません(解除で外せます)</span>{/if}
+    </div>
   </div>
 
   <div class="wrap row more" id="filter-more" hidden={!showMore}>
@@ -196,21 +203,20 @@
 </div>
 
 <style>
+  /* 絞り込みの行は本文の地の上に置く(面にしない。下のタブの線が本文との区切り) */
   .filterbar {
-    background: var(--surface);
-    border-bottom: 1px solid var(--rule-strong);
+    padding-top: 12px;
   }
   .row {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 6px 12px;
-    padding-top: 6px;
-    padding-bottom: 8px;
+    gap: 8px 12px;
   }
   .row.more {
-    border-top: 1px dashed var(--rule);
-    padding-top: 6px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--rule-strong);
     align-items: flex-start;
   }
   .row.more[hidden] {
@@ -222,23 +228,21 @@
     padding: 0;
     min-width: 0;
   }
+  /* 行の高さは単位なし(文字を大きくしたときに項目名と欄が重ならないように) */
   legend,
   .k {
     display: block;
-    font-size: 0.6875rem;
-    color: var(--form);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--ink-2);
     padding: 0;
-    margin-bottom: 2px;
+    margin-bottom: 4px;
   }
   .period-inputs {
     display: flex;
     gap: 6px;
     align-items: center;
     flex-wrap: wrap;
-  }
-  .presets {
-    display: inline-flex;
-    gap: 4px;
   }
   .sel {
     display: block;
@@ -251,9 +255,10 @@
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--control);
-    border-radius: 0;
-    padding: 3px 6px;
-    height: 30px;
+    border-radius: var(--r-ctl);
+    padding: 3px 8px;
+    /* 高さは最小だけ決める(固定すると、文字を大きくしたときに字の下が欠ける) */
+    min-height: 32px;
     max-width: 13em;
   }
   /* タスクの名前は長いことがあるので少し広く取る(狭い画面では下の規則でほかと同じ幅) */
@@ -265,7 +270,7 @@
   }
   select:hover,
   input[type='date']:hover {
-    border-color: var(--form);
+    border-color: var(--accent);
   }
   select:disabled {
     color: var(--ink-3);
@@ -275,44 +280,93 @@
   .chip {
     font: inherit;
     font-size: 0.75rem;
-    height: 30px;
-    padding: 0 10px;
-    border: 1px solid var(--control);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-ctl);
     background: var(--surface);
     color: var(--ink-2);
     cursor: pointer;
   }
   .chip:hover {
-    background: var(--form-wash);
+    background: var(--surface-2);
+    color: var(--ink);
   }
-  .chip[aria-pressed='true'],
+  /* 効いている条件の印(ツール)。押すと外れる */
   .chip.on {
-    background: var(--form);
-    border-color: var(--form);
-    color: var(--surface);
+    background: var(--accent-wash);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
   }
-  .chip:disabled {
+  .chip:disabled,
+  .chip[aria-disabled='true'] {
     cursor: default;
     color: var(--ink-3);
     border-color: var(--rule);
   }
-  .chip:disabled:hover {
+  .chip:disabled:hover,
+  .chip[aria-disabled='true']:hover {
     background: var(--surface);
   }
+  .more-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .more-why {
+    max-width: 18em;
+  }
+  /* 条件を外すツールの札の印(閉じるの印)。字の記号の × は使わない */
+  .chip.on > :global(.icon) {
+    font-size: 0.875rem;
+  }
+  /* 直近 30 / 90 日は、切り替え(base.css の .seg)と同じ形にする */
+  .presets {
+    display: inline-flex;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-ctl);
+    background: var(--surface);
+    overflow: clip;
+  }
+  .presets .chip {
+    min-height: 30px;
+    border: 0;
+    border-radius: 0;
+  }
+  .presets .chip + .chip {
+    border-left: 1px solid var(--rule);
+  }
+  .presets .chip:focus-visible {
+    outline-offset: -2px;
+  }
+  .presets .chip[aria-pressed='true'] {
+    background: var(--accent-wash);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  /* 「その他の条件」で効いている条件の数。数字の字があるので色だけに頼らない */
   .badge {
     display: inline-block;
-    margin-left: 6px;
+    min-width: 1.6em;
     padding: 0 5px;
-    background: var(--form);
-    color: var(--surface);
+    border-radius: var(--r-tag);
+    background: var(--accent-wash);
+    color: var(--accent);
+    font-weight: 600;
     font-size: 0.6875rem;
     line-height: 1.5;
+    text-align: center;
   }
   .check {
     display: inline-flex;
     align-items: flex-start;
     gap: 6px;
-    padding-top: 15px;
+    padding-top: 22px;
     font-size: 0.8125rem;
     color: var(--ink-2);
   }
@@ -320,11 +374,10 @@
     width: 16px;
     height: 16px;
     margin: 2px 0 0;
-    accent-color: var(--form);
   }
   .why {
     display: block;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     color: var(--ink-3);
     max-width: 32em;
   }
@@ -335,8 +388,12 @@
       max-width: none;
       width: 100%;
     }
+    .more-wrap {
+      flex: 1 1 100%;
+    }
     .more-toggle {
       flex: 1 1 100%;
+      justify-content: center;
     }
     /* タスクは名前と ID と件数が並ぶので 1 行を使う */
     .sel.task {

@@ -1,12 +1,14 @@
 <script lang="ts">
   // 依頼(ターン)単位の分析の段階 1: 工程別の詰まりと、依頼の種類 × 工程。絞り込み後のセッションで集計し直す(lib/turns.ts)。
   // 工程はその依頼で使ったツール、依頼の種類は依頼文の語からの推定(LLM なし。規則は shared/turns.ts)。
+  import Icon from './Icon.svelte';
   import { PHASE_LABEL, PHASES, REQUEST_KIND_LABEL, REQUEST_KINDS, type Phase } from '../../shared/turns.ts';
   import type { TurnBucket } from '../../shared/turns.ts';
   import { dec, duration, int, percent } from '../../lib/format.ts';
   import type { TurnAggregate } from '../../lib/turns.ts';
   import type { VerdictAggregate } from '../../lib/verdicts.ts';
   import TurnVerdicts from './TurnVerdicts.svelte';
+  import Explain from './Explain.svelte';
   import { refreshHint } from '../../lib/hints.ts';
 
   let {
@@ -40,11 +42,12 @@
 </script>
 
 <section class="section" id="phases" aria-labelledby="phases-h">
-  <div class="section-head">
+  <div class="section-head explained">
     <h2 id="phases-h">工程と詰まり</h2>
-    <p>
-      依頼(ターン)ごとに、AI が主にしたこと(工程)と、その間のつまずきを数えたものです。工程はその依頼で使ったツール、依頼の種類は依頼文の語からの推定です(LLM は使っていません)。{int(agg.turns)} 依頼・{int(agg.sessions)} セッション。
-    </p>
+    <p>依頼(ターン)ごとに、AI が主にしたこと(工程)と、その間のつまずきを数えたものです。</p>
+    <Explain of="工程と詰まり">
+      <p>工程はその依頼で使ったツール、依頼の種類は依頼文の語からの推定です(LLM は使っていません)。{int(agg.turns)} 依頼・{int(agg.sessions)} セッション。</p>
+    </Explain>
   </div>
   {#if agg.sessionsWithoutTurns > 0}
     <p class="note" data-testid="phases-missing">依頼があるのに依頼ごとの記録が無いセッションが {int(agg.sessionsWithoutTurns)} 件あります(古い集計か、イベントのログが無く記録が DB にしか無いもの)。{refreshHint({ editable })}</p>
@@ -109,11 +112,11 @@
       </table>
     </div>
     <details class="how" id="phases-how">
-      <summary>表の読み方と、工程・依頼の種類の決め方</summary>
+      <summary class="disc"><Icon name="chevron" />表の読み方と、工程・依頼の種類の決め方</summary>
       <ul>
         <li><strong>詰まりのあった依頼</strong>: その依頼の間に、ツールの失敗・拒否(権限の確認で断った操作)・中断・エラー・再編集・文脈圧縮のどれかがあったもの。<strong>再編集</strong>は、前の依頼で編集したファイルをこの依頼でもう一度編集した回数です(同じ依頼の中で重ねて編集するのは普通の進め方なので数えません)。エラーの括弧内は利用上限・速度制限によるものです。</li>
         <li><strong>次の依頼で直し・差し戻し</strong>: 次の依頼が「直して」「戻して」などだった依頼の数 / 次の依頼があった依頼の数。</li>
-        <li><strong>実働・AIU</strong>: 依頼の間の実働時間と、その間に記録されたリクエストの AI 使用量(サブエージェントの分を含む)。最初の依頼より前と 201 依頼目以降のリクエストは含めないので、全体サマリの値と一致しないことがあります(<a href="glossary.html#turn-stuck">用語の説明</a>)。</li>
+        <li><strong>実働・AIU</strong>: 依頼の間の実働時間と、その間に記録されたリクエストの AI 使用量(サブエージェントの分を含む)。最初の依頼より前と 201 依頼目以降のリクエストは含めないので、規模と推移・集計明細の値と一致しないことがあります(<a href="glossary.html#turn-stuck">用語の説明</a>)。</li>
         <li>工程は、その依頼から次の依頼までに使ったツール(サブエージェントの分を含む)で決めます。編集があれば実装、無くてテスト・ビルドを実行していれば検証、git の書き込みなどがあれば運用、計画・確認だけなら計画、ツールが無ければ回答のみ、それ以外は調査です。</li>
         <li>依頼の種類は、依頼文の語で分けた粗い推定です(「?」「教えて」なら質問、「直して」「違う」なら修正、「戻して」なら差し戻し、「進めて」「はい」など短い返事なら続行、それ以外は作業)。言い回しの違う修正は「作業」に入ることがあります。</li>
         <li>「次の依頼で直し・差し戻し」は、AI の成果が受け入れられなかった兆しです。採用されたかどうかの判定ではありません。</li>
@@ -152,9 +155,14 @@
 </section>
 
 <style>
+  /* 表のすぐ下に続く小見出しは、上の表との間を広く取る(base.css の .sub-h と同じ間) */
   .sub {
-    margin: 16px 0 6px;
+    margin: 28px 0 8px;
     font-size: 0.875rem;
+  }
+  /* 節の見出しのすぐ下の最初の小見出しは、上に表が無いので詰める */
+  #phase-table-h {
+    margin-top: 0;
   }
   .name {
     display: block;
@@ -182,7 +190,7 @@
     font-size: 0.8125rem;
   }
   .how summary {
-    color: var(--form);
+    color: var(--accent);
     min-height: 24px;
   }
   .how ul {

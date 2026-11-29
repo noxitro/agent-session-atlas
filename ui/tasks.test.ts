@@ -1,6 +1,6 @@
 // 管理ツールのタスクの画面(Playwright の Chromium)。テスト用の XML(e2e/fixtures/tasks/)と架空の fixture で atlas all → atlas serve を立て、実際に押して確かめる。
 //  a. 概況の「管理ツールのタスク」: タスクの数・比べられる完了タスク・2 つの工数と AI の実働を別の欄に出し、比べられるタスクが下限に届かなければ比を出さない
-//  a2. 全体サマリの表紙: 比べられる完了タスクと同じ範囲の 3 つの時間(比は出さない)。絞り込みでは変わらず、狭い幅でも欄に収まる
+//  a2. 概況の「効いているか」: 比べられる完了タスクが下限に届かないので、セッション単位と、件数・理由の 1 文(タスク単位は ui/decision.test.ts)。絞り込みでは変わらない
 //  b. タスクの行を押すとそのタスクのセッションに絞り込み、一覧の行にタスクの名前が出る。絞り込みの行の「タスク」でも選べる(タスクなしも)
 //  c. 詳細ページの「タスク」の行: 手で選ぶ・どのタスクでもない・自動に戻すが task-links.json に残り、行が書き変わる
 //  d. 「判定する…」の「タスクの紐づけ」: チャットに貼る手順で添付ファイルを作り、返答を取り込むと LLM の紐づけが出る(このツールの中で LLM を呼ぶボタンは無い)
@@ -148,45 +148,37 @@ describe('管理ツールのタスクの画面', () => {
     await shots('tasks-panel', panel, server.url + '#tasks');
   });
 
-  it('a2. 全体サマリの表紙に、比べられる完了タスクと同じ範囲の 3 つの時間が並び(比は出さない)、絞り込みでは変わらない。狭い幅でも崩れない', async () => {
+  it('a2. 比べられる完了タスクが下限に届かないので、「効いているか」はセッション単位で、件数と理由の 1 文を出す(タスク単位の棒は出さない)。絞り込みでは変わらず、狭い幅でも崩れない', async () => {
     await page.goto(server.url);
-    const cover = page.getByTestId('cover-tasks');
-    await cover.waitFor({ state: 'visible' });
-    // タスクの節の欄と同じ値(数え直さない)
-    expect(await page.getByTestId('cover-tasks-included').innerText()).toBe(await page.getByTestId('tasks-included').innerText());
-    expect(await page.getByTestId('cover-tasks-work').innerText()).toBe('57 時間');
-    expect(await page.getByTestId('cover-tasks-human').innerText()).toBe('40 時間');
-    expect(await page.getByTestId('cover-tasks-active').innerText()).toBe('0.01 時間');
-    const text = await cover.innerText();
-    expect(text).toContain('タスクの所要');
-    expect(text).not.toContain('倍');
-    expect(text).not.toContain('÷');
-    const note = await page.getByTestId('cover-tasks-note').innerText();
-    expect(note).toContain('上の絞り込みに従いません');
-    expect(note).toContain('合計が実際の勤務時間を超えることがあります');
-    expect(note).toContain('月〜金 9:00〜18:00');
-    expect(await page.getByTestId('cover-tasks-why').count()).toBe(0);
-    // 表紙のほかの欄は絞り込みに従うが、タスクの工数は集計したときの値のまま
+    const hint = page.getByTestId('effect-task-hint');
+    await hint.waitFor({ state: 'visible' });
+    expect(await page.getByTestId('effect').getAttribute('data-mode')).toBe('sessions');
+    const text = await hint.innerText();
+    expect(text).toMatch(/^管理ツールのタスクは、比べられる完了タスクが 1 件で下限 \d+ 件に届かないので、セッションの単位で出しています\(/);
+    // 理由は、タスクの節の「比べられる完了タスク」の欄の注記と同じ文(数え直さない)
+    const note = await panel().locator('.task-fields .field').nth(1).locator('.n').innerText();
+    expect(text).toContain(note);
+    expect(await page.getByTestId('cover-tasks-work').count()).toBe(0);
+    // 信じてよいか: タスクの紐づけの行に、下限に届かない注意(印と言葉)
+    const trust = page.getByTestId('trust-tasks');
+    expect(await trust.innerText()).toContain('比べられる完了タスクが 1 件で、下限');
+    expect(await trust.locator('.warn-mark svg').count()).toBe(1);
+    // 1440×900 の最初の 1 画面に、主役の枠の全部と「どこで効くか」の見出しが入る
+    // (判定を取り込んだときの長い上の帯と、serve の画面の操作のボタンがある状態で)
+    for (const sel of ['#effect .card', '#where-h']) {
+      const box = (await page.locator(sel).boundingBox())!;
+      expect(box.y + box.height, sel).toBeLessThanOrEqual(900);
+    }
+    // タスクの値は集計したときのもので、絞り込んでも理由の文は変わらない
     await page.getByTestId('task-filter').selectOption('DEMO-102');
     await expect.poll(shown).toBe(1);
-    expect(await page.getByTestId('cover-tasks-work').innerText()).toBe('57 時間');
-    expect(await page.getByTestId('cover-tasks-included').innerText()).toBe('1');
+    expect(await hint.innerText()).toBe(text);
     await page.getByTestId('task-filter').selectOption('');
-    // 欄は表紙の格子の幅いっぱい(4 欄の下に 1 行)。390px でも 3 つの時間が欄の中に収まり、ページが横にはみ出さない
-    for (const width of [1440, 390]) {
-      await page.setViewportSize({ width, height: 900 });
-      const box = (await cover.boundingBox())!;
-      const grid = (await page.locator('#overview .fields').boundingBox())!;
-      expect(Math.abs(box.width - grid.width)).toBeLessThan(3);
-      for (const id of ['cover-tasks-work', 'cover-tasks-human', 'cover-tasks-active']) {
-        const v = (await page.getByTestId(id).boundingBox())!;
-        expect(v.x).toBeGreaterThanOrEqual(box.x);
-        expect(v.x + v.width).toBeLessThanOrEqual(box.x + box.width + 1);
-      }
-      expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')).toBe(true);
-    }
+    // 390px でもページが横にはみ出さない
+    await page.setViewportSize({ width: 390, height: 900 });
+    expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')).toBe(true);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await shots('cover-tasks', () => page.locator('#overview'), server.url);
+    await shots('effect-tasks-few', () => page.locator('#effect'), server.url);
   });
 
   it('b. タスクの行を押すとそのタスクのセッションに絞り込み、一覧の行にタスクの名前が出る。絞り込みの行の「タスク」でも選べる', async () => {
@@ -203,7 +195,7 @@ describe('管理ツールのタスクの画面', () => {
     expect(await page.getByTestId('session-task').allInnerTexts()).toEqual(['DEMO-101 fix the app\n紐づけ: 機械']);
     expect(await page.getByTestId('session-task').getAttribute('title')).toBe('紐づけの理由: タスク名が依頼にある');
     // もう一度押すと外れる(概況に戻って)
-    await page.getByTestId('tab-overview').click();
+    await page.getByTestId('toc-tab-overview').click();
     await page.getByTestId('tasks-table').locator('tr[data-task="DEMO-101"]').getByTestId('task-pick').click();
     await expect.poll(shown).toBe(all);
     // 絞り込みの行: タスクなし(どのタスクにも紐づいていない)と、ほかのタスク
@@ -547,14 +539,16 @@ describe('管理ツールのタスクの画面', () => {
     await page.goto(received.url);
     await page.getByTestId('readonly-tag').waitFor({ state: 'visible' });
     await panel().waitFor({ state: 'visible' });
+    // 出所の文は節の「読み方」に畳んである(値が絞り込みに従わないことは畳まずに見せる)
+    expect(await panel().locator('.section-head > p').innerText()).toContain('上の絞り込みは掛かりません');
+    await panel().locator('details.explain > summary').first().click();
     expect(await panel().innerText()).toContain('送った人がセッションごとに添えた記録から数えています');
     expect(await page.getByTestId('tasks-work').innerText()).toBe('—');
-    // 表紙: 比べられる完了タスクが 0 件なので、時間は「—」で、件数 0 と理由(タスクの節の欄と同じ文)を出す
-    expect(await page.getByTestId('cover-tasks-included').innerText()).toBe('0');
-    for (const id of ['cover-tasks-work', 'cover-tasks-human', 'cover-tasks-active']) expect(await page.getByTestId(id).innerText()).toBe('—');
-    const why = await page.getByTestId('cover-tasks-why').innerText();
-    expect(why).toMatch(/^セッションが紐づいたタスク \d+ 件のうち。/);
-    expect(await panel().innerText()).toContain(why);
+    // 「効いているか」: 比べられる完了タスクが 0 件なので、セッション単位で、件数 0 と理由(タスクの節の欄と同じ文)を出す
+    const why = await page.getByTestId('effect-task-hint').innerText();
+    expect(why).toMatch(/^管理ツールのタスクは、比べられる完了タスクが 0 件で下限 \d+ 件に届かないので、セッションの単位で出しています\(セッションが紐づいたタスク \d+ 件のうち。/);
+    expect(why).toContain(await panel().locator('.task-fields .field').nth(1).locator('.n').innerText());
+    expect(await page.getByTestId('cover-tasks-work').count()).toBe(0);
     expect(await page.getByTestId('tasks-table').locator('tbody tr').evaluateAll((trs) => trs.map((tr) => (tr as unknown as { dataset: Record<string, string> }).dataset.task))).toEqual(['DEMO-101']);
     expect(await page.getByTestId('tasks-table').innerText()).toContain('57 時間');
     await page.getByTestId('task-filter').selectOption('DEMO-101');

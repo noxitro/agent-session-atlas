@@ -435,8 +435,16 @@ async function openPage(ctx: BrowserContext, url: string, errors: string[]): Pro
   return page;
 }
 
-/** 本文のタブ(atlas.html の概況・内訳・一覧。ほかのタブの節は hidden で隠れている)のリンク */
-const PAGE_TABS = '[data-testid="report-tabs"] a';
+/**
+ * 本文のタブ(atlas.html の概況・内訳・一覧。ほかのタブの節は hidden で隠れている)のリンク。
+ * 切り替えは目次のタブ(広い幅はサイドバーの第 1 段、狭い幅は上の帯の先頭)の 1 か所だけ
+ */
+const PAGE_TABS = 'nav.toc a[data-testid^="toc-tab-"]';
+/** 見えている本文のタブのリンクの選び方(無ければ null) */
+async function pageTabs(page: Page): Promise<string | null> {
+  const l = page.locator(PAGE_TABS);
+  return (await l.count()) > 0 && (await l.first().isVisible()) ? PAGE_TABS : null;
+}
 const textOf = async (l: ReturnType<Page['locator']>): Promise<string> => ((await l.textContent()) ?? '').replace(/\s+/g, ' ').trim();
 
 /**
@@ -444,10 +452,11 @@ const textOf = async (l: ReturnType<Page['locator']>): Promise<string> => ((awai
  * 終わったら開いたときのタブに戻す。本文のタブが無いページ(詳細ページなど)では、今の状態で 1 回だけ呼ぶ
  */
 async function eachPageTab(page: Page, fn: (label: string, first: boolean) => Promise<void>): Promise<void> {
-  const tabs = page.locator(PAGE_TABS);
+  const sel = await pageTabs(page);
+  if (!sel) return fn('', true);
+  const tabs = page.locator(sel);
   const n = await tabs.count();
-  if (n === 0) return fn('', true);
-  const start = page.locator(`${PAGE_TABS}[aria-current="page"]`);
+  const start = page.locator(`${sel}[aria-current="page"]`);
   const startLabel = (await start.count()) ? await textOf(start) : '';
   await fn(startLabel, true);
   for (let i = 0; i < n; i++) {
@@ -458,7 +467,7 @@ async function eachPageTab(page: Page, fn: (label: string, first: boolean) => Pr
     await fn(await textOf(t), false);
   }
   if (startLabel) {
-    await page.locator(PAGE_TABS, { hasText: startLabel }).first().click();
+    await page.locator(sel, { hasText: startLabel }).first().click();
     await page.waitForTimeout(50);
   }
 }
@@ -507,7 +516,7 @@ export async function audit(outDir: string, o: AuditOptions = {}): Promise<Audit
       const facts = (await page.evaluate(STATIC_CHECK)) as PageFacts;
       for (const f of facts.findings) findings.push({ page: rel, ...f });
       for (const f of await clickableFindings(page)) addOnce({ page: rel, ...f });
-      if (facts.tabs > 0 || (await page.locator(PAGE_TABS).count()) > 0)
+      if (facts.tabs > 0 || (await pageTabs(page)) != null)
         await eachTab(page, async (label) => {
           const again = (await page.evaluate(STATIC_CHECK)) as PageFacts;
           for (const f of again.findings) if (!facts.findings.some((x) => x.kind === f.kind && x.detail === f.detail)) findings.push({ page: rel, ...f, where: `タブ「${label}」` });

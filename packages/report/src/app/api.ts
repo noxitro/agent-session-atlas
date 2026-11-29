@@ -187,26 +187,16 @@ export const foldersApi = {
   },
 };
 
-export type JobKind =
-  | 'refresh'
-  | 'full'
-  | 'bundle'
-  | 'bundle-zip'
-  | 'export'
-  | 'turn-bundle'
-  | 'turn-bundle-zip'
-  | 'task-bundle'
-  | 'task-bundle-zip'
-  | 'm365'
-  | 'turn-m365'
-  | 'task-m365';
-/** 何を判定するか: 工数(セッションごと)/ 依頼ごとの採用・種類・工程 / 管理ツールのタスクへの紐づけ(セッションごと) */
-export type JudgeTarget = 'effort' | 'turns' | 'tasks';
+/** 画面から始めるジョブ(サーバには M365 Copilot の自動操作のジョブもあるが、画面には出さない) */
+export type JobKind = 'refresh' | 'full' | 'bundle' | 'bundle-zip' | 'export' | 'task-bundle' | 'task-bundle-zip';
+/** 何を判定するか: 判定(工数と依頼ごとの採用。セッションごと)/ 管理ツールのタスクへの紐づけ(セッションごと) */
+export type JudgeTarget = 'effort' | 'tasks';
 /** 外の LLM への渡し方: チャットに添付ファイルを貼る / ZIP にまとめてエージェントに渡す(どの判定にもある) */
 export type JudgeVia = 'chat' | 'zip';
 export interface JobInfo {
   id: string;
-  kind: JobKind;
+  /** ほかの画面(前の版など)から始めたジョブは、ここに無い名前のことがある */
+  kind: JobKind | (string & {});
   state: 'running' | 'done' | 'failed' | 'canceled';
   startedAt: string;
   endedAt: string | null;
@@ -233,8 +223,8 @@ export const jobsApi = {
     return connect(fetch('api/jobs/current/cancel', { method: 'POST', headers: headers(token) }), (r) => parse<JobInfo>(r));
   },
   /**
-   * 添付ファイルを作る前に出す件数(工数: 依頼の記録があるセッション / 依頼: 依頼ごとの記録がある依頼 / タスク: LLM に頼むセッション。
-   * pending はそのうち未判定のもの)
+   * 添付ファイルを作る前に出す件数(判定: 依頼の記録があるセッション / タスク: LLM に頼むセッション。
+   * pending はそのうち束に入れるもの。判定では reasons に理由ごとの数)
    */
   judgePreview(token: string, target: JudgeTarget = 'effort'): Promise<JudgePreview> {
     return connect(fetch('api/jobs/judge-preview' + q(target), { cache: 'no-store', headers: headers(token) }), (r) => parse(r));
@@ -246,7 +236,11 @@ export interface JudgePreview {
   eligible: number;
   judged: number;
   pending: number;
-  withoutTurns?: number;
+  /**
+   * 判定(工数と依頼ごと)だけ: 理由ごとのセッションの数。unjudged・stale(版が古い)・continued(判定の後に続いた)は束に入れ、
+   * noVersion(版の記録なし)と current(今の版で判定済み)は入れない。古いサーバは返さない
+   */
+  reasons?: { unjudged: number; stale: number; continued: number; noVersion: number; current: number };
 }
 
 /** チャットでの判定の添付ファイル(bundle/parts/)。path は atlas.html からの相対パス */
@@ -266,10 +260,14 @@ export interface ChatParts {
   unjudgedOnly?: boolean;
   count?: number;
   parts?: ChatPart[];
-  /** 依頼の判定で、採用を判定できる依頼の数(turns)と、それが入っている先頭のファイルの数(parts)・先頭の塊の数(chunks。ZIP の中)。古い添付には無い */
-  decidable?: { turns: number; parts: number; chunks?: number };
-  /** M365 Copilot のアプリを自動で操作できるか(サーバが Windows のとき) */
-  canAutomate?: boolean;
+  /**
+   * 今の判定の束(工数と依頼ごと)なら true。そのときは count・parts[].sessions・judged はパケットの数で、
+   * sessions(セッションの数)・turns(依頼の数)・reasons(束に入れた理由ごとのセッションの数)がある
+   */
+  packets?: boolean;
+  sessions?: number;
+  turns?: number;
+  reasons?: Record<string, number>;
   /** 今の束をまとめた ZIP(あるときだけ)。path は atlas.html からの相対パス */
   zip?: { path: string; bytes: number; modifiedAt: string };
   /** 束の中の判定済みの数(count のうち。タスクは紐づけのあるセッション) */
@@ -285,6 +283,8 @@ export interface ChatImportResult {
   kept?: number;
   /** 取り込みで除いたもの(候補に無い ID など)と、書かなかったセッションの知らせ(古いサーバは返さない) */
   notices?: string[];
+  /** 判定(工数と依頼ごと)だけ: 取り込んだ工数・依頼の数と、取り込んだファイルの数 */
+  detail?: { sessions: number; turns: number; files: number };
   parts: ChatParts;
 }
 /** 取り込みの失敗。problems は形が合わない項目の一覧(返答のどこが違うか) */
@@ -296,7 +296,7 @@ export class ChatImportError extends Error {
   }
 }
 
-/** チャットでの判定。target が turns なら依頼ごとの判定(sessions / judged は依頼の数)、tasks なら管理ツールのタスクへの紐づけ */
+/** チャットでの判定。target が tasks なら管理ツールのタスクへの紐づけ */
 export const chatJudgeApi = {
   parts(token: string, target: JudgeTarget = 'effort'): Promise<ChatParts> {
     return connect(fetch('api/judge/parts' + q(target), { cache: 'no-store', headers: headers(token) }), (r) => parse<ChatParts>(r));
@@ -305,8 +305,10 @@ export const chatJudgeApi = {
   partText(token: string, name: string, target: JudgeTarget = 'effort'): Promise<string> {
     return connect(fetch('api/judge/parts/' + encodeURIComponent(name) + q(target), { cache: 'no-store', headers: headers(token) }), async (r) => (await parse<{ text: string }>(r)).text);
   },
-  importText(token: string, text: string, target: JudgeTarget = 'effort'): Promise<ChatImportResult> {
-    return connect(fetch('api/judge/import' + q(target), { method: 'POST', headers: headers(token), body: JSON.stringify({ text }) }), async (r) => {
+  /** 貼った返答(text)か、選んだ結果のファイル(files。判定だけ。いくつでも)を取り込む */
+  importText(token: string, text: string, target: JudgeTarget = 'effort', files?: { name: string; text: string }[]): Promise<ChatImportResult> {
+    const body = files && files.length > 0 ? { files } : { text };
+    return connect(fetch('api/judge/import' + q(target), { method: 'POST', headers: headers(token), body: JSON.stringify(body) }), async (r) => {
       if (r.ok) return (await r.json()) as ChatImportResult;
       let body: { error?: string; problems?: string[] } | null = null;
       try {

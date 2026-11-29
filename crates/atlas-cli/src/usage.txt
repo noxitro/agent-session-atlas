@@ -11,20 +11,16 @@
   all        snapshot → extract → vcs → metrics → export(セッション記録つき)を通しで実行する(コマンド省略時の既定)
   判定は外部の LLM に頼みます(このツールは LLM を呼びません)。束を作り、チャットに貼るか ZIP をエージェントに渡して、
   返答を取り込みます(docs/judge.md)。
-  bundle     LLM に工数を判定させる評価バンドルを <out>/bundle に作る。ZIP を渡せない相手用に、
-             指示とパケット数件を 1 ファイルにまとめた <out>/bundle/parts/part-<番号>.md も書く
-  judge import <ファイル>
-             外部の LLM で作った判定(JSON か、JSON を含む Markdown)を検証して judgments.json に取り込み、
-             取り込めたらレポートを作り直す
-  turns bundle [--unjudged] [--zip] / turns import <ファイル>
-             依頼ごとの判定(採用・依頼の種類・合わなかった点・普段の工程名)。bundle は M365 Copilot などに添付する
-             <out>/turn-bundle/parts/ と、フォルダごと渡すときの chunks/・INSTRUCTIONS.md を作る(--zip で
-             <out>/turn-bundle.zip にもまとめる)。import は返答を <out>/turn-judgments.json に取り込み、
-             取り込めたらレポートを作り直す
+  bundle     LLM に判定させる束(工数と依頼ごとの採用を 1 つのパケットに。セッションごと)を <out>/bundle に作る。
+             フォルダごと渡すときの INSTRUCTIONS.md・packets/・サブエージェントの定義(.github/agents/atlas-judge.agent.md)と、
+             ZIP を渡せない相手用に指示とパケット数個を 1 ファイルにまとめた <out>/bundle/parts/part-<番号>.md を書く
+  judge import <ファイルかフォルダ>
+             外部の LLM で作った判定(JSON か、JSON を含む Markdown。フォルダなら束の results/ の *.json をまとめて)を検証して、
+             工数を judgments.json に、依頼ごとを turn-judgments.json に取り込み、取り込めたらレポートを作り直す
+  turns import <ファイル>
+             前の版の turns bundle で作った束への返答を <out>/turn-judgments.json に取り込む(turns bundle は bundle にまとめた)
   judge m365 / turns m365 / tasks m365 [--model <M365 のモデル>] [--limit <ファイル数>] [--timeout <秒>]
-             開いている M365 Copilot のアプリ(Windows)を UI Automation で操作し、未判定の添付ファイル(bundle・turns bundle・
-             tasks bundle で作ったもの)を 1 つずつ新しいチャットで送って、返答を取り込み、レポートに反映する。モデルの既定は
-             Think Deeper、1 ファイルの待ち時間の既定は 900 秒。判定するのは M365 Copilot。添付は OneDrive に入る
+             M365 Copilot のアプリ(Windows)を操作して、未判定の添付ファイルを送る(画面には出していない。docs/cli.md)
   memo list / memo show <id> / memo set <id> <本文...> / memo set <id> --file <path> / memo remove <id>
              セッションごとのメモ(<notes-dir>/memos/<id>.md)を一覧・表示・保存・削除する(remove は画像を残す)
   tasks sync / tasks list / tasks link
@@ -59,15 +55,15 @@
   --model <name>     そのモデルを使ったセッションだけ(m365 では M365 Copilot のモデルの選択、skill-draft では下書きに使うモデル)
   --branch <name>    ブランチで絞る
   --session <id,...> 特定のセッションだけ(カンマ区切り、複数回指定可。id は先頭一致で解決、曖昧ならエラー)
-  --task <id>        管理ツールのタスクで絞る(そのタスクに紐づいたセッションだけ。metrics・build・export・all・bundle・turns)
+  --task <id>        管理ツールのタスクで絞る(そのタスクに紐づいたセッションだけ。metrics・build・export・all・bundle)
   --notes-dir <dir>  メモの置き場(既定: リポジトリ直下の atlas-notes/)
   --file <path>      memo set: 本文をこのファイルから読む
   --judgments <file> 判定結果 judgments.json の場所(既定: <out>/judgments.json)
   --bundle <dir>     評価バンドルの場所(既定: <out>/bundle)
   --include-empty    bundle: 依頼の記録が無いセッションもパケットにする
-  --per-part <n>     bundle・tasks bundle: parts/ の 1 ファイルに入れるパケットの数(既定 5、tasks bundle は 10)
-  --unjudged         bundle・turns bundle: 判定済みのセッション(依頼)を入れない(tasks bundle はいつも紐づけの無いものだけ)
-  --zip              bundle・turns bundle・tasks bundle: 束を 1 つの ZIP(<out>/bundle.zip・turn-bundle.zip・task-bundle.zip。
+  --per-part <n>     bundle・tasks bundle: parts/ の 1 ファイルに入れるパケットの数(既定 3、tasks bundle は 10)
+  --unjudged         bundle: 未判定・判定の版が古い・判定の後に続いたセッションだけを入れる(tasks bundle はいつも紐づけの無いものだけ)
+  --zip              bundle・tasks bundle: 束を 1 つの ZIP(<out>/bundle.zip・task-bundle.zip。
                      無圧縮)にもまとめる。フォルダを読めるエージェントやローカルの LLM に渡すとき用(parts/ は入れない)
   --temp-dir <dir>   extract: このフォルダ配下を「(一時フォルダ)」にまとめる(複数指定可)。指定すると既定の判定
                      (%TEMP% と AppData\Local\Temp・/tmp のパターン)を使わない

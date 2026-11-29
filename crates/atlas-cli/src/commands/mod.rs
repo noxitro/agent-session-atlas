@@ -71,12 +71,14 @@ pub fn run(o: &CliOptions, log: Log<'_>) -> Result<RunResult> {
 pub(crate) fn ignored_filters_message(cmd: &str, action: &str, flags: &[String]) -> String {
     let list = flags.join(" ");
     let (what, bundle, make) = match cmd {
-        "turns" => ("依頼", "out/turn-bundle", "turns bundle"),
+        "turns" => ("依頼", "out/turn-bundle", "bundle"),
         "tasks" => ("セッションの紐づけ", "out/task-bundle", "tasks bundle"),
         _ => ("セッション", "out/bundle", "bundle"),
     };
     match action {
         "import" => format!("{list} は {cmd} import では使えません(返答に入っている{what}をすべて取り込みます)"),
+        // turns bundle は無くなった(bundle にまとめた)。turns m365 が送るのは、前の版で作ってある添付だけ
+        _ if cmd == "turns" => format!("{list} は {cmd} {action} では効きません。送るのは、前の版の turns bundle で作ってある添付({bundle})のファイルです。\n今の判定は、bin\\atlas.exe {make} {list} --unjudged で束を作って渡します"),
         // tasks bundle は --session だけで絞る(期間やプロジェクトでは絞らない)
         _ if cmd == "tasks" => format!("{list} は {cmd} {action} では効きません。送るのは、作ってある添付({bundle})のファイルです。\nセッションを絞るときは、先に bin\\atlas.exe {make} --session <セッション id> で添付を作ってから {cmd} {action} を実行してください"),
         _ => format!("{list} は {cmd} {action} では効きません。送るのは、作ってある添付({bundle})のファイルです。\n絞り込むときは、先に bin\\atlas.exe {make} {list} --unjudged で添付を作ってから {cmd} {action} を実行してください"),
@@ -184,7 +186,7 @@ pub fn run_command(o: &CliOptions, p: &Paths, log: Log<'_>) -> Result<RunResult>
             if t.action == "m365" {
                 return run_m365_command(o, p, ChatTarget::Turns, t.model.as_deref(), t.limit, t.timeout_sec, log);
             }
-            let imported = turns::run_turns(p, &metrics::SessionFilter { model: None, ..metrics::SessionFilter::from_cli(o) }, t, o.zip, log)?;
+            let imported = turns::run_turns(p, t, log)?;
             rebuild_after_import(o, p, imported, log)
         }
         "judge" => {

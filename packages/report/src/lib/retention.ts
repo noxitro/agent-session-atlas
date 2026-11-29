@@ -370,6 +370,37 @@ export function shareOf(t: StatusTuple, i: 0 | 1 | 2, measuredSessions: number):
 }
 
 /**
+ * 残っている(そのまま + 直されて)割合の要約。概況の「効いているか」(タスク単位)と「何が効くか」(群ごと)の残存の欄に使う。
+ * 割合の単位はまとまりで、分母は照合できたセッションの照合できたまとまり(照合不可を除く)。照合できたセッションが RETENTION_MIN_SESSIONS に届かない(few)か、
+ * 比べた版が混ざっている(mixed。違う時点の版との比べを足すことになる)ときは割合を出さない。照合不可は理由別の件数で返す
+ */
+export interface KeptSummary {
+  /** AI の変更があったセッション */
+  withAi: number;
+  /** 照合できたセッション(割合の分母のセッション) */
+  measured: number;
+  /** 照合できたまとまり(割合の分母)と、そのうち残っているまとまり(そのまま + 直されて) */
+  hunks: number;
+  kept: number;
+  /** 残っている割合。出さないときは null */
+  rate: number | null;
+  /** 出さない理由(none: AI の変更が無い・照合できたセッションが無い、few: 下限に届かない、mixed: 比べた版が混ざっている) */
+  why: 'none' | 'few' | 'mixed' | null;
+  /** 開始時の基準の、記録と推定の件数(照合できたセッション) */
+  baseline: { observed: number; estimated: number };
+  /** 照合不可のセッションの、理由別の件数(多い順) */
+  unattributable: [UnattributableReason, number][];
+}
+
+export function keptSummary(sessions: readonly { retention?: RetentionItem | null }[]): KeptSummary {
+  const a = aggregateRetention(sessions);
+  const hunks = measuredOf(a.hunks);
+  const kept = a.hunks[0] + a.hunks[1];
+  const why: KeptSummary['why'] = a.measured === 0 || hunks === 0 ? 'none' : !enoughMeasured(a.measured) ? 'few' : modeMix(a) != null ? 'mixed' : null;
+  return { withAi: a.withAi, measured: a.measured, hunks, kept, rate: why == null ? kept / hunks : null, why, baseline: { ...a.baseline }, unattributable: unattributableByCount(a) };
+}
+
+/**
  * 照合できたセッションのまとまりを、工程(PHASES の番号。UNKNOWN_PHASE は不明)ごとに数える。
  * sessions は、その工程に照合できたまとまり(照合不可を除く)が 1 つ以上あるセッションの数(工程ごとの割合を出すかを決める)。
  * 工程の記録が無いセッション(古い埋め込み・依頼の記録が無いもの)は数えず、その数を返す

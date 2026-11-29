@@ -14,6 +14,7 @@ pub mod failure_ledger;
 pub mod fs_retry;
 pub mod instructions;
 pub mod js;
+pub mod judge_basis;
 pub mod jsdate;
 pub mod jsfs;
 pub mod jsnum;

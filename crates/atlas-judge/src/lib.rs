@@ -3,8 +3,10 @@
 
 pub mod backends;
 pub mod bundle;
+pub mod judge_bundle;
 pub mod judgments_io;
 pub mod packet;
+pub mod reply_import;
 pub mod rubric;
 pub mod schema;
 pub mod skill_draft;

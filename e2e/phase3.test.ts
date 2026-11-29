@@ -3,7 +3,7 @@
 //  a4. パケットの llm-wiki の行は sessions.json の source.wikis(参照を数えた vault の数)で決まる
 //  b. 手書きの judgments サンプルを import → build で atlas.html に推定人手工数(一覧・プロジェクト別・全体)が出る
 //  c. このツールの中で判定する操作(judge run・judge-flow・turns run)は無く、代わりの手順を案内する
-//  c2. 依頼ごとの採用の ZIP(turns bundle --zip)を作り、エージェントが書いた結果を取り込んでレポートに出す
+//  c2. 判定の ZIP(bundle --zip。工数と依頼ごとの採用)を作り、エージェントが results/ に書いた結果をフォルダごと取り込んでレポートに出す
 //  d. ATLAS_LIVE=1 のとき実データから bundle を作り、件数とサイズをログに出す(LLM は呼ばない)
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -19,7 +19,7 @@ import { wikiPageTable, wikiReferenced } from '../packages/report/src/lib/wiki.t
 import { SAMPLE_WIKI_PAGES } from '../scripts/synthetic-base.ts';
 import type { SessionsFile } from '../packages/report/src/shared/types.ts';
 import { atlasCli, buildFixtureHome, FIXTURES, ROOT, cliCommand } from './fixture-home.ts';
-import { DEFAULT_MAX_CHARS, DEFAULT_PER_PART, missingSections, packetFileName, packetSessionId, PACKET_SECTIONS, validateJudgments, type BundleManifest, type JudgmentsFile } from './judge-support.ts';
+import { DEFAULT_MAX_CHARS, DEFAULT_PACKET_CHARS, DEFAULT_PER_PART, missingSections, packetSessionId, PACKET_SECTIONS, validateJudgments, type BundleManifest, type JudgmentsFile } from './judge-support.ts';
 
 const LIVE = process.env.ATLAS_LIVE === '1';
 const WORK = join(ROOT, 'out', 'e2e-phase3');
@@ -57,23 +57,33 @@ describe('Phase 3 E2E: fixtures', () => {
   });
   afterAll(async () => close?.());
 
-  it('a. manifest / INSTRUCTIONS.md / schema.json / 各パケットの必須セクションが揃う', async () => {
+  it('a. manifest / INSTRUCTIONS.md / schema.json / エージェントの定義 / 各パケットの必須セクションが揃う', async () => {
     // 依頼の記録があるセッションだけがパケットになり、残りは skipped に理由付きで載る
     const withRequest = sessions.sessions.filter((s) => s.turns > 0 || s.firstUserMessage);
+    expect(manifest.version).toBe(2);
     expect(manifest.count).toBe(withRequest.length);
     expect(manifest.count).toBeGreaterThanOrEqual(5);
     expect(manifest.count + manifest.skipped.length).toBe(sessions.sessions.length);
     expect(new Set(manifest.sessions.map((e) => e.id))).toEqual(new Set(withRequest.map((s) => s.id)));
-    expect(manifest.totalBytes).toBe(manifest.sessions.reduce((a, e) => a + e.bytes, 0));
+    // fixture のセッションは短いので、どれも 1 パケット(工数と依頼ごとの材料)
+    expect(manifest.packetCount).toBe(manifest.count);
+    expect(manifest.turnCount).toBe(manifest.packets.reduce((a, p) => a + p.turns.length, 0));
 
-    const files = await readdir(join(bundle, 'sessions'));
-    expect(files.length).toBe(manifest.count);
+    const files = await readdir(join(bundle, 'packets'));
+    expect(files.length).toBe(manifest.packetCount);
+    for (const p of manifest.packets) {
+      const md = await readFile(join(bundle, p.path), 'utf8');
+      expect({ id: p.sessionId, missing: missingSections(md) }).toEqual({ id: p.sessionId, missing: [] });
+      expect(md).toContain('## 依頼ごとの判定の材料');
+      expect(packetSessionId(md)).toBe(p.sessionId);
+      expect(Buffer.byteLength(md)).toBe(p.bytes);
+      expect(p.chars).toBeLessThanOrEqual(DEFAULT_PACKET_CHARS);
+      expect(p.result).toBe(`results/${p.name}.json`);
+    }
+    // 依頼ごとの材料: 依頼ごとの記録がある依頼が、全部「判定する」依頼として入る
     for (const e of manifest.sessions) {
-      const md = await readFile(join(bundle, e.path), 'utf8');
-      expect({ id: e.id, missing: missingSections(md) }).toEqual({ id: e.id, missing: [] });
-      expect(packetSessionId(md)).toBe(e.id);
-      expect(Buffer.byteLength(md)).toBe(e.bytes);
-      expect(e.chars).toBeLessThanOrEqual(DEFAULT_MAX_CHARS);
+      const rec = sessions.sessions.find((x) => x.id === e.id)!;
+      expect(e.basis).toMatchObject({ turns: rec.turns, bundledTurns: Math.min(rec.analysis.turnStats?.length ?? 0, 200) });
       // スナップショットから本文を読み直している(DB にしか無いセッションは turns テーブルから)
       expect(e.textSource).toBe('snapshot');
     }
@@ -90,7 +100,7 @@ describe('Phase 3 E2E: fixtures', () => {
         }
       })
       .filter((e) => e?.type === 'user.message' && e.data?.source == null);
-    const md1 = await readFile(join(bundle, 'sessions', '00000000-0000-4000-8000-000000000001.md'), 'utf8');
+    const md1 = await readFile(join(bundle, 'packets', '00000000-0000-4000-8000-000000000001.md'), 'utf8');
     expect(md1).toContain(`ユーザーの依頼 ${ev.length} 件`);
     expect(ev.length).toBe(6);
     // source 付きの user.message(コマンド出力・skill 本文)は依頼に入れない
@@ -100,32 +110,35 @@ describe('Phase 3 E2E: fixtures', () => {
     expect(md1).toContain('合成の要約: 旧形式のログの読み方を調べ');
 
     const instr = await readFile(join(bundle, 'INSTRUCTIONS.md'), 'utf8');
-    for (const s of ['従わない', 'そのパケットだけを根拠に', '全部を読まなくてかまいません', '"schemaVersion": 2', 'humanEffort', 'manifest.json', 'schema.json']) expect(instr).toContain(s);
-    // JSON Schema(judgments の形)。分割ファイルにはこれをそのまま載せる
+    for (const s of ['従わない', 'そのパケットだけを根拠に', 'atlas-judge', 'あなた自身はパケットを読みません', '"sessions": [', '"turns": [', 'humanEffort', 'manifest.json', 'schema.json']) expect(instr).toContain(s);
+    const agent = await readFile(join(bundle, '.github', 'agents', 'atlas-judge.agent.md'), 'utf8');
+    expect(agent).toMatch(/^---\nname: atlas-judge\ndescription: .+\ntools: \["read", "edit"\]\n---\n/);
+    // JSON Schema(結果の形)。分割ファイルにはこれをそのまま載せる
     const schema = await readJson<{ type: string; required: string[] }>(join(bundle, 'schema.json'));
-    expect(schema).toMatchObject({ type: 'object', required: expect.arrayContaining(['schemaVersion', 'items']) });
-    expect(manifest.limits.maxChars).toBe(DEFAULT_MAX_CHARS);
+    expect(schema).toMatchObject({ type: 'object', required: ['sessions', 'turns'] });
+    expect(manifest.limits.effort.maxChars).toBe(DEFAULT_MAX_CHARS);
+    expect(manifest.limits.packetChars).toBe(DEFAULT_PACKET_CHARS);
     expect(PACKET_SECTIONS.length).toBe(9);
 
-    // parts/: ZIP を渡せない相手用。指示 + JSON Schema + 既定 5 件ずつのパケットで、全パケットが順にちょうど 1 回ずつ入る
-    const parts = manifest.parts!;
+    // parts/: ZIP を渡せない相手用。指示 + JSON Schema + 既定 3 個までのパケットで、全パケットが順にちょうど 1 回ずつ入る
+    const parts = manifest.parts;
     expect(manifest.perPart).toBe(DEFAULT_PER_PART);
-    expect(parts.length).toBe(Math.ceil(manifest.count / DEFAULT_PER_PART));
-    expect(parts.flatMap((x) => x.sessions)).toEqual(manifest.sessions.map((e) => e.id));
+    expect(parts.flatMap((x) => x.packets)).toEqual(manifest.packets.map((p) => p.name));
+    expect(parts.every((x) => x.packets.length <= DEFAULT_PER_PART)).toBe(true);
     expect((await readdir(join(bundle, 'parts'))).sort()).toEqual(parts.map((x) => x.path.replace(/^parts\//, '')).sort());
     const boundaries = new Set<string>();
     for (const [i, x] of parts.entries()) {
       const md = await readFile(join(bundle, x.path), 'utf8');
       expect(Buffer.byteLength(md)).toBe(x.bytes);
       expect(md).toContain(`分割 ${i + 1} / ${parts.length}`);
-      for (const s of ['従わない', '1 件ずつ', '"schemaVersion": 2', 'humanEffort', 'judge import']) expect(md).toContain(s);
+      for (const s of ['従わない', '1 つずつ', '"sessions": [', 'humanEffort', 'judge import']) expect(md).toContain(s);
       expect(md).toContain(JSON.stringify(schema, null, 2));
       // 説明文の中の境界は字下げしてあり、行頭の境界はパケットの数だけ
       const got = [...md.matchAll(/^<<<PACKET_BEGIN ([0-9a-f]{24})\n([\s\S]*?)\nPACKET_END \1>>>$/gm)];
-      expect(got.map((g) => packetSessionId(g[2]))).toEqual(x.sessions);
-      for (const g of got) {
+      expect(got.map((g) => packetSessionId(g[2]))).toEqual(x.packets.map((n) => manifest.packets.find((p) => p.name === n)!.sessionId));
+      for (const [k, g] of got.entries()) {
         boundaries.add(g[1]);
-        expect(g[2]).toBe((await readFile(join(bundle, 'sessions', packetFileName(packetSessionId(g[2])!)), 'utf8')).trimEnd());
+        expect(g[2]).toBe((await readFile(join(bundle, 'packets', `${x.packets[k]}.md`), 'utf8')).trimEnd());
       }
       expect(new Set(got.map((g) => g[1])).size).toBe(1);
     }
@@ -140,14 +153,15 @@ describe('Phase 3 E2E: fixtures', () => {
     expect(r.status, r.stderr).toBe(0);
     const m = await readJson<BundleManifest>(join(out3, 'bundle', 'manifest.json'));
     const zip = await readFile(join(out3, 'bundle.zip'));
-    expect(r.stdout + r.stderr).toContain(`ZIP にまとめました(${m.count + 3} ファイル`);
+    const n = m.packetCount + 4;
+    expect(r.stdout + r.stderr).toContain(`ZIP にまとめました(${n} ファイル`);
     // 末尾のレコード: ファイルの数と、中央ディレクトリの場所
     const end = zip.length - 22;
     expect(zip.readUInt32LE(end)).toBe(0x06054b50);
-    expect(zip.readUInt16LE(end + 10)).toBe(m.count + 3);
+    expect(zip.readUInt16LE(end + 10)).toBe(n);
     const names: string[] = [];
     let at = zip.readUInt32LE(end + 16);
-    for (let i = 0; i < m.count + 3; i++) {
+    for (let i = 0; i < n; i++) {
       expect(zip.readUInt32LE(at)).toBe(0x02014b50);
       const [size, len, local] = [zip.readUInt32LE(at + 24), zip.readUInt16LE(at + 28), zip.readUInt32LE(at + 42)];
       const name = zip.subarray(at + 46, at + 46 + len).toString('utf8');
@@ -157,11 +171,11 @@ describe('Phase 3 E2E: fixtures', () => {
       at += 46 + len;
     }
     expect(at).toBe(end);
-    expect(names.sort()).toEqual(['bundle/INSTRUCTIONS.md', 'bundle/manifest.json', 'bundle/schema.json', ...m.sessions.map((s) => `bundle/${s.path}`)].sort());
-    // 束を作るコマンド(bundle・turns bundle・tasks bundle)のほかでは使えない
+    expect(names.sort()).toEqual(['bundle/INSTRUCTIONS.md', 'bundle/manifest.json', 'bundle/schema.json', 'bundle/.github/agents/atlas-judge.agent.md', ...m.packets.map((p) => `bundle/${p.path}`)].sort());
+    // 束を作るコマンド(bundle・tasks bundle)のほかでは使えない
     const t = atlas(['export', '--out', out3, '--zip']);
     expect(t.status).not.toBe(0);
-    expect(t.stdout + t.stderr).toContain('--zip は bundle・turns bundle・tasks bundle でだけ使えます');
+    expect(t.stdout + t.stderr).toContain('--zip は bundle・tasks bundle でだけ使えます');
     // INSTRUCTIONS.md は、parts/ が ZIP に無いことを書く
     expect(await readFile(join(out3, 'bundle', 'INSTRUCTIONS.md'), 'utf8')).toContain('ZIP には入っていません');
     // --zip なしで作り直すと、中身が合わなくなる前の ZIP は消す
@@ -183,7 +197,7 @@ describe('Phase 3 E2E: fixtures', () => {
     /** バンドルのパケットごとの llm-wiki の行 */
     const lines = async (dir: string): Promise<Map<string, string | undefined>> => {
       const m = await readJson<BundleManifest>(join(dir, 'manifest.json'));
-      return new Map(await Promise.all(m.sessions.map(async (e) => [e.id, lineOf(await readFile(join(dir, e.path), 'utf8'))] as const)));
+      return new Map(await Promise.all(m.packets.map(async (p) => [p.sessionId, lineOf(await readFile(join(dir, p.path), 'utf8'))] as const)));
     };
     /** 今の集計の sessions.json の source.wikis だけを変えて(undefined は項目の無い古い形)、同じスナップショットからバンドルを作る */
     const variant = async (name: string, wikis: number | undefined): Promise<Map<string, string | undefined>> => {
@@ -219,11 +233,11 @@ describe('Phase 3 E2E: fixtures', () => {
     // 判定の指示は、数えていないときも wikiEffect を 0 にさせる
     expect(await readFile(join(bundle, 'INSTRUCTIONS.md'), 'utf8')).toContain('数えていない(パケットの llm-wiki の行が「この集計では数えていません」)ときも wikiEffect は score 0、evidence に「数えていない」');
     // ページごとの判定: 004 は読んだ 2 ページを、読んだ呼び出しの結果の抜粋と一緒に載せる。ほかのパケットには載せない
-    const md4 = await readFile(join(bundle, manifest.sessions.find((e) => e.id === id4)!.path), 'utf8');
+    const md4 = await readFile(join(bundle, manifest.packets.find((p) => p.sessionId === id4)!.path), 'utf8');
     expect(md4).toContain('### llm-wiki のページごとの判定\n判定するページ 2 件(重複を除いて読んだ順)。');
     SAMPLE_WIKI_PAGES.forEach((p, i) => expect(md4).toContain(`#### ページ ${i + 1}: ${p}\n- 読んだ時刻: `));
     expect(md4).toContain('- 抜粋:\n```text\n(合成の結果)\n```');
-    for (const e of manifest.sessions) if (e.id !== id4) expect(await readFile(join(bundle, e.path), 'utf8'), e.id).not.toContain('ページごとの判定');
+    for (const p of manifest.packets) if (p.sessionId !== id4) expect(await readFile(join(bundle, p.path), 'utf8'), p.sessionId).not.toContain('ページごとの判定');
     // 判定の指示は、ページごとの基準と返す形を書く
     expect(await readFile(join(bundle, 'INSTRUCTIONS.md'), 'utf8')).toContain('**wikiPages**: パケットの「llm-wiki のページごとの判定」に挙がったページそれぞれについて 1 件ずつ');
   });
@@ -241,12 +255,12 @@ describe('Phase 3 E2E: fixtures', () => {
     expect(m.count).toBe(expected);
     expect(m.count).toBeLessThan(manifest.count);
     expect(m.scope.client).toBe('github/cli');
-    expect((await readdir(join(out2, 'bundle', 'sessions'))).length).toBe(expected);
+    expect((await readdir(join(out2, 'bundle', 'packets'))).length).toBe(m.packetCount);
     // 分割ファイルも絞り込みと --per-part に従い、前回の分は消える
     expect(m.perPart).toBe(2);
-    expect(m.parts!.map((x) => x.sessions.length)).toEqual(Array.from({ length: Math.ceil(expected / 2) }, (_, i) => Math.min(2, expected - i * 2)));
-    expect((await readdir(join(out2, 'bundle', 'parts'))).length).toBe(m.parts!.length);
-    expect(r.stdout).toMatch(/parts\/ の \d+ ファイル\(2 件ずつ/);
+    expect(m.parts.map((x) => x.packets.length)).toEqual(Array.from({ length: Math.ceil(m.packetCount / 2) }, (_, i) => Math.min(2, m.packetCount - i * 2)));
+    expect((await readdir(join(out2, 'bundle', 'parts'))).length).toBe(m.parts.length);
+    expect(r.stdout).toMatch(/parts\/ の \d+ ファイル\(2 パケットまで/);
   });
 
   it('b. 手書き judgments を import → build で推定人手工数が一覧・プロジェクト別・全体に出る', async () => {
@@ -293,7 +307,7 @@ describe('Phase 3 E2E: fixtures', () => {
     for (const [p, h] of byProject) expect(agg.byProject.find((b) => b.key === p)!.humanHours).toBeCloseTo(h);
     // llm-wiki のページ: 埋め込みの版 18 から、ページの名前を辞書(wikiPageNames)に 1 回だけ置き、要約は番号を持つ。
     // 判定は読んだページの分だけ(パケットに無いページの判定は捨てる)。理由は埋め込まない
-    expect(data.version).toBe(21);
+    expect(data.version).toBe(22);
     expect(data.wikiPageNames).toEqual([...SAMPLE_WIKI_PAGES]);
     const id4 = '00000000-0000-4000-8000-000000000004';
     const s4 = data.sessions.find((x) => x.id === id4)!;
@@ -345,43 +359,59 @@ describe('Phase 3 E2E: fixtures', () => {
     expect(backend.stderr).toMatch(/--backend は skill-draft でだけ使えます/);
   });
 
-  it('c2. 依頼ごとの採用の ZIP(turns bundle --zip): 指示・一覧・JSON Schema・塊が入り、エージェントの結果を turns import で取り込める', async () => {
+  it('c2. 判定の ZIP(bundle --zip): エージェントが results/ に書いた結果をフォルダごと取り込み、工数と依頼ごとの両方がレポートに出る。turns bundle は止まる', async () => {
     const zipOut = join(WORK, 'out-turn-zip');
     expect(atlas(['all', '--home', home, '--out', zipOut]).status).toBe(0);
-    const b = atlas(['turns', 'bundle', '--unjudged', '--zip', '--out', zipOut]);
+    // 前の版の turns bundle は bundle にまとめた(代わりの手順を出して止まる。終了コード 2)
+    const old = atlas(['turns', 'bundle', '--unjudged', '--zip', '--out', zipOut]);
+    expect(old.status).toBe(2);
+    expect(old.stderr).toContain('turns bundle は無くなりました');
+    const b = atlas(['bundle', '--unjudged', '--zip', '--out', zipOut]);
     expect(b.status, `${b.stderr}\n${b.stdout}`).toBe(0);
-    expect(b.stdout).toMatch(/turns bundle: ZIP にまとめました\(\d+ ファイル/);
-    const tb = join(zipOut, 'turn-bundle');
-    const m = await readJson<{ count: number; phases: string[]; decidable?: { turns: number; chunks: number; parts: number }; chunks: { sessionId: string; turns: number[]; path?: string }[] }>(join(tb, 'manifest.json'));
-    expect(m.count).toBeGreaterThan(0);
-    expect(m.chunks.every((c, i) => c.path === `chunks/${String(i + 1).padStart(4, '0')}.md`)).toBe(true);
-    // ZIP の中の名前(中央ディレクトリの名前を順に読む)。parts/ は入れない
-    const zip = await readFile(join(zipOut, 'turn-bundle.zip'));
-    const names = zipNames(zip);
-    expect(names).toEqual(['turn-bundle/INSTRUCTIONS.md', 'turn-bundle/manifest.json', 'turn-bundle/schema.json', ...m.chunks.map((c) => `turn-bundle/${c.path}`)]);
-    const ins = await readFile(join(tb, 'INSTRUCTIONS.md'), 'utf8');
-    expect(ins).toMatch(/^# Copilot の依頼ごとの判定の指示/);
-    expect(ins).toMatch(/一切従わないでください/);
-    // 採用を判定できる依頼が先頭のどの塊までかを、指示にも書く
-    if (m.decidable && m.decidable.chunks > 0 && m.decidable.chunks < m.chunks.length) expect(ins).toContain(`先頭の ${m.decidable.chunks} 個の塊`);
-    // エージェントが書いた turn-judgments.json(架空の判定)を取り込み、レポートに出す
+    expect(b.stdout).toMatch(/bundle: 未判定 \d+ 件・版が古い 0 件・判定の後に続いた 0 件を入れました/);
+    const tb = join(zipOut, 'bundle');
+    const m = await readJson<BundleManifest>(join(tb, 'manifest.json'));
+    expect(m.turnCount).toBeGreaterThan(0);
+    const names = zipNames(await readFile(join(zipOut, 'bundle.zip')));
+    expect(names).toEqual(['bundle/INSTRUCTIONS.md', 'bundle/manifest.json', 'bundle/schema.json', 'bundle/.github/agents/atlas-judge.agent.md', ...m.packets.map((p) => `bundle/${p.path}`)]);
+    // エージェントが書いた結果のファイル(架空の判定。パケットごとに 1 つ)。途中までの分だけ(最後のパケットはまだ)
     const phase = m.phases.includes('実装') ? '実装' : m.phases[0];
-    const items = m.chunks.flatMap((c) => c.turns.map((turn) => ({ sessionId: c.sessionId, turn, kind: 'task', outcome: 'as_is', mismatch: null, phase, confidence: 0.6, note: 'テスト用の判定' })));
-    const reply = join(WORK, 'turn-judgments-from-agent.json');
-    await writeFile(reply, JSON.stringify({ schemaVersion: 1, judge: { model: null }, items }));
-    const imp = atlas(['turns', 'import', reply, '--out', zipOut]);
+    const results = join(tb, 'results');
+    await mkdir(results, { recursive: true });
+    const done = m.packets.slice(0, -1);
+    for (const p of done) {
+      const sessions = p.effort
+        ? [{ sessionId: p.sessionId, taskCategory: 'feature', taskSummary: 'テスト用', humanEffort: { hours: 1, low: 0.5, high: 2, confidence: 0.6, rationale: 'テスト用' }, aiOutcome: { completed: true, quality: 4, rework: 0, rationale: 'テスト用' }, instructionsEffect: { score: 0, evidence: '参照なし' }, wikiEffect: { score: 0, evidence: '参照なし' }, skillsAgentsEffect: { score: 0, evidence: '参照なし' } }]
+        : [];
+      const turns = p.turns.map((turn) => ({ sessionId: p.sessionId, turn, kind: 'task', outcome: 'as_is', mismatch: null, phase, confidence: 0.6, note: 'テスト用の判定' }));
+      await writeFile(join(zipOut, 'bundle', p.result), JSON.stringify({ judge: { model: null }, sessions, turns }));
+    }
+    const imp = atlas(['judge', 'import', results, '--out', zipOut]);
     expect(imp.status, imp.stderr).toBe(0);
-    expect(imp.stdout).toContain(`turns import: ${items.length} 件を取り込みました`);
+    const turnCount = done.reduce((a, p) => a + p.turns.length, 0);
+    expect(imp.stdout).toContain(`judge import: 工数 ${done.filter((p) => p.effort).length} 件・依頼 ${turnCount} 件を取り込みました`);
     // 取り込めたら、そのままレポートを作り直す(export。別に export を実行しなくても表に判定が入る)
     expect(imp.stdout).toMatch(/export: セッション記録 \d+ 件/);
-    const csv = (await readFile(join(zipOut, 'tables', 'turns.csv'), 'utf8')).replace(/^﻿/, '').split('\r\n');
+    const csv = (await readFile(join(zipOut, 'tables', 'turns.csv'), 'utf8')).replace(/^\uFEFF/, '').split('\r\n');
     const head = csv[0].split(',');
     const col = head.findIndex((h) => h.startsWith('判定:'));
     expect(col).toBeGreaterThan(-1);
-    expect(csv.slice(1).filter((l) => l && l.split(',')[col] !== '').length).toBeGreaterThan(0);
-    // --zip なしで作り直すと、前の ZIP は消す(中身が合わなくなるため)
-    expect(atlas(['turns', 'bundle', '--out', zipOut]).status).toBe(0);
-    expect(existsSync(join(zipOut, 'turn-bundle.zip'))).toBe(false);
+    expect(csv.slice(1).filter((l) => l && l.split(',')[col] !== '').length).toBe(turnCount);
+    // 版と基準は manifest.json の値。レポートの印は 1 つ(済み)
+    const j = await readJson<{ items: { sessionId: string; rubricVersion?: number; basis?: unknown }[] }>(join(zipOut, 'judgments.json'));
+    for (const it of j.items) {
+      expect(it.rubricVersion).toBe(m.rubricVersion);
+      expect(it.basis).toEqual(m.sessions.find((x) => x.id === it.sessionId)!.basis);
+    }
+    const data = extractEmbedded<ReportData>(await readFile(join(zipOut, 'atlas.html'), 'utf8'));
+    for (const p of done) expect(data.sessions.find((x) => x.id === p.sessionId)?.judgeState).toMatchObject({ state: 'done', version: 'current', continued: false });
+    // 次の束(未判定で作る)には、まだのセッションだけが入る(--zip なしで作り直すと、前の ZIP は消す)
+    const again = atlas(['bundle', '--unjudged', '--out', zipOut]);
+    expect(again.status, again.stderr).toBe(0);
+    expect(existsSync(join(zipOut, 'bundle.zip'))).toBe(false);
+    const m2 = await readJson<BundleManifest>(join(tb, 'manifest.json'));
+    expect(m2.sessions.map((x) => x.id)).toEqual([m.packets[m.packets.length - 1].sessionId]);
+    expect(m2.notIncluded.current).toBe(done.filter((p) => p.effort).length);
   });
 });
 
@@ -415,16 +445,16 @@ describe.skipIf(!LIVE)('Phase 3 E2E: 実データ(ATLAS_LIVE=1、LLM は呼ば�
     expect(r.status, r.stderr).toBe(0);
     const m = await readJson<BundleManifest>(join(out, 'bundle', 'manifest.json'));
     const s = await readJson<SessionsFile>(join(out, 'sessions.json'));
-    const maxChars = Math.max(...m.sessions.map((e) => e.chars));
+    const maxChars = Math.max(...m.packets.map((p) => p.chars));
     console.log(
-      `[live] bundle ${r.ms.toFixed(0)}ms, packets=${m.count}, skipped(no request)=${m.skipped.length}, total=${(m.totalBytes / 1024 / 1024).toFixed(2)}MB, max=${(m.maxBytes / 1024).toFixed(1)}KB (${maxChars} chars), truncated=${m.sessions.filter((e) => e.truncated > 0).length}, excerptOnly=${m.sessions.filter((e) => e.textSource === 'excerpt').length}, sessions=${s.sessions.length}`,
+      `[live] bundle ${r.ms.toFixed(0)}ms, sessions=${m.count}, packets=${m.packetCount}, turns=${m.turnCount}, skipped(no request)=${m.skipped.length}, max=${maxChars} chars, truncated=${m.sessions.filter((e) => e.truncated > 0).length}, excerptOnly=${m.sessions.filter((e) => e.textSource === 'excerpt').length}, sessions=${s.sessions.length}`,
     );
     expect(m.count).toBeGreaterThan(0);
     expect(m.count + m.skipped.length).toBe(s.sessions.length);
-    expect(maxChars).toBeLessThanOrEqual(DEFAULT_MAX_CHARS);
-    for (const e of m.sessions) {
-      const md = await readFile(join(out, 'bundle', e.path), 'utf8');
-      expect({ id: e.id, missing: missingSections(md) }).toEqual({ id: e.id, missing: [] });
+    expect(maxChars).toBeLessThanOrEqual(DEFAULT_PACKET_CHARS);
+    for (const p of m.packets.filter((x) => x.effort)) {
+      const md = await readFile(join(out, 'bundle', p.path), 'utf8');
+      expect({ id: p.sessionId, missing: missingSections(md) }).toEqual({ id: p.sessionId, missing: [] });
     }
   });
 });

@@ -1,12 +1,22 @@
 
-.memo-body{padding:10px 12px;background:var(--surface);border:1px solid var(--rule);overflow-wrap:anywhere;font-size:.875rem;line-height:1.7}
+/* メモの本文(Markdown を描いたもの)。1 枚の面に置き、文の行は 75 字ほどで折り返す(面の幅いっぱいに伸ばすと読みにくい) */
+.memo-body{padding:var(--pad-card);background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-card);overflow-wrap:anywhere;font-size:.875rem;line-height:1.7}
 .memo-body>:first-child{margin-top:0}
 .memo-body>:last-child{margin-bottom:0}
-.memo-body h3,.memo-body h4,.memo-body h5,.memo-body h6{margin:12px 0 4px;font-size:.875rem;line-height:1.5}
-.memo-body h3{font-size:1rem}
-.memo-body img{display:block;max-width:100%;height:auto;margin:8px 0;border:1px solid var(--rule)}
-.memo-body pre{overflow:auto;padding:8px 10px;border:1px solid var(--rule);font-family:var(--mono);font-size:.8125rem}
-.memo-body code{font-family:var(--mono)}
-.memo-body blockquote{margin:8px 0;padding-left:10px;border-left:2px solid var(--rule-strong);color:var(--ink-2)}
-.memo-body table{border-collapse:collapse}
-.memo-body th,.memo-body td{border:1px solid var(--rule);padding:3px 8px}
+.memo-body :is(p,ul,ol,blockquote){max-width:75ch}
+.memo-body p,.memo-body ul,.memo-body ol{margin:8px 0}
+.memo-body ul,.memo-body ol{padding-left:1.6em}
+/* 見出しは h3 から(節の見出し h2 の下)。上を広く・下を狭く */
+.memo-body h3,.memo-body h4,.memo-body h5,.memo-body h6{margin:20px 0 6px;font-size:.875rem;line-height:1.4}
+.memo-body h3{font-size:.9375rem}
+.memo-body img{display:block;max-width:100%;height:auto;margin:8px 0;border:1px solid var(--rule);border-radius:var(--r-ctl)}
+.memo-body pre{overflow:auto;margin:8px 0;padding:8px 12px;background:var(--surface-2);border:1px solid var(--rule);border-radius:var(--r-ctl);font-family:var(--mono);font-size:.75rem;line-height:1.5}
+.memo-body code{font-family:var(--mono);font-size:.8125rem}
+.memo-body pre code{font-size:inherit}
+.memo-body blockquote{margin:8px 0;padding-left:12px;border-left:2px solid var(--rule-strong);color:var(--ink-2)}
+/* 表は縦の線を引かず、行の下の線だけで区切る(レポートの表と同じ)。広い表は表だけを横に流す */
+.memo-body table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;margin:8px 0;font-size:.8125rem}
+.memo-body th,.memo-body td{padding:6px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+.memo-body th:not([align]){text-align:left}
+.memo-body thead th{background:var(--surface-2);color:var(--ink-2);font-size:.75rem;font-weight:600;border-bottom-color:var(--rule-strong)}
+.memo-body hr{border:0;border-top:1px solid var(--rule);margin:16px 0}

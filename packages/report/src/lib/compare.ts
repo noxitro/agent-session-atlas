@@ -478,6 +478,33 @@ export function modelChoices(sessions: readonly EffortSource[], effort = ''): { 
   return [...n].map(([model, c]) => ({ model, sessions: c })).sort((a, b) => b.sessions - a.sessions || a.model.localeCompare(b.model));
 }
 
+/** 概況の「何が効くか」の群から「比べる」を開く条件(lib/setting-groups.ts の ComparePreset と同じ形) */
+export type CompareRequest = { kind: 'effort'; model: string; effort: string } | { kind: 'model'; a: string; b: string; effort: string } | { kind: 'wiki' };
+
+/** 「比べる」に当てる選び方(A と B は必ず違う) */
+export type CompareResolved = { kind: 'effort'; model: string; a: string; b: string } | { kind: 'model'; a: string; b: string; effort: string } | { kind: 'wiki' };
+
+/**
+ * 群から開くときの条件を、「比べる」の母集団で当てられる選び方にする。A と B が同じになる選び方は返さない(null。今の選び方のまま)。
+ * - 推論強度どうし: A はその群の強度、B は今の B(A と違い、そのモデルの選択肢にあれば)か、そのモデルのほかの強度。ほかの強度が無ければ、モデルどうしに替える
+ * - モデルどうし: A はその群のモデル、B は渡されたモデル(選択肢に無ければ、ほかのモデルのうちセッションの多いもの)。強度は B のモデルにも無ければ空(すべて)
+ */
+export function resolveCompareRequest(sessions: readonly EffortSource[], r: CompareRequest, currentB = ''): CompareResolved | null {
+  if (r.kind === 'wiki') return r;
+  if (r.kind === 'effort') {
+    const others = effortChoices(sessions, r.model).map((c) => c.effort).filter((e) => e !== r.effort);
+    if (others.length) return { kind: 'effort', model: r.model, a: r.effort, b: others.includes(currentB) ? currentB : others[0] };
+    return resolveCompareRequest(sessions, { kind: 'model', a: r.model, b: '', effort: r.effort });
+  }
+  const models = modelChoices(sessions).map((c) => c.model);
+  if (!models.includes(r.a)) return null;
+  const b = models.includes(r.b) && r.b !== r.a ? r.b : models.find((m) => m !== r.a);
+  if (!b) return null;
+  const efforts = modelEffortChoices(sessions, r.a, b);
+  const effort = r.effort && efforts.some((c) => c.effort === r.effort && c.a > 0 && c.b > 0) ? r.effort : '';
+  return { kind: 'model', a: r.a, b, effort };
+}
+
 /** 既定の A と B: 本体と決まったセッションの多い順の 2 つ(1 つしか無ければ両方に同じモデル) */
 export function defaultModels(choices: readonly { model: string }[]): [a: string, b: string] {
   return [choices[0]?.model ?? '', choices[1]?.model ?? choices[0]?.model ?? ''];

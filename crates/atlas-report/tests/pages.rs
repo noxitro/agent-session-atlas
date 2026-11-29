@@ -50,6 +50,7 @@ fn html_with(r: &SessionRecord, wiki_state: WikiState) -> String {
             code: "c0de",
             judgment: None,
             verdicts: None,
+            judge_state: None,
             generated_at: &t(0),
             transcript_href: None,
             library_href: None,
@@ -244,6 +245,7 @@ fn detail_judge_state_tags() {
                 code: "c0de",
                 judgment,
                 verdicts,
+                judge_state: None,
                 generated_at: &t(0),
                 transcript_href: None,
                 library_href: None,
@@ -259,24 +261,28 @@ fn detail_judge_state_tags() {
         )
     };
     let verdict = |turn: f64| atlas_core::tables::TurnVerdict { turn, kind: "task", outcome: "as_is", mismatch: None, phase: String::new(), confidence: 0.8, note: String::new() };
-    // まだ判定していない: どちらも「未判定」と文字で出す
+    // まだ判定していない: 「未判定」と文字で出す(工数と依頼ごとは 1 つの札にまとめる)
     let p = page(None, None);
-    assert_eq!(judge_tag(&p, "judge-state-effort").as_deref(), Some("LLM 判定(工数)未判定"));
-    assert_eq!(judge_tag(&p, "judge-state-turns").as_deref(), Some("LLM 判定(依頼ごと)未判定 / 2 件"));
-    // 一部だけ判定した依頼は数で、全部なら ✓。依頼ごとの記録に無い依頼番号の判定は数えない
+    assert_eq!(judge_tag(&p, "judge-state").as_deref(), Some("LLM の判定未判定"));
+    // 一部だけ判定したときは、工数と依頼ごとの内訳。依頼ごとの記録に無い依頼番号の判定は数えない
     let judged = atlas_report::types::JudgmentSummary { hours: Some(1.5), ..Default::default() };
     let mut v = atlas_core::tables::TurnVerdicts::new();
     v.insert(atlas_core::tables::turn_key(1.0), verdict(1.0));
     v.insert(atlas_core::tables::turn_key(9.0), verdict(9.0));
     let p = page(Some(&judged), Some(&v));
-    assert_eq!(judge_tag(&p, "judge-state-effort").as_deref(), Some("LLM 判定(工数)✓ 済み"));
-    assert_eq!(judge_tag(&p, "judge-state-turns").as_deref(), Some("LLM 判定(依頼ごと)1 / 2 件"));
+    assert_eq!(judge_tag(&p, "judge-state").as_deref(), Some("LLM の判定一部(工数 済み・依頼 1 / 2 件)"));
+    assert!(judge_tag(&page(None, Some(&v)), "judge-state").unwrap().starts_with("LLM の判定一部(工数 未判定"));
+    // 全部なら済みの印(字の ✓ ではなく svg)
     v.insert(atlas_core::tables::turn_key(2.0), verdict(2.0));
-    assert_eq!(judge_tag(&page(Some(&judged), Some(&v)), "judge-state-turns").as_deref(), Some("LLM 判定(依頼ごと)✓ 2 / 2 件"));
+    let all = page(Some(&judged), Some(&v));
+    assert_eq!(judge_tag(&all, "judge-state").as_deref(), Some("LLM の判定済み"));
+    assert!(all.contains(&format!("<span class=\"k\">LLM の判定</span>{}済み", atlas_report::icons::CHECK)), "{all}");
+    assert!(!all.contains('✓'));
+    assert!(judge_tag(&all, "judge-state-effort").is_none() && judge_tag(&all, "judge-state-turns").is_none());
     // 依頼の無いセッションには札を出さない(判定できないため)
     let empty = normalize("e", vec![ev("session.shutdown", json!({}), &t(1), json!({}))], None, &[], None);
     let p = html(&empty);
-    assert!(judge_tag(&p, "judge-state-effort").is_none() && judge_tag(&p, "judge-state-turns").is_none(), "{p}");
+    assert!(judge_tag(&p, "judge-state").is_none(), "{p}");
 }
 
 #[test]

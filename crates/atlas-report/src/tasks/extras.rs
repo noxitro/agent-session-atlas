@@ -7,10 +7,14 @@
 //! - 摩擦: ツールの失敗・拒否(friction.toolFailures。拒否を含む)・中断(aborts)・文脈圧縮(compactions)の数
 //! - 依頼ごとの判定(turn-judgments.json): 判定した依頼の数と、直し(fix_content・fix_style)・不採用(rejected)・的外れ(off_target)の数。
 //!   割合の分母は、直しと不採用は判定できた作業の依頼(as_is・fix_content・fix_style・rejected)、的外れは判定できた質問(helpful・follow_up・off_target)。
-//!   分母が VERDICT_RATE_MIN_TURNS 件に届かなければ割合を出さない(null)
+//!   分母が VERDICT_RATE_MIN_TURNS 件に届かなければ割合を出さない(null)。
+//!   確信度の低い判定(aggregate::is_low_verdict。レポートの表と同じく、確信度を 0〜100 に丸めてから比べる)は、
+//!   判定した依頼には数え、扱いごとの数と割合の分子と分母には入れない(low_confidence に数える)
 //!
 //! 依頼ごとの判定は LLM の推定で、AI の変更の残存とも、工数の判定とも混ぜない(別の列に並べるだけ)。
 
+use crate::aggregate::is_low_verdict;
+use atlas_core::js;
 use atlas_core::tables::TurnVerdicts;
 use atlas_core::turns::OUTCOMES;
 use atlas_core::types::SessionRecord;
@@ -32,8 +36,17 @@ pub struct SessionExtra {
     pub tool_failures: i64,
     pub aborts: i64,
     pub compactions: i64,
-    /// 依頼ごとの判定の、扱い(OUTCOMES の並び)ごとの数。判定が無ければ None
-    pub verdicts: Option<[i64; 8]>,
+    /// 依頼ごとの判定の数。判定が無ければ None
+    pub verdicts: Option<VerdictCounts>,
+}
+
+/// 1 セッション(またはその和)の依頼ごとの判定の数
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VerdictCounts {
+    /// 扱い(OUTCOMES の並び)ごとの数。確信度の低い判定は入れない
+    pub by_outcome: [i64; 8],
+    /// 確信度の低い判定(is_low_verdict)
+    pub low_confidence: i64,
 }
 
 impl SessionExtra {
@@ -76,13 +89,18 @@ impl SessionExtra {
     }
 }
 
-/// 1 セッションの依頼ごとの判定を、扱いごとに数える(判定が 1 件も無ければ None)
-pub fn verdict_counts(m: Option<&TurnVerdicts>) -> Option<[i64; 8]> {
+/// 1 セッションの依頼ごとの判定を、扱いごとに数える(判定が 1 件も無ければ None)。
+/// 確信度は埋め込み(verdicts::verdict_tuples)と同じく 0〜100 に丸めてから比べる(レポートの表と同じ判定にするため)
+pub fn verdict_counts(m: Option<&TurnVerdicts>) -> Option<VerdictCounts> {
     let m = m.filter(|m| !m.is_empty())?;
-    let mut c = [0i64; 8];
+    let mut c = VerdictCounts::default();
     for v in m.values() {
         if let Some(i) = OUTCOMES.iter().position(|o| *o == v.outcome) {
-            c[i] += 1;
+            if is_low_verdict(js::round(v.confidence * 100.0)) {
+                c.low_confidence += 1;
+            } else {
+                c.by_outcome[i] += 1;
+            }
         }
     }
     Some(c)
@@ -110,8 +128,10 @@ impl TaskFriction {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskVerdicts {
-    /// 判定した依頼(判定不能を含む)
+    /// 判定した依頼(判定不能・確信度の低い判定を含む)
     pub judged: i64,
+    /// 確信度の低い判定(扱いごとの数と割合に入れない)
+    pub low_confidence: i64,
     /// 判定できた作業の依頼(そのまま・中身の直し・体裁の直し・不採用。直しと不採用の割合の分母)
     pub work_decided: i64,
     /// 判定できた質問(役に立った・追加で聞いた・的外れ。的外れの割合の分母)
@@ -136,8 +156,8 @@ pub struct TaskExtras {
     pub verdicts: Option<TaskVerdicts>,
 }
 
-fn outcome(c: &[i64; 8], name: &str) -> i64 {
-    OUTCOMES.iter().position(|o| *o == name).map_or(0, |i| c[i])
+fn outcome(c: &VerdictCounts, name: &str) -> i64 {
+    OUTCOMES.iter().position(|o| *o == name).map_or(0, |i| c.by_outcome[i])
 }
 
 /// 紐づいたセッション(重ねずに 1 つずつ)の値から、タスクの列を決める
@@ -146,7 +166,7 @@ pub fn task_extras<'a>(sessions: impl IntoIterator<Item = &'a SessionExtra>) -> 
     let mut with_person = false;
     let mut requests: indexmap::IndexMap<&str, f64> = indexmap::IndexMap::new();
     let mut friction = TaskFriction::default();
-    let mut counts: Option<[i64; 8]> = None;
+    let mut counts: Option<VerdictCounts> = None;
     for s in sessions {
         if let Some(p) = &s.person {
             with_person = true;
@@ -159,10 +179,11 @@ pub fn task_extras<'a>(sessions: impl IntoIterator<Item = &'a SessionExtra>) -> 
         friction.aborts += s.aborts;
         friction.compactions += s.compactions;
         if let Some(v) = &s.verdicts {
-            let c = counts.get_or_insert([0; 8]);
+            let c = counts.get_or_insert_with(VerdictCounts::default);
             for i in 0..8 {
-                c[i] += v[i];
+                c.by_outcome[i] += v.by_outcome[i];
             }
+            c.low_confidence += v.low_confidence;
         }
     }
     let total: f64 = requests.values().sum();
@@ -175,7 +196,8 @@ pub fn task_extras<'a>(sessions: impl IntoIterator<Item = &'a SessionExtra>) -> 
         let off_target = outcome(&c, "off_target");
         let rate = |part: i64, whole: i64| (whole as usize >= VERDICT_RATE_MIN_TURNS && whole > 0).then(|| part as f64 / whole as f64);
         TaskVerdicts {
-            judged: c.iter().sum(),
+            judged: c.by_outcome.iter().sum::<i64>() + c.low_confidence,
+            low_confidence: c.low_confidence,
             work_decided,
             question_decided,
             fix,
@@ -196,7 +218,7 @@ pub fn task_extras<'a>(sessions: impl IntoIterator<Item = &'a SessionExtra>) -> 
 }
 
 /// セッション id → 依頼ごとの判定の扱いごとの数(turn-judgments.json の読み方は verdicts::parse_verdicts と同じ)
-pub fn verdict_counts_by_session(index: Option<&crate::verdicts::VerdictIndex>) -> HashMap<String, [i64; 8]> {
+pub fn verdict_counts_by_session(index: Option<&crate::verdicts::VerdictIndex>) -> HashMap<String, VerdictCounts> {
     index.map(|ix| ix.by_session.iter().filter_map(|(sid, m)| verdict_counts(Some(m)).map(|c| (sid.clone(), c))).collect()).unwrap_or_default()
 }
 
@@ -205,7 +227,7 @@ mod tests {
     use super::*;
 
     fn ex(person: Option<&str>, reqs: &[(&str, f64)], f: (i64, i64, i64), v: Option<[i64; 8]>) -> SessionExtra {
-        SessionExtra { person: person.map(str::to_string), main_requests: reqs.iter().map(|(m, n)| (m.to_string(), *n)).collect(), tool_failures: f.0, aborts: f.1, compactions: f.2, verdicts: v }
+        SessionExtra { person: person.map(str::to_string), main_requests: reqs.iter().map(|(m, n)| (m.to_string(), *n)).collect(), tool_failures: f.0, aborts: f.1, compactions: f.2, verdicts: v.map(|by_outcome| VerdictCounts { by_outcome, low_confidence: 0 }) }
     }
 
     /// 人数・主なモデル・摩擦・判定を、紐づいたセッションの和で決める。割合は分母が下限に届いたときだけ
@@ -232,6 +254,25 @@ mod tests {
         // 下限より少ない作業の依頼では割合を出さない
         let few = task_extras([&ex(None, &[], (0, 0, 0), Some([1, 1, 0, 1, 0, 0, 0, 0]))]).verdicts.unwrap();
         assert_eq!((few.work_decided, few.fix_rate, few.rejected_rate), (3, None, None));
+        // 確信度の低い判定は判定した依頼に数え、扱いの数と割合の分母に入れない
+        let mut low = ex(None, &[], (0, 0, 0), Some([1, 1, 0, 1, 0, 0, 0, 0]));
+        low.verdicts.as_mut().unwrap().low_confidence = 4;
+        let v = task_extras([&low]).verdicts.unwrap();
+        assert_eq!((v.judged, v.low_confidence, v.work_decided, v.fix_rate), (7, 4, 3, None));
+    }
+
+    /// 確信度が LOW_CONFIDENCE 以下の判定は扱いごとの数に入れない(確信度は 0〜100 に丸めてから比べる)
+    #[test]
+    fn verdict_counts_set_aside_low_confidence() {
+        use atlas_core::tables::{turn_key, TurnVerdict};
+        let mut m = TurnVerdicts::new();
+        for (turn, outcome, confidence) in [(1.0, "as_is", 0.9), (2.0, "as_is", 0.3), (3.0, "fix_content", 0.304), (4.0, "unknown", 0.1), (5.0, "rejected", 0.31)] {
+            m.insert(turn_key(turn), TurnVerdict { turn, kind: "task", outcome, mismatch: None, phase: "実装".into(), confidence, note: String::new() });
+        }
+        let c = verdict_counts(Some(&m)).unwrap();
+        assert_eq!(c.low_confidence, 3);
+        assert_eq!(c.by_outcome, [1, 0, 0, 1, 0, 0, 0, 0]);
+        assert_eq!(verdict_counts(Some(&TurnVerdicts::new())), None);
     }
 
     /// sessions.json の JSON から読んでも、SessionRecord から作っても同じ値(serve の GET /api/tasks とレポートで同じ)

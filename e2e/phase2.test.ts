@@ -216,7 +216,7 @@ describe('Phase 2 E2E: fixtures', () => {
     expect(d.sessions.map((s) => s.id).sort()).toEqual([ids[0], ids[1]]);
     expect('groups' in d).toBe(false);
     expect(d.warnings.notes).toEqual([]);
-    expect(d.version).toBe(21);
+    expect(d.version).toBe(22);
     expect(await readFile(join(notes, 'groups.json'), 'utf8')).toBe(old);
     // 他の条件と AND
     const client = data.sessions.find((s) => s.id === ids[0])!.client!;
@@ -233,7 +233,7 @@ describe('Phase 2 E2E: fixtures', () => {
     const rb = atlas(['bundle', '--out', out, '--notes-dir', notes, '--session', ids[3], '--include-empty']);
     expect(rb.status, rb.stderr).toBe(0);
     expect(rb.stdout).toMatch(/bundle: 絞り込み session=1 件 → 1 \/ \d+ セッション/);
-    expect(rb.stdout).toMatch(/パケット 1 件/);
+    expect(rb.stdout).toMatch(/1 セッション・依頼 \d+ 件をパケット 1 個にしました/);
     // タスクタグのコマンドと --group は無い
     expect(atlas(['group', 'list', '--out', out]).stderr).toMatch(/不明なコマンドです: group/);
     expect(atlas(['build', '--out', out, '--group', '甲の調べ']).stderr).toMatch(/Unknown option '--group'/);

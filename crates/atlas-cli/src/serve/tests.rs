@@ -1010,12 +1010,12 @@ fn jobs_spawn_fixed_args_and_keep_log_lines() {
     want.sort();
     assert_eq!(log, want);
     assert!(!j.e.out.join(JOB_LOCK_FILE).exists());
-    assert_eq!(j.post(json!({ "kind": "turn-bundle-zip" })).0, 202);
-    assert_eq!(j.args(1), vec!["turns".to_string(), "bundle".into(), "--unjudged".into(), "--zip".into(), "--out".into(), out.clone(), "--notes-dir".into(), notes.clone()]);
+    assert_eq!(j.post(json!({ "kind": "task-bundle-zip" })).0, 202);
+    assert_eq!(j.args(1), vec!["tasks".to_string(), "bundle".into(), "--zip".into(), "--out".into(), out.clone(), "--notes-dir".into(), notes.clone()]);
     j.child(1).exit(Some(1));
     j.wait_not_running();
     let c = j.current();
-    assert_eq!((c["kind"].clone(), c["state"].clone(), c["exitCode"].clone(), c["target"].clone()), (json!("turn-bundle-zip"), json!("failed"), json!(1), json!({})));
+    assert_eq!((c["kind"].clone(), c["state"].clone(), c["exitCode"].clone(), c["target"].clone()), (json!("task-bundle-zip"), json!("failed"), json!(1), json!({})));
     // 200 行だけ残す
     j.post(json!({ "kind": "refresh" }));
     j.child(2).stdout(&(0..250).map(|i| format!("行 {i}\n")).collect::<String>());
@@ -1040,7 +1040,9 @@ fn job_request_validation() {
         (json!({ "kind": "full" }), 400),
         (json!({ "kind": "bundle", "perPart": 2 }), 400),
         (json!({ "kind": "bundle-zip", "zip": false }), 400),
-        (json!({ "kind": "turn-bundle-zip", "limit": 1 }), 400),
+        // 依頼ごとの判定だけの束は、工数とまとめた(前の版の画面が送ってきたら、分かる文言で断る)
+        (json!({ "kind": "turn-bundle" }), 410),
+        (json!({ "kind": "turn-bundle-zip" }), 410),
         (json!({ "kind": "task-bundle", "session": "s1" }), 400),
         (json!({ "kind": "task-m365", "limit": 1 }), 400),
         (json!({ "kind": "export", "id": "s1" }), 400),
@@ -1059,13 +1061,14 @@ fn job_request_validation() {
     use crate::jobs::JobRequest;
     let p = |v: Value| parse_job_request(v.as_object().unwrap(), &|id| id != "nope");
     for (kind, want) in [
-        ("turn-bundle-zip", JobRequest::TurnBundleZip),
         ("task-bundle", JobRequest::TaskBundle),
         ("task-bundle-zip", JobRequest::TaskBundleZip),
         ("task-m365", JobRequest::TaskM365),
     ] {
         assert_eq!(p(json!({ "kind": kind })), Ok(want));
     }
+    let merged = p(json!({ "kind": "turn-bundle" })).unwrap_err();
+    assert!(merged.message.contains("工数と 1 つの判定にまとめました"), "{}", merged.message);
     let gone = p(json!({ "kind": "judge", "limit": 1 })).unwrap_err();
     assert!(gone.message.contains("無くなりました") && gone.message.contains("ZIP"), "{}", gone.message);
     // 前の版の画面は、読み込み直すだけでは変わらない(集計し直すと作り直される)
@@ -1089,7 +1092,8 @@ fn judge_preview_counts_effort_and_turns() {
     fs::write(j.e.out.join("judgments.json"), json!({ "schemaVersion": 1, "items": [{ "sessionId": "s1" }] }).to_string()).unwrap();
     let pv = |q: &str| j.e.json("GET", &format!("/api/jobs/judge-preview{q}"), None);
     let counts = |v: &Value| (v["eligible"].clone(), v["judged"].clone(), v["pending"].clone());
-    assert_eq!(pv("").1, json!({ "eligible": 2, "judged": 1, "pending": 1 }));
+    // 判定(工数と依頼ごと): 次の束に入れるかで数える。版の記録が無い前からの判定(s1)は入れない
+    assert_eq!(pv("").1, json!({ "eligible": 2, "judged": 1, "pending": 1, "reasons": { "unjudged": 1, "stale": 0, "continued": 0, "noVersion": 1, "current": 0 } }));
     // 依頼ごと: s1 は 2 依頼、s2 は依頼ごとの記録が無い
     fs::write(
         j.e.out.join("sessions.json"),

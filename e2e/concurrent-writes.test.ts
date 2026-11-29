@@ -188,7 +188,7 @@ async function raceInto(root: string, outBase: string, label: string): Promise<v
       await writeFile(turns, turnsReply(ids, tag));
       await writeFile(links, linksReply(ids, tag));
       await writeTaskBundle(out('tasks'), ids);
-      jobs.push({ args: ['judge', 'import', effort, '--out', out('judge'), '--settings', settings], expect: `judge import: ${perWriter} 件を取り込みました` });
+      jobs.push({ args: ['judge', 'import', effort, '--out', out('judge'), '--settings', settings], expect: `judge import: 工数 ${perWriter} 件・依頼 0 件を取り込みました` });
       jobs.push({ args: ['turns', 'import', turns, '--out', out('turns'), '--settings', settings], expect: `turns import: ${perWriter * TURNS_PER_SESSION} 件を取り込みました` });
       jobs.push({ args: ['tasks', 'import', links, '--out', out('tasks'), '--settings', settings], expect: `tasks import: ${perWriter} セッションの紐づけを取り込みました(出所 LLM)→ ${shared.links}` });
       ids.forEach((id, i) => {

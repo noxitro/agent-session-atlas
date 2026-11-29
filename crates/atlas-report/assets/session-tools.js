@@ -1,24 +1,34 @@
 (function(){
 var d=document,sec=d.getElementById('memo'),title=d.querySelector('main .title');if(!sec||!title)return;
 var id=sec.dataset.session,mt=d.querySelector('meta[name="atlas-token"]'),token=mt?mt.content:'',H={'x-atlas-token':token};
-var st=d.createElement('style');st.textContent="\n.session-ops{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:12px}\n.session-ops[hidden]{display:none}\n.session-ops .btn{display:inline-flex;align-items:center;min-height:30px;text-decoration:none}\n.session-ops .ops-help{flex-basis:100%;margin:0;font-size:.75rem;color:var(--ink-2)}\n.session-ops .ops-status{margin:0;font-size:.8125rem;color:var(--ink-2);min-height:1.5em}\n.session-ops .ops-status a{display:inline-flex;align-items:center;min-height:24px;margin-left:.5em}\n.session-ops .ops-err{flex-basis:100%;margin:2px 0 0;font-size:.8125rem;color:var(--ink);background:var(--warn-wash);border:1px solid var(--warn);padding:4px 8px;max-width:75ch}\n";d.head.appendChild(st);
+var st=d.createElement('style');st.textContent="\n.session-ops{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}\n.session-ops[hidden]{display:none}\n.session-ops .ops-help{flex-basis:100%;margin:0;font-size:.75rem;color:var(--ink-2);max-width:90ch}\n.session-ops .ops-status{margin:0;font-size:.8125rem;color:var(--ink-2);min-height:1.5em}\n.session-ops .ops-status a{display:inline-flex;align-items:center;min-height:24px;margin-left:.5em}\n.session-ops .ops-err{flex-basis:100%;margin:2px 0 0;max-width:75ch}\n";d.head.appendChild(st);
 function el(tag,cls,text){var e=d.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+// 字の記号の代わりの印(crates/atlas-report/src/icons.rs と同じ形)。中身は決まった文字列だけ(記録の文字は入れない)
+var SV='<svg class="icon" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" ';
+var IC={ext:SV+'viewBox="0 0 12 12"><path d="M5 2.5H2.5v7h7V7M7 2.5h2.5V5M9.5 2.5 5.5 6.5"/></svg>',
+close:SV+'viewBox="0 0 12 12"><path d="M3 3l6 6M9 3 3 9"/></svg>',
+warn:SV+'viewBox="0 0 16 16"><path d="M8 1.8 15 14H1z"/><path d="M8 6.2v3.6"/><circle cx="8" cy="11.8" r="0.9" fill="currentColor" stroke="none"/></svg>'};
+function ico(k){var s=d.createElement('span');s.innerHTML=IC[k];return s.firstChild}
+// 注意の枠(base.css の .callout.warn): 注意の地に印と言葉。文は .callout-body に入れる
+function warnBox(cls){var p=el('p','callout warn '+cls);p.setAttribute('role','alert');p.appendChild(ico('warn'));p.appendChild(el('span','callout-body'));p.hidden=true;return p}
+function say(box,t){box.querySelector('.callout-body').textContent=t;box.hidden=false}
 var box=el('div','session-ops');box.setAttribute('role','group');box.setAttribute('aria-label','記録の表示');
 var view='../view/'+encodeURIComponent(id);
-function label(e,t){e.textContent=t;var m=el('span','ext','↗');m.setAttribute('aria-hidden','true');e.appendChild(m);e.appendChild(el('span','sr-only','(別のウィンドウで開きます)'))}
+// 別のウィンドウで開くものは、印(読み上げない)と読み上げ用の文を後ろに付ける
+function label(e,t){e.textContent=t;var m=el('span','ext');m.setAttribute('aria-hidden','true');m.appendChild(ico('ext'));e.appendChild(m);e.appendChild(el('span','sr-only','(別のウィンドウで開きます)'))}
 var md=d.querySelector('.rail-links a[href$=".md"]:not([download]):not([href^="../full/"])');
 if(md){var read=el('a','btn');label(read,'記録を読む');read.href=view+'?kind=transcript';read.target='_blank';read.rel='noopener';box.appendChild(read)}
 var full=el('button','btn');label(full,'全文を作って読む');full.type='button';full.setAttribute('aria-describedby','ops-status');box.appendChild(full);
 // 2 つの記録の違い(初めての人が「記録」と「全文」の違いで迷わないように)
 box.appendChild(el('p','ops-help',(md?'記録を読む: 依頼・応答・ツールの経過をまとめたもの。':'')+'全文を作って読む: ログのイベントを省かずに書き出した解析用のもの(初回は作るのに時間がかかります)。'));
 var status=el('p','ops-status');status.id='ops-status';status.setAttribute('role','status');box.appendChild(status);
-var err=el('p','ops-err');err.setAttribute('role','alert');err.hidden=true;box.appendChild(err);
+var err=warnBox('ops-err');box.appendChild(err);
 title.appendChild(box);
 var JH={'x-atlas-token':token,'content-type':'application/json'};
 var busy=false,down=false,t0=0,win=null,fullUrl=new URL(view+'?kind=full',location.href).href;
 function shut(){if(win&&!win.closed){try{win.close()}catch(e){}}win=null}
 function reset(){busy=false;full.disabled=down;label(full,'全文を作って読む')}
-function fail(m){shut();err.textContent=m;err.hidden=false;status.textContent='';reset()}
+function fail(m){shut();say(err,m);status.textContent='';reset()}
 function opened(){
   reset();status.textContent='';
   if(win&&!win.closed){try{win.opener=null}catch(e){}win.location.replace(fullUrl);win=null;status.appendChild(d.createTextNode('全文記録を別のウィンドウに開きました。'))}
@@ -39,7 +49,8 @@ function wait(jobId){
 full.addEventListener('click',function(){
   if(busy||down)return;busy=true;err.hidden=true;full.disabled=true;full.textContent='作成中…';t0=Date.now();status.textContent='全文記録を作っています…';
   shut();try{win=window.open('','_blank')}catch(e){win=null}
-  if(win){try{win.document.title='全文記録を作っています';win.document.body.style.cssText='font:14px/1.6 system-ui,sans-serif;margin:24px;color:#555';win.document.body.textContent='全文記録を作っています。できたらこのウィンドウに表示します…'}catch(e){}}
+  // 仮のウィンドウはレポートの CSS を持たないので、色はブラウザのシステム色(Canvas / CanvasText)に任せ、配色(ライト・ダーク)は OS に合わせる
+  if(win){try{win.document.title='全文記録を作っています';win.document.documentElement.style.colorScheme='light dark';win.document.body.style.cssText='font:14px/1.6 system-ui,sans-serif;margin:24px;background:Canvas;color:CanvasText';win.document.body.textContent='全文記録を作っています。できたらこのウィンドウに表示します…'}catch(e){}}
   call('jobs',{method:'POST',headers:{'content-type':'application/json','x-atlas-token':token},body:JSON.stringify({kind:'full',id:id})}).then(function(r){
     if(r.ok&&r.body){wait(r.body.id);return}
     fail(r.status===409?'ほかの処理(集計し直す・判定)が動いているので、終わってから押してください。':((r.body&&r.body.error)||('サーバの応答 '+r.status)));
@@ -57,7 +68,8 @@ var row=d.getElementById('task-row');if(!row)return;
 var now=row.querySelector('.task-now'),SRC={machine:'機械',llm:'LLM',manual:'手動'};
 // 1 つのセッションに紐づけるタスクの上限(crates/atlas-report/src/tasks/links.rs の MAX_TASKS_PER_SESSION と同じ)
 var MAXT=10;
-var ts=d.createElement('style');ts.textContent="\n.task-row .task-open{min-height:30px;padding:2px 10px}\n.task-edit{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;margin-top:4px;padding-top:8px;border-top:1px dashed var(--rule)}\n.task-edit[hidden]{display:none}\n.task-edit .fld{display:block;min-width:0}\n.task-edit .k{display:block;font-size:.6875rem;color:var(--form);margin-bottom:2px}\n.task-edit .picked{flex-basis:100%;min-width:0}\n.task-edit .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}\n.task-edit .chips li{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;border:1px solid var(--rule-strong);background:var(--surface);padding:1px 2px 1px 8px}\n.task-edit .chips .lbl{overflow-wrap:anywhere;min-width:0}\n.task-edit .chips .lbl .id{font-family:var(--mono);color:var(--ink-3);margin-left:.25em}\n.task-edit .chips .btn{min-height:26px;padding:0 8px}\n.task-edit .chips .unknown{margin-left:.5em;padding:0 4px;color:var(--ink);background:var(--warn-wash);border:1px solid var(--warn)}\n.task-edit .chips li.unknown-chip{border-color:var(--warn)}\n.task-edit .chips-none{margin:0;color:var(--ink-2)}\n.task-edit input,.task-edit select{font:inherit;font-size:.8125rem;color:var(--ink);background:var(--surface);border:1px solid var(--control);border-radius:0;padding:3px 6px;height:30px;max-width:100%}\n.task-edit input{width:16em}\n.task-edit select{width:28em}\n.task-edit input:hover,.task-edit select:hover{border-color:var(--form)}\n.task-edit .acts{display:flex;flex-wrap:wrap;gap:6px}\n.task-edit .acts .btn,.task-edit .add{min-height:30px}\n.task-edit .btn.primary{background:var(--form);color:var(--surface)}\n.task-row .btn[aria-disabled=true]{border-color:var(--rule);color:var(--ink-3);background:var(--surface);cursor:not-allowed}\n.task-edit .task-msg{flex-basis:100%;margin:0;min-height:1.2em;color:var(--ink-2)}\n.task-edit .task-err{flex-basis:100%;margin:0;color:var(--ink);background:var(--warn-wash);border:1px solid var(--warn);padding:4px 8px;max-width:75ch;overflow-wrap:anywhere}\n.task-edit .task-err[hidden]{display:none}\n@media (max-width:720px){.task-edit input,.task-edit select{width:100%}.task-edit .fld{flex:1 1 100%}}\n";d.head.appendChild(ts);
+// 見た目は DESIGN.md の部品にそろえる: 項目名は薄墨の小さな字、入力部品は 32px・角 8px・control の枠、札は角 6px、主ボタンは「保存」だけ
+var ts=d.createElement('style');ts.textContent="\n.task-edit{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:4px;padding-top:12px;border-top:1px solid var(--rule)}\n.task-edit[hidden]{display:none}\n.task-edit .fld{display:block;min-width:0}\n.task-edit .k{display:block;font-size:.75rem;color:var(--ink-2);margin-bottom:4px}\n.task-edit .picked{flex-basis:100%;min-width:0}\n.task-edit .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}\n.task-edit .chips li{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;border:1px solid var(--rule-strong);border-radius:var(--r-tag);background:var(--surface-2);padding:2px 2px 2px 8px}\n.task-edit .chips .lbl{overflow-wrap:anywhere;min-width:0}\n.task-edit .chips .lbl .id{font-family:var(--mono);color:var(--ink-3);margin-left:.25em}\n.task-edit .chips .btn{min-height:26px;padding:0 8px;gap:4px;font-size:.75rem}\n.task-edit .chips .unknown{margin-left:.5em}\n.task-edit .chips li.unknown-chip{border-color:var(--warn)}\n.task-edit .chips-none{margin:0;color:var(--ink-2)}\n.task-edit input,.task-edit select{font:inherit;font-size:.8125rem;color:var(--ink);background:var(--surface);border:1px solid var(--control);border-radius:var(--r-ctl);padding:3px 8px;height:32px;max-width:100%}\n.task-edit input{width:16em}\n.task-edit select{width:28em}\n.task-edit input:hover,.task-edit select:hover{border-color:var(--accent)}\n.task-edit .acts{display:flex;flex-wrap:wrap;gap:8px}\n.task-row .btn[aria-disabled=true]{border-color:var(--rule);color:var(--ink-3);background:var(--surface);font-weight:400;cursor:not-allowed}\n.task-edit .task-msg{flex-basis:100%;margin:0;min-height:1.2em;color:var(--ink-2)}\n.task-edit .task-err{flex-basis:100%;margin:0;max-width:75ch}\n@media (max-width:720px){.task-edit input,.task-edit select{width:100%}.task-edit .fld{flex:1 1 100%}}\n";d.head.appendChild(ts);
 // 紐づけのタスクの並び(前の版の taskId(1 つか null)も読む)
 function idsOf(l){return !l?[]:Array.isArray(l.taskIds)?l.taskIds:l.taskId?[l.taskId]:[]}
 function itemOf(id){return items.filter(function(x){return x.id===id})[0]||null}
@@ -79,7 +91,8 @@ function taskNow(l){
       var item=itemOf(id),li=el('li','task-item'),v=el('span','task-v');li.setAttribute('data-testid','detail-task-item');v.setAttribute('data-testid','detail-task-name');
       v.appendChild(d.createTextNode(item&&item.name?item.name:id));var sid=el('span','id','('+id+')');sid.setAttribute('translate','no');v.appendChild(sid);li.appendChild(v);
       if(item){var st=el('span','task-st','状態: '+(item.status||'—')+'('+(item.done?'完了':'未完了')+')');st.setAttribute('data-testid','detail-task-status');li.appendChild(st)}
-      if(cnt.indexOf(id)<0){var sk=el('span','task-skip',item?'完了を確認した後に始めたセッション(工数に数えない)':'一覧にないタスク(工数に数えない)');sk.setAttribute('data-testid','detail-task-skip');li.appendChild(sk)}
+      // 工数に数えないタスクは注意の札(印と言葉)
+      if(cnt.indexOf(id)<0){var sk=el('span','tag warn task-skip');sk.appendChild(ico('warn'));sk.appendChild(d.createTextNode(item?'完了を確認した後に始めたセッション(工数に数えない)':'一覧にないタスク(工数に数えない)'));sk.setAttribute('data-testid','detail-task-skip');li.appendChild(sk)}
       ul.appendChild(li);
     });
     var stx=splitText(ids.length,ids.filter(function(x){return cnt.indexOf(x)>=0}).length);
@@ -102,7 +115,7 @@ var acts=el('div','acts'),bSave=el('button','btn primary','保存'),bNone=el('bu
 [bSave,bNone,bAuto,bClose].forEach(function(b){b.type='button';acts.appendChild(b)});
 bSave.setAttribute('data-testid','detail-task-save');bNone.setAttribute('data-testid','detail-task-none');bAuto.setAttribute('data-testid','detail-task-auto');
 var tmsg=el('p','task-msg');tmsg.setAttribute('role','status');tmsg.setAttribute('data-testid','detail-task-msg');
-var terr=el('p','task-err');terr.setAttribute('role','alert');terr.setAttribute('data-testid','detail-task-err');terr.hidden=true;
+var terr=warnBox('task-err');terr.setAttribute('data-testid','detail-task-err');
 [picked,fq,fs,bAdd,acts,tmsg,terr].forEach(function(x){ed.appendChild(x)});
 function label(t){return (t.name||t.id)+'('+t.id+')'+(t.done?'・完了':'')+(t.missing?'・書き出しに無い':'')}
 // 押せないボタンは disabled にせず aria-disabled にする(保存の間も焦点を失わず、Esc で閉じられる。押しても何もしない)
@@ -113,10 +126,12 @@ function same(a,b){return a.length===b.length&&a.every(function(x,i){return x===
 function chipsDraw(focusAt){
   chips.textContent='';pk.textContent='紐づけるタスク('+draft.length+' / '+MAXT+' 件)';
   draft.forEach(function(id,i){
-    var known=itemOf(id),t=known||{id:id,name:''},li=el('li'),lb=el('span','lbl',t.name||id),sid=el('span','id','('+id+')'),rm=el('button','btn','外す');
+    var known=itemOf(id),t=known||{id:id,name:''},li=el('li'),lb=el('span','lbl',t.name||id),sid=el('span','id','('+id+')'),rm=el('button','btn');
+    // 「外す」は閉じる印と言葉(印だけにしない)
+    rm.appendChild(ico('close'));rm.appendChild(d.createTextNode('外す'));
     sid.setAttribute('translate','no');lb.appendChild(sid);li.setAttribute('data-testid','detail-task-chip');
-    // タスクの一覧に無い ID(tasks.json に無いもの)は印を付ける。このままでは保存できないので外してもらう
-    if(!known){var un=el('span','unknown','一覧にないタスク');un.setAttribute('data-testid','detail-task-unknown');lb.appendChild(un);li.className='unknown-chip'}
+    // タスクの一覧に無い ID(tasks.json に無いもの)は注意の札を付ける。このままでは保存できないので外してもらう
+    if(!known){var un=el('span','tag warn unknown');un.appendChild(ico('warn'));un.appendChild(d.createTextNode('一覧にないタスク'));un.setAttribute('data-testid','detail-task-unknown');lb.appendChild(un);li.className='unknown-chip'}
     rm.type='button';rm.setAttribute('aria-label',(t.name||id)+'('+id+')を外す');rm.setAttribute('data-testid','detail-task-remove');
     rm.addEventListener('click',function(){if(isOff(rm))return;draft.splice(i,1);tmsg.textContent=(t.name||id)+' を外しました(まだ保存していません)。';chipsDraw(i);fill()});
     li.appendChild(lb);li.appendChild(rm);chips.appendChild(li);
@@ -159,9 +174,9 @@ function save(payload,done){
   if(saving||tDown)return;saving=true;terr.hidden=true;clearTimeout(qTimer);tmsg.textContent='保存しています…';sync();
   call('tasks/links/'+encodeURIComponent(row.dataset.session),{method:'PUT',headers:JH,body:JSON.stringify(payload)}).then(function(r){
     saving=false;
-    if(!r.ok||!r.body){terr.textContent='保存できませんでした('+((r.body&&r.body.error)||('サーバの応答 '+r.status))+')';terr.hidden=false;tmsg.textContent='';sync();return}
+    if(!r.ok||!r.body){say(terr,'保存できませんでした('+((r.body&&r.body.error)||('サーバの応答 '+r.status))+')');tmsg.textContent='';sync();return}
     apply(r.body);fill();tmsg.textContent=done+'レポートの画面を開き直すと、一覧とタスクの節に出ます(tasks.csv は次の集計で作り直します)。';
-  }).catch(function(e){saving=false;terr.textContent='保存できませんでした('+e.message+')';terr.hidden=false;tmsg.textContent='';sync()});
+  }).catch(function(e){saving=false;say(terr,'保存できませんでした('+e.message+')');tmsg.textContent='';sync()});
 }
 q.addEventListener('input',onSearch);
 sel.addEventListener('change',sync);

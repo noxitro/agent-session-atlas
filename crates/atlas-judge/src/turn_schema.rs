@@ -42,6 +42,12 @@ pub struct TurnJudgment {
     pub note: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judge: Option<TurnJudge>,
+    /// 判定の指示の版と、束を作ったときのセッションの状態(工数の項目と同じ。取り込むときに束の manifest.json から付ける。
+    /// 前の版の atlas が取り込んだ判定・turns import で取り込んだ前の版の返答には無い)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubric_version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<atlas_core::judge_basis::JudgeBasis>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -140,7 +146,15 @@ fn normalize_item(v: &Map<String, Value>) -> TurnJudgment {
         confidence: v.get("confidence").and_then(Value::as_f64).unwrap_or(0.0),
         note: v.get("note").and_then(Value::as_str).map(|n| js::trim(n).to_string()).unwrap_or_default(),
         judge: None,
+        rubric_version: atlas_core::judge_basis::parse_rubric_version(v.get("rubricVersion")),
+        basis: atlas_core::judge_basis::parse_basis(v.get("basis")),
     }
+}
+
+/// 返答の 1 項目を正規形にする(検証済みのもの)。版と基準は返答からは取らない(取り込む側が束の manifest.json から付ける)
+pub fn normalize_reply_item(v: &Value) -> TurnJudgment {
+    let empty = Map::new();
+    TurnJudgment { rubric_version: None, basis: None, ..normalize_item(v.as_object().unwrap_or(&empty)) }
 }
 
 pub fn empty_turn_judgments(phases: &[String], backend: &str, model: Option<&str>, ran_at: &str) -> TurnJudgmentsFile {
@@ -296,7 +310,8 @@ pub fn import_turn_judgments_text(input: &str, path: &Path, o: TurnImportOptions
     }
     let ran_at = o.now.clone().unwrap_or_else(atlas_core::jsdate::now_iso);
     let judge = TurnJudge { backend: o.backend.clone().unwrap_or_else(|| "external".into()), model: model.clone(), ran_at: ran_at.clone() };
-    let items: Vec<TurnJudgment> = raw.iter().map(|it| TurnJudgment { judge: Some(judge.clone()), ..normalize_item(it.as_object().expect("検証済み")) }).collect();
+    // 版と基準は返答からは取らない(前の版の束への返答なので、版の記録なしとして取り込む)
+    let items: Vec<TurnJudgment> = raw.iter().map(|it| TurnJudgment { judge: Some(judge.clone()), rubric_version: None, basis: None, ..normalize_item(it.as_object().expect("検証済み")) }).collect();
     // 読み直してから混ぜて書くまでを、ファイルのロックの中で行う(共有の置き場では、ほかの集計する人も同じファイルに取り込むため。
     // 同じセッションの同じ依頼は後から取り込んだもので置き換え、ほかの判定は残す)
     let (overwritten, total) = atlas_report::tasks::with_file_lock(path, || {

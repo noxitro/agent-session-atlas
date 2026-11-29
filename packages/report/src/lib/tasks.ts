@@ -100,7 +100,7 @@ export function doneAtSourceText(c: TaskDoneAtCounts | undefined): string {
   return `完了の時刻は記録 ${int(c.recorded)}・観測 ${int(c.observed)}`;
 }
 
-/** 「比べられる完了タスク」の欄の注記(セッションが紐づいたタスクの数と、比べないものの理由、比べるものの完了の時刻の出所)。タスクの節と全体サマリの表紙で同じ言い方にする */
+/** 「比べられる完了タスク」の欄の注記(セッションが紐づいたタスクの数と、比べないものの理由、比べるものの完了の時刻の出所)。タスクの節と概況の「効いているか」で同じ言い方にする */
 export function taskIncludedNote(s: Pick<TaskSummary, 'tasks' | 'excluded' | 'includedSources'>): string {
   const ex = taskExcludedText(s.excluded);
   const src = doneAtSourceText(s.includedSources);
@@ -144,9 +144,10 @@ export function rateText(x: number | null | undefined): string {
   return x == null ? '—' : percent(x, 1);
 }
 
-/** 依頼ごとの判定の内訳(数と割合)。例: 直し 2(33.3%)・不採用 1(16.7%)・的外れ 0(—) */
+/** 依頼ごとの判定の内訳(数と割合)。例: 直し 2(33.3%)・不採用 1(16.7%)・的外れ 0(—)。確信度の低い判定があれば、その数を後ろに足す */
 export function verdictBreakdown(v: TaskVerdicts): string {
-  return `直し ${int(v.fix)}(${rateText(v.fixRate)})・不採用 ${int(v.rejected)}(${rateText(v.rejectedRate)})・的外れ ${int(v.offTarget)}(${rateText(v.offTargetRate)})`;
+  const low = v.lowConfidence ? `・確信度が低い ${int(v.lowConfidence)}(割合に入れない)` : '';
+  return `直し ${int(v.fix)}(${rateText(v.fixRate)})・不採用 ${int(v.rejected)}(${rateText(v.rejectedRate)})・的外れ ${int(v.offTarget)}(${rateText(v.offTargetRate)})${low}`;
 }
 
 /** 紐づけの出所ごとの数(0 のものは出さない)。例: 機械 2・手動 1 */

@@ -2,11 +2,14 @@
   // 概況の「管理ツールのタスク」の節。値はすべて集計のとき(Rust の tasks::view)に決めたもので、画面は出すだけ(数え直さない)。
   // 上の絞り込みは掛からない(タスクの行を押すと、そのタスクのセッションに絞り込む)。
   // 2 つの工数(AI を使わなかった場合・使った場合)と AI の実働は、別の欄に並べるだけで 1 つの点数にしない
-  import { dateTime, dec, int, modelLabel, percent } from '../../lib/format.ts';
+  import { dateTime, int, modelLabel, percent } from '../../lib/format.ts';
   import { NO_TASK, filterHref, emptyFilter } from '../../lib/filter.ts';
+  import { ratioText } from '../../lib/effort-ratio.ts';
+  import { LOW_CONFIDENCE } from '../../lib/aggregate.ts';
   import { DONE_AT_SOURCE_LABEL, doneAtSourceText, doneAtText, frictionText, frictionTotal, hours, linkCounts, msHours, rateText, TASK_EXCLUDED_LABEL, taskIncludedNote, verdictBreakdown, workHoursText } from '../../lib/tasks.ts';
   import type { TaskRow, TasksReport } from '../../lib/types.ts';
   import SortMark from './SortMark.svelte';
+  import Explain from './Explain.svelte';
 
   let {
     tasks,
@@ -29,7 +32,7 @@
   const wh = $derived(workHoursText(tasks.workHours));
   /** 完了したタスクの、完了の時刻の出所ごとの数(古い埋め込みには無い) */
   const doneSrc = $derived(doneAtSourceText(s.doneSources));
-  const ratioText = (r: number): string => `${dec(Math.round(r * 100) / 100)} 倍`;
+  // 比の書き方は概況の「効いているか」の比の行と同じ(推定の比なので「約」を付け、細かい桁を出さない)
 
   type Key = 'name' | 'status' | 'start' | 'doneAt' | 'human' | 'work' | 'active' | 'sessions' | 'people' | 'model' | 'friction' | 'judged' | 'fixRate';
   const timeOf = (iso: string | null): number => {
@@ -101,13 +104,17 @@
 </script>
 
 <section class="section" id="tasks" aria-labelledby="tasks-h" data-testid="tasks-panel">
-  <div class="section-head">
+  <!-- 値が絞り込みに従わないことは、畳まずに見せる(上の節の値と食い違って見えるため) -->
+  <div class="section-head explained">
     <h2 id="tasks-h">管理ツールのタスク</h2>
-    <p>
-      管理ツールのタスクごとに、紐づいたセッションの工数を並べます。値は集計したときのもので、上の絞り込みは掛かりません(タスクの名前を押すと、そのタスクのセッションに絞り込みます)。2 つの工数は推定と時刻から出したもので、実際に人が作業した時間でも、良し悪しの評価でもありません。
-      {#if tasks.origin === 'sender'}送った人がセッションごとに添えた記録から数えています。{:else if tasks.file}書き出し: <span class="nw" data-testid="tasks-file">{tasks.file}</span>(更新 {dateTime(tasks.observedAt)})。{/if}
-      表は <code>out/tables/tasks.csv</code> にもあります。
-    </p>
+    <p>管理ツールのタスクごとに、紐づいたセッションの工数を並べます。値は集計したときのもので、上の絞り込みは掛かりません(タスクの名前を押すと、そのタスクのセッションに絞り込みます)。</p>
+    <Explain of="管理ツールのタスク">
+      <p>
+        2 つの工数は推定と時刻から出したもので、実際に人が作業した時間でも、良し悪しの評価でもありません。
+        {#if tasks.origin === 'sender'}送った人がセッションごとに添えた記録から数えています。{:else if tasks.file}書き出し: <span class="nw" data-testid="tasks-file">{tasks.file}</span>(更新 {dateTime(tasks.observedAt)})。{/if}
+        表は <code>out/tables/tasks.csv</code> にもあります。
+      </p>
+    </Explain>
   </div>
 
   {#each tasks.warnings as w, i (i)}
@@ -169,7 +176,7 @@
       </li>
       {#if withFriction}
         <li data-testid="tasks-friction-defs">
-          <strong>詰まりの列</strong>(人数・主なモデル・摩擦{withVerdicts ? '・依頼の判定' : ''}): 紐づいたセッションすべてを 1 つずつ数えます(工数と違い、複数のタスクに紐づくセッションも等分しません)。{#if withPeople}人数は、人の記録(送り先の人のフォルダ)のあるセッションの人の数です。{/if}主なモデルは、本体のリクエストがいちばん多いモデルと、本体のリクエストに占める割合です。摩擦は、ツールの失敗・拒否、中断、文脈圧縮の数です。<span data-testid="tasks-friction-caution">タスクの中身(難しさや工程の構成)はタスクごとに違うので、{withPeople ? '人数や' : ''}主なモデルで並べた摩擦{withVerdicts ? 'や依頼の判定' : ''}の違いを、{withPeople ? '人数の多い少ないや' : ''}モデルの良し悪しの比較には使えません(モデルどうしは「比べる」の節で、同じ期間・同じ推論強度にそろえて比べます)。</span>{#if withVerdicts}依頼の判定は LLM の推定で、直し(中身・体裁の直し)と不採用の割合は判定できた作業の依頼に対する割合、的外れの割合は判定できた質問に対する割合です。分母が {int(verdictMin)} 件に届かない割合は「—」です。工数とも AI の変更の残存とも別のもので、1 つの点数にしません。{/if}
+          <strong>詰まりの列</strong>(人数・主なモデル・摩擦{withVerdicts ? '・依頼の判定' : ''}): 紐づいたセッションすべてを 1 つずつ数えます(工数と違い、複数のタスクに紐づくセッションも等分しません)。{#if withPeople}人数は、人の記録(送り先の人のフォルダ)のあるセッションの人の数です。{/if}主なモデルは、本体のリクエストがいちばん多いモデルと、本体のリクエストに占める割合です。摩擦は、ツールの失敗・拒否、中断、文脈圧縮の数です。<span data-testid="tasks-friction-caution">タスクの中身(難しさや工程の構成)はタスクごとに違うので、{withPeople ? '人数や' : ''}主なモデルで並べた摩擦{withVerdicts ? 'や依頼の判定' : ''}の違いを、{withPeople ? '人数の多い少ないや' : ''}モデルの良し悪しの比較には使えません(モデルどうしは「比べる」の節で、同じ期間・同じ推論強度にそろえて比べます)。</span>{#if withVerdicts}依頼の判定は LLM の推定で、直し(中身・体裁の直し)と不採用の割合は判定できた作業の依頼に対する割合、的外れの割合は判定できた質問に対する割合です。分母が {int(verdictMin)} 件に届かない割合は「—」です。確信度が {Math.round(LOW_CONFIDENCE * 100)}% 以下の判定は、判定した依頼には数え、割合の分子と分母には入れません(判定した依頼の下に件数を出します)。工数とも AI の変更の残存とも別のもので、1 つの点数にしません。{/if}
         </li>
       {/if}
       <li>数え方は<a href="glossary.html#task-comparable">用語の説明</a>にあります。</li>
@@ -270,9 +277,9 @@
   .nw {
     overflow-wrap: anywhere;
   }
-  /* 数の欄の組のすぐ下に続ける(罫を二重にしない) */
+  /* 工数の組は、数の組の下に間を空けた別の面(狭い幅でも 2 つの工数が隣り合うよう、組を分けている) */
   .fields.efforts {
-    border-top: 0;
+    margin-top: var(--gap-grid);
   }
   /* 狭い幅(2 列)では 3 つ目の欄を横に伸ばす(空欄を残さない。要点の枠と同じ考え方) */
   @media (max-width: 720px) {
@@ -282,12 +289,13 @@
   }
   .task-warn {
     margin: 0 0 8px;
-    padding: 6px 10px;
+    padding: 8px 12px;
     max-width: 75ch;
     font-size: 0.8125rem;
     color: var(--ink);
     background: var(--warn-wash);
     border: 1px solid var(--warn);
+    border-radius: var(--r-ctl);
     overflow-wrap: anywhere;
   }
   .defs {
@@ -300,10 +308,7 @@
   .defs li + li {
     margin-top: 2px;
   }
-  .sub-h {
-    margin: 16px 0 6px;
-    font-size: 0.9375rem;
-  }
+  /* 小見出し(.sub-h)の形は base.css(上の表との間を広く取る) */
   .sort {
     display: inline-flex;
     align-items: center;
@@ -329,7 +334,7 @@
     display: inline-block;
     min-height: 24px;
     padding: 2px 0;
-    color: var(--form);
+    color: var(--accent);
   }
   .plain {
     display: inline-block;

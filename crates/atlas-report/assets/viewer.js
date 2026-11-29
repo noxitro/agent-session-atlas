@@ -1,7 +1,12 @@
 (function(){var d=document,root=d.documentElement,main=d.querySelector('main'),id=main.dataset.session,kind=main.dataset.kind;
 var mt=d.querySelector('meta[name="atlas-token"]'),token=mt?mt.content:'',st=d.getElementById('view-status'),body=d.getElementById('view-body'),h1=d.querySelector('.title h1');
 function say(t){st.textContent=t}
-function fail(t){var p=d.createElement('p');p.className='view-err';p.setAttribute('role','alert');p.textContent=t;st.textContent='';st.after(p)}
+// 印(crates/atlas-report/src/icons.rs と同じ形)。中身は決まった文字列だけ(記録の文字は入れない)
+var SV='<svg width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" ';
+var WARN=SV+'class="icon" viewBox="0 0 16 16"><path d="M8 1.8 15 14H1z"/><path d="M8 6.2v3.6"/><circle cx="8" cy="11.8" r="0.9" fill="currentColor" stroke="none"/></svg>';
+var CHEV=SV+'class="icon chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5"/></svg>';
+// 読めなかったときは注意の枠(base.css の .callout.warn: 印と言葉)
+function fail(t){var p=d.createElement('p');p.className='callout warn view-err';p.setAttribute('role','alert');p.innerHTML=WARN;var m=d.createElement('span');m.className='callout-body';m.textContent=t;p.appendChild(m);st.textContent='';st.after(p)}
 function mb(n){return n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(n<1048576*10?2:1)+' MB'}
 if(!/^https?:$/.test(location.protocol)||!token||/^__/.test(token)){fail('atlas serve から開いたときだけ読めます。');return}
 say('読み込んでいます…');
@@ -14,6 +19,10 @@ fetch('../api/view/'+encodeURIComponent(id)+'?kind='+encodeURIComponent(kind),{h
   var when=b.updatedAt?'、更新 '+dt(b.updatedAt):'';
   if(b.tooLarge){say('');fail(b.label+'は '+mb(b.size)+' あり、画面に描く上限('+mb(b.limit)+')を超えています。「.md を開く」から直接開いてください。');return}
   body.innerHTML=b.html;body.hidden=false;say(b.label+'(Markdown '+mb(b.size)+when+')');
+  // 表は横に流す枠で包む(列の多い表でページの幅を広げない)。はみ出すときはキーボードでも流せるよう焦点を受ける
+  body.querySelectorAll('table').forEach(function(t){var w=d.createElement('div');w.className='tbl';t.parentNode.insertBefore(w,t);w.appendChild(t);if(w.scrollWidth>w.clientWidth+1){w.tabIndex=0;w.setAttribute('data-scroll-focus','')}});
+  // 畳んだ中身の開閉の印(ブラウザの既定の三角の代わり)
+  body.querySelectorAll('summary').forEach(function(s){s.insertAdjacentHTML('afterbegin',CHEV)});
   var toc=d.querySelector('.rail .toc'),ol=d.createElement('ol'),links=[],secs=[];
   (b.headings||[]).forEach(function(h){var el=d.getElementById(h.id);if(!el)return;var li=d.createElement('li'),a=d.createElement('a');a.href='#'+h.id;a.textContent=h.text||'(見出し)';li.appendChild(a);ol.appendChild(li);links.push(a);secs.push(el)});
   if(toc&&links.length){var g=d.createElement('div');g.className='toc-group';g.appendChild(ol);toc.appendChild(g)}

@@ -14,7 +14,7 @@ use atlas_core::types::{Friction, LineChanges, ProjectSource, TodoSummary, Token
 use serde::{Deserialize, Serialize};
 
 /// 埋め込みデータの版(lib/types.ts の REPORT_DATA_VERSION。版の履歴はそちらの先頭のコメントを参照)
-pub const REPORT_DATA_VERSION: i64 = 21;
+pub const REPORT_DATA_VERSION: i64 = 22;
 
 /// llm-wiki のページごとの LLM の見立て [ページの名前, yes | no | unknown, 理由](judgments.json から読んだ形。lib/types.ts の WikiPageVerdict)
 pub type WikiPageVerdict = (String, String, String);
@@ -312,6 +312,9 @@ pub struct SessionSummary {
     /// Phase 13: メモの概要(build が足す)。無ければ省略
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memo: Option<MemoSummary>,
+    /// LLM の判定の状態(工数と依頼ごとをまとめた印。build が足す。atlas_core::judge_basis::judge_state)。依頼の記録が無いセッション・古い埋め込みには無い
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge_state: Option<atlas_core::judge_basis::JudgeState>,
 }
 
 /// Phase 12: スキル化の候補(埋め込み用。insights の Candidate と同じ形)

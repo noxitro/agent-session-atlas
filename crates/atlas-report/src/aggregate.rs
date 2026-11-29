@@ -50,6 +50,25 @@ pub struct JudgedAi {
     pub premium_requests: f64,
 }
 
+/// 比の母集団: 合計に入れた推定と、実働の記録の両方があるセッション(sessions は judged_ai.active_known と同じ数)。
+/// 「推定人手工数 ÷ AI の実働」・比の幅・対比の棒は、分子も分母もこのセッションだけで数える(実働が欠測のセッションの推定を分子に入れると、比が膨らむため)
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RatioBase {
+    pub sessions: i64,
+    pub hours: f64,
+    pub low: f64,
+    pub high: f64,
+    pub active_ms: f64,
+}
+
+/// 判定済みのセッション(確信度の低い推定も含む)のうち実働の記録があるものの、実働の和と件数(推定が覆う範囲を実働で見る)
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct JudgedActive {
+    pub ms: f64,
+    pub known: i64,
+}
+
 /// 確信度の低い推定(is_low_confidence)。合計に入れず、別枠で出す
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct HumanUncertain {
@@ -99,6 +118,8 @@ pub struct Bucket {
     pub friction_detail: Friction,
     pub active_ms: f64,
     pub active_median_ms: Option<f64>,
+    /// 実働の記録があるセッション数(active_ms の和に入れたもの)
+    pub sessions_with_active: i64,
     pub duration_ms: f64,
     pub first_at: Option<String>,
     pub last_at: Option<String>,
@@ -124,15 +145,21 @@ pub struct Bucket {
     pub judged_confidence: Option<f64>,
     /// 同じセッションに AI が使った量(AI 投入量 vs 推定人手工数の比較用)
     pub judged_ai: JudgedAi,
+    /// 比の母集団(合計に入れた推定と実働の記録の両方があるセッション)
+    pub ratio_base: RatioBase,
+    /// 判定済みのセッション(確信度の低い推定も含む)のうち実働の記録があるもの
+    pub judged_active: JudgedActive,
     /// 依頼ごとの LLM の判定(turn_verdicts。LLM の推定で、推定人手工数や AI の変更の残存とは混ぜない)
     pub turn_verdicts: BucketVerdicts,
 }
 
-/// 依頼ごとの判定の数(判定した依頼・判定できた作業の依頼・そのまま採用・直し(中身・体裁)・合わなかった点ごと)
+/// 依頼ごとの判定の数(判定した依頼・判定できた作業の依頼・そのまま採用・直し(中身・体裁)・合わなかった点ごと)。
+/// judged は確信度の低い判定も含む。low_confidence はそのうち確信度の低い判定(is_low_verdict)で、ほかの数には入れない
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BucketVerdicts {
     pub judged: i64,
+    pub low_confidence: i64,
     pub work_decided: i64,
     pub as_is: i64,
     pub fix: i64,
@@ -142,7 +169,7 @@ pub struct BucketVerdicts {
 
 impl Default for BucketVerdicts {
     fn default() -> Self {
-        BucketVerdicts { judged: 0, work_decided: 0, as_is: 0, fix: 0, by_mismatch: JsMap(MISMATCHES.iter().map(|m| (m.to_string(), 0)).collect()) }
+        BucketVerdicts { judged: 0, low_confidence: 0, work_decided: 0, as_is: 0, fix: 0, by_mismatch: JsMap(MISMATCHES.iter().map(|m| (m.to_string(), 0)).collect()) }
     }
 }
 
@@ -306,6 +333,13 @@ pub fn is_low_confidence(confidence: Option<f64>) -> bool {
     confidence.is_some_and(|c| c <= LOW_CONFIDENCE)
 }
 
+/// 依頼ごとの判定(VerdictTuple。確信度は 0〜100 の整数)の確信度が低いか(aggregate.ts の isLowVerdict と同じ)。
+/// セッションの判定と同じ LOW_CONFIDENCE を使う。依頼ごとの判定の指示も、材料が足りず判断できないときは確信度を 0.3 以下にさせている。
+/// 確信度の低い判定は、採用率・役に立った率・直しの割合・合わなかった点の割合の分子と分母に入れず、件数を別に出す
+pub fn is_low_verdict(confidence_pct: f64) -> bool {
+    is_low_confidence(Some(confidence_pct / 100.0))
+}
+
 /// 偏りを見る判定済みセッションの数の下限(これより少ないと、1 件が半分を超えるのは珍しくない)
 pub const SKEW_MIN_SESSIONS: usize = 5;
 /// 上位として数える割合(判定済みセッションの 5%。1 件に満たなければ 1 件)
@@ -393,6 +427,7 @@ pub fn bucket(key: &str, label: &str, sessions: &[&SessionSummary]) -> Bucket {
         b.friction += friction_total(f);
         if let Some(a) = s.active_ms {
             b.active_ms += a;
+            b.sessions_with_active += 1;
             actives.push(a);
         }
         b.duration_ms += s.duration_ms.unwrap_or(0.0);
@@ -419,6 +454,10 @@ pub fn bucket(key: &str, label: &str, sessions: &[&SessionSummary]) -> Bucket {
         if let Some(j) = s.judgment.as_ref()
             && let Some(hours) = j.hours {
                 b.judged_sessions += 1;
+                if let Some(a) = s.active_ms {
+                    b.judged_active.ms += a;
+                    b.judged_active.known += 1;
+                }
                 if is_low_confidence(j.confidence) {
                     // 根拠の弱い推定は合計に入れない(大量に生成されたセッションの大きな推定が、数件で合計を決めてしまうため)
                     let u = &mut b.human_uncertain;
@@ -440,6 +479,13 @@ pub fn bucket(key: &str, label: &str, sessions: &[&SessionSummary]) -> Bucket {
                     if let Some(a) = s.active_ms {
                         ai.active_ms += a;
                         ai.active_known += 1;
+                        // 比の母集団(推定と実働の記録の両方がある)
+                        let r = &mut b.ratio_base;
+                        r.sessions += 1;
+                        r.hours += hours;
+                        r.low += j.low.unwrap_or(hours);
+                        r.high += j.high.unwrap_or(hours);
+                        r.active_ms += a;
                     }
                     ai.output += t.output;
                     if let Some(i) = t.input {
@@ -454,6 +500,11 @@ pub fn bucket(key: &str, label: &str, sessions: &[&SessionSummary]) -> Bucket {
         for v in s.turn_verdicts.as_deref().unwrap_or(&[]) {
             let Some(outcome) = usize::try_from(v.2).ok().and_then(|i| OUTCOMES.get(i)).copied() else { continue };
             tv.judged += 1;
+            // 確信度の低い判定は、割合の分子にも分母にも入れない(件数だけ数える)
+            if is_low_verdict(v.5) {
+                tv.low_confidence += 1;
+                continue;
+            }
             if matches!(outcome, "as_is" | "fix_content" | "fix_style" | "rejected") {
                 tv.work_decided += 1;
             }
@@ -479,6 +530,10 @@ pub fn bucket(key: &str, label: &str, sessions: &[&SessionSummary]) -> Bucket {
     u.hours = round_to(u.hours, 100.0);
     u.low = round_to(u.low, 100.0);
     u.high = round_to(u.high, 100.0);
+    let r = &mut b.ratio_base;
+    r.hours = round_to(r.hours, 100.0);
+    r.low = round_to(r.low, 100.0);
+    r.high = round_to(r.high, 100.0);
     b.judged_ai.premium_requests = round_to(b.judged_ai.premium_requests, 1000.0);
     // 浮動小数の誤差(premium request は 0.33 倍などの和)を丸める
     b.tokens.premium_requests = round_to(b.tokens.premium_requests, 1000.0);

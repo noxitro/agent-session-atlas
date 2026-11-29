@@ -7,7 +7,7 @@
 use crate::html::esc;
 use crate::memo::is_safe_file_name;
 use crate::memo_render::{render_safe_markdown, HeadingRef, SafeMarkdownOptions};
-use crate::page_nav::{render_rail, render_top, NavLink, PageNavOptions, NAV_JS};
+use crate::page_nav::{render_rail, render_top, NavLink, PageNavOptions, NAV_JS, STATIC_CSS};
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -208,7 +208,7 @@ pub fn render_viewer_shell(o: &ViewerShellOptions<'_>) -> String {
     let label = view_label(o.kind);
     let nav = PageNavOptions {
         crumb_href: o.detail_href.to_string(),
-        crumb_label: "← 詳細ページに戻る".into(),
+        crumb_label: "詳細ページに戻る".into(),
         toc_label: format!("{label}の見出し"),
         groups: vec![],
         links: vec![NavLink { href: o.md_href.to_string(), label: ".md を開く".into(), download: false, new_window: true }, NavLink { href: "../glossary.html".into(), label: "用語の説明".into(), download: false, new_window: false }],
@@ -222,11 +222,11 @@ pub fn render_viewer_shell(o: &ViewerShellOptions<'_>) -> String {
 <meta name="color-scheme" content="light dark">
 <meta name="atlas-token" content="__ATLAS_TOKEN__">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#f3f5f3" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0e1110" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
 <title>{title} | Copilot Session Atlas</title>
 <script>try{{var t=localStorage.getItem('atlas-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}}catch(e){{}}</script>
-<style>{css}{view_css}</style>
+<style>{css}{static_css}{view_css}</style>
 </head>
 <body>
 {top}
@@ -247,6 +247,7 @@ pub fn render_viewer_shell(o: &ViewerShellOptions<'_>) -> String {
 "##,
         title = esc(label),
         css = o.css,
+        static_css = STATIC_CSS,
         view_css = VIEW_CSS,
         top = render_top(&nav),
         rail = render_rail(&nav),

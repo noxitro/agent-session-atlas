@@ -28,7 +28,18 @@ import type { VerdictTuple } from './verdicts.ts';
 // 19: groups(タスクタグ)をやめた
 // 20: tasks(管理ツールのタスク。紐づけ・タスクごとの工数。値は Rust が決め、画面は出すだけ)
 // 21: tasks.links の taskId(1 つ)を taskIds(いくつかのタスク)に。tasks.links[].countedTaskIds(工数を等分するタスク)・tasks.items[].sharedSessions・tasks.summary.sharedSessions(いくつかのタスクに数えたセッション)
-export const REPORT_DATA_VERSION = 21;
+// 22: judgeState(LLM の判定の状態。工数と依頼ごとをまとめた印と、判定の版・判定の後に続いたか)
+export const REPORT_DATA_VERSION = 22;
+
+/** LLM の判定の状態(crates/atlas-core/src/judge_basis.rs の JudgeState。build が決める) */
+export interface JudgeState {
+  /** done: すべて判定済み / partial: 一部だけ / none: 未判定 / old: 判定の版が古いか、判定の後にセッションが続いた */
+  state: 'done' | 'partial' | 'none' | 'old';
+  /** 判定の版(current: 今の版 / old: 古い版 / none: 版の記録なし)。判定が 1 つも無ければ無い */
+  version?: 'current' | 'old' | 'none';
+  /** 判定の後にセッションが続いたか */
+  continued: boolean;
+}
 
 /** wiki.pages を埋め込んだ最初の版(これより前の埋め込みでは、llm-wiki のページごとの表を出さない) */
 export const WIKI_PAGES_DATA_VERSION = 18;
@@ -271,6 +282,8 @@ export interface SessionSummary {
   judgment: JudgmentSummary | null;
   /** AI の変更がその後の VCS のファイルに残っているか(atlas vcs の結果)。照合していないセッション・古い埋め込みには無い */
   retention?: RetentionItem;
+  /** LLM の判定の状態(工数と依頼ごとをまとめた印)。依頼の記録が無いセッション・版 21 以前の埋め込みには無い */
+  judgeState?: JudgeState;
 }
 
 export interface ReportData {
@@ -397,7 +410,10 @@ export interface TaskFriction {
 
 /** タスクの依頼ごとの判定。割合(0〜1)は分母(直しと不採用は判定できた作業の依頼、的外れは判定できた質問)が TaskSummary.verdictMin に届かなければ null */
 export interface TaskVerdicts {
+  /** 判定した依頼(判定不能・確信度の低い判定を含む) */
   judged: number;
+  /** 確信度の低い判定(扱いの数と割合に入れない)。前の版の tasks.json には無い */
+  lowConfidence?: number;
   workDecided: number;
   questionDecided: number;
   fix: number;

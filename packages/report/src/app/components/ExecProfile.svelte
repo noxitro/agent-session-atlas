@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { DURATION_MIN_CALLS, type ExecAggregate } from '../../lib/exec.ts';
   import { effortLabel, errorTypeLabel, initiatorLabel, modeLabel, subagentFailureLabel, TODO_STATUS_ORDER, todoStatusLabel } from '../../lib/exec-labels.ts';
   import { compact, dec, int, modelLabel, msLabel, percent } from '../../lib/format.ts';
@@ -56,7 +57,7 @@
       {#if exec.efforts.length === 0}
         <p class="note">リクエストの記録がありません。</p>
       {:else}
-        <div class="table-scroll">
+        <div class="table-scroll bare">
           <table class="ledger">
             <thead>
               <tr><th scope="col">推論強度</th><th scope="col" class="num">リクエスト</th><th scope="col" class="num">入力</th><th scope="col" class="num">出力</th><th scope="col" class="num">AIU</th></tr>
@@ -87,7 +88,7 @@
           {#each exec.initiators.rows as r (r.key)}
             <li>
               <span class="name">{initiatorLabel(r.key)}</span>
-              <span class="track"><span class="bar" class:dim={r.key === '(unknown)'} style="width:calc((100% - 6.5em) * {r.requests / initMax})"></span><span class="val">{int(r.requests)}({percent(r.requests, exec.initiators.total)})</span></span>
+              <span class="track"><span class="bar" class:missing={r.key === '(unknown)'} style="width:calc((100% - 6.5em) * {r.requests / initMax})"></span><span class="val">{int(r.requests)}({percent(r.requests, exec.initiators.total)})</span></span>
             </li>
           {/each}
         </ol>
@@ -106,7 +107,7 @@
           <div><dt>文脈に占める割合</dt><dd>{pctOrDash(exec.context.shareAvg)}</dd></div>
           <div><dt>使えるツールの数</dt><dd>{exec.context.availableToolsAvg == null ? '—' : `平均 ${dec(exec.context.availableToolsAvg)}`}</dd></div>
         </dl>
-        <div class="table-scroll">
+        <div class="table-scroll bare">
           <table class="ledger">
             <caption class="sr-only">プロジェクト別のツール定義のトークン</caption>
             <thead>
@@ -121,8 +122,8 @@
         </div>
         {#if exec.context.byProject.length > 8}
           <details class="tableview">
-            <summary>全 {int(exec.context.byProject.length)} プロジェクトを表で見る</summary>
-            <div class="table-scroll">
+            <summary class="disc"><Icon name="chevron" />全 {int(exec.context.byProject.length)} プロジェクトを表で見る</summary>
+            <div class="table-scroll bare">
               <table class="ledger">
                 <thead><tr><th scope="col">プロジェクト</th><th scope="col" class="num">ツール定義(平均)</th><th scope="col" class="num">割合</th><th scope="col" class="num">セッション</th></tr></thead>
                 <tbody>
@@ -145,7 +146,7 @@
       {#if exec.latency.length === 0}
         <p class="note">待ち時間の記録がありません。</p>
       {:else}
-        <div class="table-scroll">
+        <div class="table-scroll bare">
           <table class="ledger">
             <thead>
               <tr>
@@ -181,7 +182,7 @@
         {#if slowTools.length === 0}
           <p class="note">{DURATION_MIN_CALLS} 回以上記録のあるツールはありません。</p>
         {:else}
-          <div class="table-scroll">
+          <div class="table-scroll bare">
             <table class="ledger">
               <thead><tr><th scope="col">ツール</th><th scope="col" class="num">回数</th><th scope="col" class="num">中央値</th><th scope="col" class="num">p90</th><th scope="col" class="num">外れ値</th></tr></thead>
               <tbody>
@@ -193,8 +194,8 @@
           </div>
         {/if}
         <details class="tableview">
-          <summary>全 {int(exec.toolDurations.rows.length)} ツールを表で見る</summary>
-          <div class="table-scroll">
+          <summary class="disc"><Icon name="chevron" />全 {int(exec.toolDurations.rows.length)} ツールを表で見る</summary>
+          <div class="table-scroll bare">
             <table class="ledger">
               <thead><tr><th scope="col">ツール</th><th scope="col" class="num">回数</th><th scope="col" class="num">中央値</th><th scope="col" class="num">p90</th><th scope="col" class="num">外れ値</th></tr></thead>
               <tbody>
@@ -263,23 +264,23 @@
 </section>
 
 <style>
+  /* 箱は角の丸い面を 16px の間で並べる。隣の箱の高さに揃うので、片側に空きが出ることがある */
   .panels {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
-    border-top: 1px solid var(--rule-strong);
-    border-left: 1px solid var(--rule);
-    background: var(--surface);
+    gap: var(--gap-grid);
   }
   .panel {
-    border-right: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
-    padding: 8px 12px 12px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-card);
+    padding: var(--pad-card);
     min-width: 0;
   }
   h3 {
-    margin: 0 0 6px;
-    font-size: 0.8125rem;
-    color: var(--form);
+    margin: 0 0 8px;
+    font-size: 0.875rem;
+    color: var(--ink);
     scroll-margin-top: 12px;
   }
   /* 8 つの小見出しが並ぶだけだと探せないので、節の頭に内訳の目次を置く */
@@ -290,15 +291,15 @@
     padding: 6px 0 8px;
     font-size: 0.75rem;
   }
+  /* 節の中の目次のリンク。押せると分かるよう、下線を付けたアクセントの字(ほかのリンクと同じ形) */
   .subnav a {
     display: inline-flex;
     align-items: center;
     min-height: 24px;
-    color: var(--ink-2);
-    text-decoration: none;
+    color: var(--accent);
   }
   .subnav a:hover {
-    color: var(--form);
+    color: var(--accent);
     text-decoration: underline;
   }
   .foot {
@@ -332,18 +333,22 @@
     gap: 6px;
     min-width: 0;
   }
+  /* 棒の根元は直角、値の側の端だけ角 4px。記録の値は濃い塗り */
   .bar {
     display: block;
     height: 12px;
     min-width: 2px;
     background: var(--s1);
+    border-radius: 0 var(--r-bar) var(--r-bar) 0;
   }
-  .bar.dim {
-    background: var(--missing);
+  /* 起点の記録が無いリクエスト(欠測)は、灰の斜線(記録の濃い塗りと形でも分ける。行の名前にも「不明」と書く) */
+  .bar.missing {
+    background-color: var(--missing);
+    background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--surface) 3px 4px);
   }
   .val {
     font-size: 0.75rem;
-    color: var(--ink-2);
+    color: var(--ink);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -367,13 +372,25 @@
     overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
   }
-  th.grp {
-    text-align: center;
+  /* 箱の中の表は外枠を持たない(.table-scroll.bare)。見出しの地は箱の内側の余白の中に収まる */
+  .panel :global(.table-scroll.bare) {
+    margin-top: 4px;
   }
   @media (max-width: 720px) {
     .kv div {
       grid-template-columns: minmax(0, 1fr);
       gap: 0;
+    }
+  }
+  /* ハイコントラスト(forced-colors): 塗りが消えるので、記録の棒は文字の色の塗り、欠測は破線の枠 */
+  @media (forced-colors: active) {
+    .bar {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+    .bar.missing {
+      background: Canvas;
+      border: 1px dashed CanvasText;
     }
   }
 </style>

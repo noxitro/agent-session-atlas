@@ -2,20 +2,14 @@
 // 推論強度はリクエストごとに決まるが、効果の記録(セッションの判定・依頼の判定・残存・ツールの失敗)はセッションや依頼ごとにしか無い。
 // そこで、セッションの効果を、そのセッションのリクエストに占める モデル × 強度 の割合で按分して足す(1 セッションの重みの合計は 1)。
 // コスト(リクエスト・トークン・AIU)は按分せず、その モデル × 強度 のリクエストの実数を足す。
-import { OUTCOMES, type Outcome } from '../shared/turns.ts';
-import { isLowConfidence } from './aggregate.ts';
+import { OUTCOMES } from '../shared/turns.ts';
+import { isLowConfidence, isLowVerdict } from './aggregate.ts';
 import { COMPARE_MIN_SESSIONS } from './compare.ts';
 import { EFFORT_ORDER, orderBy } from './exec.ts';
 import { modelLabel } from './format.ts';
 import { enoughMeasured, measuredOf } from './retention.ts';
 import type { SessionSummary } from './types.ts';
-
-/** 採用した扱い(そのまま・修正して・役に立った) */
-const ADOPTED: readonly Outcome[] = ['as_is', 'fix_content', 'fix_style', 'helpful'];
-/** 手を入れずに使えた扱い */
-const AS_IS: readonly Outcome[] = ['as_is', 'helpful'];
-/** 使えなかった扱い */
-const REJECTED: readonly Outcome[] = ['rejected', 'off_target'];
+import { verdictRate } from './verdicts.ts';
 
 /** 按分した値の合計と、その分母(値の記録があるセッションの重み) */
 export interface Weighted {
@@ -44,8 +38,13 @@ export interface ValueRow {
   hours: Weighted;
   /** 推定人手工数を数えた判定済みセッション(確信度の低い推定を除く)の、このモデル(× 強度)の AIU(nano)。人手工数あたりのコストの分母 */
   judgedNanoAiu: number;
-  /** 依頼の判定(判定不能を除く依頼の数を按分): 採用・そのまま・使えなかった。weight は判定した依頼のあるセッションの重み */
-  turns: { judged: number; adopted: number; asIs: number; rejected: number; weight: number };
+  /**
+   * 依頼の判定(依頼の数を按分)。採用率と役に立った率は「採用(LLM の判定)」の表(verdicts.ts)と同じ定義:
+   * 採用率 = そのまま採用 ÷ 判定できた作業の依頼、役に立った率 = 役に立った ÷ 判定できた質問の依頼(判定不能と確信度の低い判定は分母に入れない)。
+   * judged は判定した依頼(判定不能・確信度の低い判定を含む)、lowConfidence はそのうち確信度の低い判定。
+   * weight は割合に入れた判定(確信度の低い判定を除く)のあるセッションの重み
+   */
+  turns: { judged: number; lowConfidence: number; workDecided: number; asIs: number; questionDecided: number; helpful: number; weight: number };
   /**
    * AI の変更の残存(まとまりの単位。「比べる」の「残っている割合」と同じ数え方)。
    * measured = 照合できたまとまり(照合不可を除く)、kept = 残っている(そのまま + 直されて)まとまり。どちらも按分。
@@ -71,7 +70,7 @@ const emptyRow = (key: string, model: string, effort?: string | null): ValueRow 
   rework: { sum: 0, weight: 0 },
   hours: { sum: 0, weight: 0 },
   judgedNanoAiu: 0,
-  turns: { judged: 0, adopted: 0, asIs: 0, rejected: 0, weight: 0 },
+  turns: { judged: 0, lowConfidence: 0, workDecided: 0, asIs: 0, questionDecided: 0, helpful: 0, weight: 0 },
   retention: { measured: 0, kept: 0, weight: 0, sessions: 0, withAi: 0 },
   tools: { calls: 0, failures: 0 },
 });
@@ -127,10 +126,21 @@ export function modelValue(sessions: readonly SessionSummary[], split: boolean):
       m.nanoAiu += p.nanoAiu;
     }
     const j = s.judgment;
-    const verdicts = s.turnVerdicts ?? [];
-    const outcomes = verdicts.map((v) => OUTCOMES[v[2]]).filter((o) => o != null && o !== 'unknown');
-    const count = (set: readonly Outcome[]): number => outcomes.filter((o) => set.includes(o)).length;
-    const turns = { judged: outcomes.length, adopted: count(ADOPTED), asIs: count(AS_IS), rejected: count(REJECTED) };
+    // 依頼の判定の数(扱いの番号の合わないものは数えない。確信度の低い判定は割合の分子と分母に入れない。verdictAggregate と同じ)
+    const turns = { judged: 0, lowConfidence: 0, workDecided: 0, asIs: 0, questionDecided: 0, helpful: 0 };
+    for (const v of s.turnVerdicts ?? []) {
+      const o = OUTCOMES[v[2]];
+      if (!o) continue;
+      turns.judged++;
+      if (isLowVerdict(v[5])) {
+        turns.lowConfidence++;
+        continue;
+      }
+      if (o === 'as_is' || o === 'fix_content' || o === 'fix_style' || o === 'rejected') turns.workDecided++;
+      if (o === 'helpful' || o === 'follow_up' || o === 'off_target') turns.questionDecided++;
+      if (o === 'as_is') turns.asIs++;
+      if (o === 'helpful') turns.helpful++;
+    }
     const ret = s.retention;
     const r = ret?.outcome === 'measured' ? ret.hunks : null;
     const withAi = ret != null && ret.outcome !== 'none';
@@ -148,10 +158,12 @@ export function modelValue(sessions: readonly SessionSummary[], split: boolean):
         if (hours != null) row.judgedNanoAiu += nanoAiu;
       }
       row.turns.judged += turns.judged * w;
-      row.turns.adopted += turns.adopted * w;
+      row.turns.lowConfidence += turns.lowConfidence * w;
+      row.turns.workDecided += turns.workDecided * w;
       row.turns.asIs += turns.asIs * w;
-      row.turns.rejected += turns.rejected * w;
-      if (turns.judged > 0) row.turns.weight += w;
+      row.turns.questionDecided += turns.questionDecided * w;
+      row.turns.helpful += turns.helpful * w;
+      if (turns.judged > turns.lowConfidence) row.turns.weight += w;
       if (withAi) row.retention.withAi++;
       if (r) {
         row.retention.sessions++;
@@ -193,6 +205,13 @@ export const MIN_SESSIONS = COMPARE_MIN_SESSIONS;
  */
 const enough = (weight: number, value: number | null): number | null => (weight >= MIN_SESSIONS ? value : null);
 
+/**
+ * 採用率(そのまま採用 ÷ 判定できた作業の依頼)と役に立った率(役に立った ÷ 判定できた質問の依頼)。
+ * 分母(按分した依頼の数)が VERDICT_RATE_MIN_TURNS 件分に届かなければ null(「採用(LLM の判定)」の表と同じ下限)
+ */
+export const adoptRate = (r: ValueRow): number | null => verdictRate(r.turns.asIs, r.turns.workDecided);
+export const helpfulRate = (r: ValueRow): number | null => verdictRate(r.turns.helpful, r.turns.questionDecided);
+
 /** 残っている割合(照合できたまとまりのうち、そのまま + 直されて)。照合できたセッションが RETENTION_MIN_SESSIONS(残存の節・「比べる」と同じ値)未満なら null */
 export const keptShare = (r: ValueRow): number | null => (enoughMeasured(r.retention.sessions) ? ratio(r.retention.kept, r.retention.measured) : null);
 
@@ -204,7 +223,7 @@ const numText = (x: number): string => (Math.round(x * 100) / 100).toString();
  * セッションが MIN_SESSIONS 以上ある強度が 2 つ以上あるモデルだけ。いちばん弱い強度といちばん強い強度を並べる。
  * 効果は按分した値で、セッションを単位にした差の幅(「比べる」の Newcombe・Welch)を出せないので、差の向きを言い切らずに値を並べ、
  * 差の幅を出していないことを文に書く(「比べる」の推論強度で幅が出るのは、手戻りのないセッションやテストの結果など、セッションを単位にした割合と平均の行だけ。
- * 達成率・品質・依頼の採用率の行は無く、ツールの失敗率と残存の割合には幅を出さない)。
+ * 達成率・品質・採用率の行は無く、ツールの失敗率と残存の割合には幅を出さない)。
  * models(モデルごとの行。modelValue の並びのまま、リクエストの多い順)があれば、1 AIU あたりの推定人手工数もその順に並べる(大小の順に並べると差の向きを言い切るのと同じになるため)
  */
 export function effortFindings(split: readonly ValueRow[], models: readonly ValueRow[] = []): string[] {
@@ -229,7 +248,7 @@ export function effortFindings(split: readonly ValueRow[], models: readonly Valu
     const pairs: [string, number | null, number | null, (x: number) => string][] = [
       ['達成率', enough(lo.completed.weight, mean(lo.completed)), enough(hi.completed.weight, mean(hi.completed)), pctText],
       ['品質', enough(lo.quality.weight, mean(lo.quality)), enough(hi.quality.weight, mean(hi.quality)), numText],
-      ['依頼の採用率', enough(lo.turns.weight, ratio(lo.turns.adopted, lo.turns.judged)), enough(hi.turns.weight, ratio(hi.turns.adopted, hi.turns.judged)), pctText],
+      ['採用率', enough(lo.turns.weight, adoptRate(lo)), enough(hi.turns.weight, adoptRate(hi)), pctText],
       ['残っている割合', enough(lo.retention.weight, keptShare(lo)), enough(hi.retention.weight, keptShare(hi)), pctText],
       ['ツール失敗率', enough(lo.weight, ratio(lo.tools.failures, lo.tools.calls)), enough(hi.weight, ratio(hi.tools.failures, hi.tools.calls)), pctText],
     ];

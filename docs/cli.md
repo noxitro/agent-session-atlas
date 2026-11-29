@@ -21,19 +21,30 @@ bin\atlas.exe --help                  # 使い方
 | `build` | `out/atlas.html` と `out/sessions/<id>.html`(セッション詳細)を作る。失敗の台帳の集計のページ `out/failures.html` と `out/failures.json`([outputs.md の「失敗の台帳」](outputs.md#失敗の台帳))も作る |
 | `export` | `build` に加えて、各セッションの記録(経過・消費)を `out/sessions/<id>.md` に書く。LLM での振り返り用(依頼文や応答がそのまま入るので、人に渡すなら中身を確かめてから。[outputs.md の「セッション記録」](outputs.md#セッション記録markdown))。指示文と skill の閲覧ページ `out/instructions.html` も作る。`--full` で解析用の全文記録([outputs.md](outputs.md#解析用の完全出力))。LLM は呼ばない |
 | `all` | `snapshot` → `extract` → `vcs` → `metrics` → `export` を順に実行する(コマンド省略時の既定) |
-| `bundle` | LLM に工数を判定させる評価バンドル `out/bundle/` を作る(LLM は呼ばない)。ZIP を渡せない相手用に、指示とパケット数件を 1 ファイルにまとめた `out/bundle/parts/part-<番号>.md` も書く。`--zip` を付けると `out/bundle.zip` にもまとめる。付けずに作り直すと、前に作った `out/bundle.zip` は消す(中身が今のバンドルと合わなくなるため。`--bundle` で別の場所に作ったときの `<dir>.zip` は消さず、古いことを知らせる) |
-| `judge import <ファイル>` | 外部の LLM で作った判定(JSON か、JSON を含む Markdown)を検証して `out/judgments.json` に取り込む。1 件以上取り込めて集計の結果(`sessions.json`)があれば、レポートを作り直す(`export`。`tasks import` と同じ。設定のフォルダを使うときも同じ設定で作り直す) |
-| `judge m365` / `turns m365` / `tasks m365` `[--model <名前>] [--limit <ファイル数>] [--timeout <秒>]` | 開いている M365 Copilot のアプリ(Windows)を UI Automation で操作し、未判定の添付ファイル(`bundle` / `turns bundle` / `tasks bundle` で作ったもの)を 1 つずつ新しいチャットで送って、返答を取り込み、レポートに反映する。`--model` は M365 Copilot のモデルの選択の名前(既定 `Think Deeper`)、`--timeout` は 1 ファイルの待ち時間(既定 900 秒)。添付は OneDrive に入る([judge.md の「M365 Copilot のアプリを自動で操作する」](judge.md#m365-copilot-のアプリを自動で操作するwindows)) |
+| `bundle` | LLM に判定させる束 `out/bundle/` を作る(工数と依頼ごとの採用を 1 つのパケットに。セッションごと。LLM は呼ばない。[judge.md の 1](judge.md#1-判定の束を作るllm-は呼ばない))。フォルダごと渡すときの `INSTRUCTIONS.md`・`packets/`・サブエージェントの定義 `.github/agents/atlas-judge.agent.md` と、ZIP を渡せない相手用に指示とパケット数個を 1 ファイルにまとめた `out/bundle/parts/part-<番号>.md` を書く。`--unjudged` で、未判定・判定の版が古い・判定の後に続いたセッションだけにする(版の記録が無い前からの判定は入れない。理由ごとの件数をログに出す)。`--zip` を付けると `out/bundle.zip` にもまとめる。付けずに作り直すと、前に作った `out/bundle.zip` は消す(中身が今の束と合わなくなるため。`--bundle` で別の場所に作ったときの `<dir>.zip` は消さず、古いことを知らせる) |
+| `judge import <ファイルかフォルダ>` | 外部の LLM で作った判定(JSON か、JSON を含む Markdown。フォルダなら束の `results/` の `*.json` をまとめて。束のフォルダを指してもよい)を検証して、工数を `out/judgments.json` に、依頼ごとを `out/turn-judgments.json` に取り込む。判定の版と基準は、束の `manifest.json` から付ける。前の版の束への返答(工数だけ・依頼ごとだけ)も取り込める。形の合わない項目が 1 件でもあれば、どちらにも書かない。1 件以上取り込めて集計の結果(`sessions.json`)があれば、レポートを作り直す(`export`。`tasks import` と同じ。設定のフォルダを使うときも同じ設定で作り直す) |
+| `judge m365` / `turns m365` / `tasks m365` `[--model <名前>] [--limit <ファイル数>] [--timeout <秒>]` | 開いている M365 Copilot のアプリ(Windows)を UI Automation で操作し、未判定の添付ファイル(`bundle` / `tasks bundle` で作ったもの。`turns m365` は前の版の `turns bundle` で作ったもの)を 1 つずつ新しいチャットで送って、返答を取り込み、レポートに反映する。**画面には出していません**(画面の「判定する…」から外しました。コマンドとしては残しています)。`--model` は M365 Copilot のモデルの選択の名前(既定 `Think Deeper`)、`--timeout` は 1 ファイルの待ち時間(既定 900 秒)。添付は OneDrive に入る(下記「[M365 Copilot の自動操作(画面には出していない)](#m365-copilot-の自動操作画面には出していない)」) |
 | `tasks sync` / `tasks list` / `tasks link` | 管理ツールのタスク(設定の `tasks`。[README の「管理ツールのタスクと工数」](../README.md#管理ツールのタスクと工数任意))。`sync` は XML を読んで `atlas-notes/tasks.json` を更新し、機械の紐づけ(`atlas-notes/task-links.json`)を決め直す(レポートは作り直さない)。`list` はタスクの一覧(状態・完了を確認した時刻・紐づいたセッションの数。いくつかのタスクに紐づいたセッションは、それぞれのタスクに数える)を出す。`link` は機械の紐づけを決め直し、変わったら `export` でレポートを作り直す。1 つのセッションは、いくつかのタスクに紐づくことがある(10 個まで)。手で紐づけを決めるコマンドは無い(詳細ページの「変える…」で決める)。集計(`all`・`build`・`export`)のたびにも XML を読み、機械の紐づけを決め直す(LLM は使わない。`all` は `metrics` の前に行うので、初めての集計でも `--task` で絞れる) |
 | `tasks bundle [--session <id,...>] [--zip] [--per-part <n>]` / `tasks import <ファイル>` | 機械で紐づかなかったセッションの紐づけを外部の LLM に頼む([judge.md の 4](judge.md#4-管理ツールのタスクへの紐づけ))。`bundle` は機械の紐づけを決め直してから、紐づけの無いセッション(`--session` ならその中。手動・LLM・機械の紐づけのあるものは理由を出して入れない)を `out/task-bundle/` にまとめる(LLM は呼ばない。`--zip` で `out/task-bundle.zip` にも。`--per-part` の既定は 10。頼むセッションが無ければ、前の束と ZIP はそのまま残す)。`import` は返答を束の候補と照らして確かめ、`task-links.json` に紐づけの出所 LLM で書き、書いたセッションがあれば `export` でレポートを作り直す。形の合わない項目が 1 件でもあれば何も書かない。手動と、前に LLM で決めた紐づけは変えない(「どのタスクでもない」の答えは、タスクのある機械の紐づけも変えない) |
 | `serve` | `out/` をローカルサーバ(`127.0.0.1`)で配信してブラウザで開く。画面からメモを書け、集計し直す・判定の添付ファイルを作る・返答の取り込み・記録と全文記録の表示ができる([screen.md の「画面からの操作」](screen.md#画面からの操作))。ブラウザを閉じると止まる(画面から動かした処理の実行中は、終わるまで待ってから止まる)。`atlas.bat` はこれで終わる |
 | `open <フォルダ>` | いつもの集計(この PC のデータ → `out/`)とは別に、指定したフォルダを集計して(`all` と同じ手順)、そのフォルダのサーバで開く。画面の「別のフォルダを開く…」と同じ([screen.md の「別のフォルダを開く」](screen.md#別のフォルダを開く))。指定できるのは、アップロード先(全員の分)・その下の人ごとのフォルダ(その人の分)・プロジェクトのフォルダ・`~/.copilot` の形のフォルダ(下記「[別のフォルダを開く(open)](#別のフォルダを開くopen)」) |
 | `memo list` / `memo show <id>` / `memo set <id> <本文...>` / `memo set <id> --file <path>` / `memo remove <id>` | セッションごとのメモ(`atlas-notes/memos/<id>.md`)を一覧・表示・保存・削除する。id は先頭の数文字でよい。`remove` は画像を残す([screen.md の「セッションのメモ」](screen.md#セッションのメモ)) |
-| `turns bundle [--unjudged] [--zip]` / `turns import <ファイル>` | 依頼ごとの採用の判定([judge.md の 3](judge.md#3-依頼ごとの採用))。`bundle` は M365 Copilot などに添付する `<out>/turn-bundle/parts/` と、フォルダごと渡すときの塊(`chunks/`)・`INSTRUCTIONS.md`・`schema.json` を作る(LLM は呼ばない)。`--zip` で `<out>/turn-bundle.zip` にもまとめる(付けずに作り直すと、前の ZIP は消す)。`import` は返答(チャットの返答か、エージェントに書かせた `turn-judgments.json`)を `<out>/turn-judgments.json` に取り込み、1 件以上取り込めればレポートを作り直す(`export`) |
+| `turns import <ファイル>` | 前の版の `turns bundle` で作った、依頼ごとの採用だけの束への返答を `<out>/turn-judgments.json` に取り込み、1 件以上取り込めればレポートを作り直す(`export`。[judge.md の 3](judge.md#3-依頼ごとの採用))。版と基準は付けない(版の記録なし) |
 
-前の版の `judge run`・`turns run`・`judge-flow`・`tasks link --llm`(このツールが LLM を呼んで判定する操作)は無くなりました(2026-11-23)。指定すると、代わりの手順を出して止まります(終了コード 2)。
+前の版の `judge run`・`turns run`・`judge-flow`・`tasks link --llm`(このツールが LLM を呼んで判定する操作)は無くなりました(2026-11-23)。指定すると、代わりの手順を出して止まります(終了コード 2)。`turns bundle`(依頼ごとの採用だけの束)も、工数と 1 つの判定にまとめたので無くなりました(2026-11-30)。指定すると、`bundle` で束を作り `judge import` で取り込むことを出して止まります(終了コード 2)。
 
 起動用の `.bat` から動かす入口も、同じ実行ファイルのサブコマンドです(使い方には出しません): `setup`(`setup.bat`)・`upload-project`(`upload-project.bat`。送り先へのセッションの写し方は [README の「プロジェクトのセッションをまとめて送る」](../README.md#プロジェクトのセッションをまとめて送るupload-projectbat)。出力先は、試すときだけ環境変数 `ATLAS_OUT` で変えられる)・`upload-schedule`(`schedule-upload.bat`)・`upload-auto`(`schedule-upload.bat` で登録したタスク)・`self-update`(すべての `.bat` が開くたびに動かす更新。`git fetch` と早送りで新しい版を取り込み、その版の実行ファイルをこの PC でビルドする。ビルドに要るもの(Node.js・Rust・Windows では C++ のビルドツール)が無ければ取り込まず、ビルドできなければ前のコミットに戻す。コミットが変わったら終了コード 10、それ以外はいつも 0。環境変数 `ATLAS_NO_AUTO_UPDATE=1` なら何もしない)。
+
+### M365 Copilot の自動操作(画面には出していない)
+
+`judge m365`・`turns m365`・`tasks m365` は、開いている M365 Copilot のアプリ(Windows)を UI Automation(Windows PowerShell)で操作して、未判定の添付ファイルを送ります。画面の「判定する…」からは外しました(画面の手順が分かりづらくなるため)。コマンドとサーバのジョブとしては残しています。
+
+- 先に M365 Copilot のアプリを開いてサインインし、チャットの画面を出しておきます(Edge で開いた画面も探しますが、確かめたのはアプリだけです)。
+- 未判定のファイルを 1 つずつ新しいチャットで送ります。1 つごとにモデルを選び(既定 `Think Deeper`)、依頼文を入れ、ファイルを添付して送り、返答が終わるまで待って取り込みます。全部終わると、取り込めた分をレポートに反映します(`export`)。`judge m365` は今の判定の束(工数と依頼ごと)の添付ファイルを送り、返答を `judge import` と同じ取り込みで読みます。
+- 終わるまで M365 Copilot の画面に触らないでください(1 ファイルの待ち時間の上限は `--timeout`、既定 900 秒)。画面の操作が崩れたファイルは、新しいチャットで 2 回までやり直します。画面の要素が見つからないときや、1 日の利用上限に達したときは、そこで止まります。
+- 添付したファイルは、手で添付したときと同じく OneDrive に入ります(M365 Copilot の決まり)。
+- 返答は `out/bundle/replies/<名前>.md`(タスクの紐づけは `out/task-bundle/replies/`)に残します(読んだままの文字は `<名前>.raw.txt`)。取り込めなかった返答は、直して `judge import`(`tasks import`)で取り込めます。
+- M365 Copilot の画面の作りが変わると、この操作は動かなくなります。そのときは画面の「チャットに貼って判定する」で手で渡してください。
 
 ## オプション
 
@@ -45,15 +56,15 @@ bin\atlas.exe --help                  # 使い方
 | `--project <key>` | プロジェクトで絞る(完全一致、無ければ部分一致) |
 | `--client <name>` / `--model <name>` / `--branch <name>` | クライアント・モデル・ブランチで絞る |
 | `--session <id,...>` | 特定のセッションだけ(カンマ区切り、複数回指定可)。id は先頭の数文字でよく、複数に当たればエラー |
-| `--task <id>` | 管理ツールのタスクで絞る(そのタスクに紐づいたセッションだけ。`metrics`・`build`・`export`・`all`・`bundle`・`turns`)。紐づけは今の `task-links.json`(送り先から集計した出力では、送った人が添えた記録)で決める |
+| `--task <id>` | 管理ツールのタスクで絞る(そのタスクに紐づいたセッションだけ。`metrics`・`build`・`export`・`all`・`bundle`)。紐づけは今の `task-links.json`(送り先から集計した出力では、送った人が添えた記録)で決める |
 | `--notes-dir <dir>` | メモの置き場(既定: リポジトリ直下の `atlas-notes/`)。無ければ無いものとして動く。前の版が書いたタスクタグ(`groups.json`)は読まない(消しもしない) |
 | `--port <n>` / `--no-open` | `serve` と `open` で、ポートを固定する / 起動後にブラウザを開かない |
 | `--judgments <file>` | LLM の判定結果 `judgments.json` の場所(既定: `out/judgments.json` があれば使う) |
-| `--bundle <dir>` | 評価バンドルの場所(既定: `out/bundle/`) |
+| `--bundle <dir>` | 判定の束の場所(既定: `out/bundle/`) |
 | `--include-empty` | `bundle` で、依頼の記録が無いセッションもパケットにする |
-| `--per-part <n>` | `bundle`・`tasks bundle` で、`parts/` の 1 ファイルに入れるパケットの数(既定 5。`tasks bundle` は 10) |
-| `--unjudged` | `bundle`・`turns bundle` で、判定済み(`judgments.json`・`turn-judgments.json` にある)セッション・依頼を入れない(画面の「チャットに貼って判定する」の「添付ファイルを作る」はこれを付ける)。`tasks bundle` はいつも紐づけの無いセッションだけなので、付けても同じ |
-| `--zip` | `bundle`・`turns bundle`・`tasks bundle` で、束(`parts/` を除く)を 1 つの ZIP(`out/bundle.zip`・`turn-bundle.zip`・`task-bundle.zip`。無圧縮)にもまとめる。フォルダを読めるエージェントやローカルの LLM に渡すとき用([judge.md の「エージェントやローカルの LLM に渡す」](judge.md#エージェントやローカルの-llm-に渡す))。画面の「ZIP にまとめてエージェントに渡す」の「ZIP を作る」は `bundle --unjudged --zip`(`turns bundle --unjudged --zip`・`tasks bundle --zip`)を実行する |
+| `--per-part <n>` | `bundle`・`tasks bundle` で、`parts/` の 1 ファイルに入れるパケットの数(既定 3。`tasks bundle` は 10)。`bundle` は字数でも区切る(指示・評価軸・JSON Schema を含めて 1 ファイル 12 万字まで) |
+| `--unjudged` | `bundle` で、未判定・判定の版が古い・判定の後に続いたセッションだけを入れる(入れるのは判定し直しが要るものだけで、未判定のセッションはまだの工数と依頼だけ、続いたセッションは工数と前の最後の依頼から後ろ。今の版で判定済みのものと、版の記録が無い前からの判定は入れない。[judge.md の「判定の版と、判定し直し」](judge.md#判定の版と判定し直し))。画面の「判定する…」の「作る」はこれを付ける。`tasks bundle` はいつも紐づけの無いセッションだけなので、付けても同じ |
+| `--zip` | `bundle`・`tasks bundle` で、束(`parts/` を除く)を 1 つの ZIP(`out/bundle.zip`・`task-bundle.zip`。無圧縮)にもまとめる。フォルダを読めるエージェントやローカルの LLM に渡すとき用([judge.md の「エージェントやローカルの LLM に渡す」](judge.md#エージェントやローカルの-llm-に渡す))。画面の「ZIP にまとめてエージェントに渡す」の「ZIP を作る」は `bundle --unjudged --zip`(`tasks bundle --zip`)を実行する |
 | `--tool-output <v>` | `export` で、ツールの結果を記録に入れる条件。`fail`(既定。失敗したときだけ)/ `all` / `none` |
 | `--max-chars <n>` | `export` で、依頼・応答・要約 1 件の上限(文字、既定 20000)。超えた分は中略して字数を書く |
 | `--full` | `export` で、解析用の全文記録 `out/full/<id>.md`(上限なし)と `out/coverage.json`(網羅の検査)も書く |
@@ -65,7 +76,7 @@ bin\atlas.exe --help                  # 使い方
 | `--vcs-mode <v>` | `vcs` / `all` で、比べる版をどこで見るか。`worktree`(既定。照合した時点の作業ツリーで、まだ取り込んでいない変更も含む)/ `committed`(最後に取り込んだ版。git は HEAD、svn は BASE、p4 は手元の版)/ `fixed`(セッションの終わりから決まった日数後の時点で取り込まれていた版。日数は設定の `vcs.lagDays`、既定 7)。設定の `vcs.mode` より優先する |
 | `-V`, `--version` | 版を出す(`atlas 0.1.3 (commit <作ったときのコミット>, code <版の目印>)`)。版はワークスペースの `Cargo.toml` の `version`(ビルドのときに環境変数 `ATLAS_VERSION` を渡せば、その版)。`scripts/ensure-atlas.ps1` が、置いてある実行ファイルを今のコミットから作ったかを、`commit` で確かめるのに使う(git が管理しているファイルを変えたまま作ったものは、コミットの後ろに `-dirty` が付き、同じとはみなさない。git で取得したフォルダでなければ版で) |
 
-`--limit` と `--timeout` は `judge m365`・`turns m365`・`tasks m365` で使います(`--timeout` は `skill-draft` でも使う)。`--backend` は `skill-draft` でだけ使います。`judge import`・`judge m365`・`turns import`・`turns m365` は、返答の全体か作ってある添付(`out/bundle`・`out/turn-bundle`)を使うので、絞り込みのオプション(`--session`・`--project`・`--since`・`--client`・`--branch`・`--task`。`import` では `--model` も)を付けると止まります。絞るときは、先に `bundle`・`turns bundle` に付けて添付を作ります。`tasks import`・`tasks m365` も同じく、絞り込みのオプション(`import` では `--model` も)を付けると、何をするか(返答の全体を取り込む・作ってある `out/task-bundle` を送る)と代わりの手順を出して止まります(`tasks bundle` は `--session` でだけ絞ります)。`judge m365`・`turns m365`・`tasks m365` では `--model` は M365 Copilot のモデルの選択の名前になります。
+`--limit` と `--timeout` は `judge m365`・`turns m365`・`tasks m365` で使います(`--timeout` は `skill-draft` でも使う)。`--backend` は `skill-draft` でだけ使います。`judge import`・`judge m365`・`turns import`・`turns m365` は、返答の全体か作ってある添付(`out/bundle`・前の版の `out/turn-bundle`)を使うので、絞り込みのオプション(`--session`・`--project`・`--since`・`--client`・`--branch`・`--task`。`import` では `--model` も)を付けると止まります。絞るときは、先に `bundle` に付けて束を作ります。`tasks import`・`tasks m365` も同じく、絞り込みのオプション(`import` では `--model` も)を付けると、何をするか(返答の全体を取り込む・作ってある `out/task-bundle` を送る)と代わりの手順を出して止まります(`tasks bundle` は `--session` でだけ絞ります)。`judge m365`・`turns m365`・`tasks m365` では `--model` は M365 Copilot のモデルの選択の名前になります。
 
 取り込み(`judge import`・`turns import`・`tasks import`・`judge m365`・`turns m365`・`tasks m365`)の後のレポートの作り直し(`export`)は、絞り込みを付けず、すべてのセッションで、既定の記録の出し方(`--full`・`--tool-output`・`--max-chars` を付けない `export` と同じ)で作ります。全文の記録で作り直したいときは、取り込みの後に `export --full` などを実行します。作り直しに失敗したときは、取り込みは済んでいるので、エラーの後ろに「取り込みは済んでいます。bin\atlas.exe export でレポートを作り直してください」と出します。
 

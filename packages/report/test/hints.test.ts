@@ -6,7 +6,8 @@ import { judgeHint, refreshHint } from '../src/lib/hints.ts';
 
 describe('操作への案内', () => {
   it('serve から開いた画面はボタンの場所、file:// で開いたファイルは atlas.bat', () => {
-    expect(judgeHint('工数', { editable: true })).toBe('右上の「判定する…」で「工数」を選ぶと実行できます。');
+    expect(judgeHint('工数', { editable: true })).toBe('右上の「判定する…」で「判定(工数と依頼ごとの採用)」を選ぶと実行できます。');
+    expect(judgeHint('依頼ごとの採用', { editable: true })).toBe(judgeHint('工数', { editable: true }));
     expect(judgeHint('依頼ごとの採用', { editable: false })).toMatch(/atlas\.bat で開いた画面/);
     expect(refreshHint({ editable: true })).toMatch(/右上の「集計し直す」/);
     expect(refreshHint({ editable: false })).toMatch(/atlas\.bat で集計し直す/);

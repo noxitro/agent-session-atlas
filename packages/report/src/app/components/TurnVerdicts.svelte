@@ -3,7 +3,8 @@
   // 絞り込み後のセッションで集計し直す(lib/verdicts.ts)。判定は推定(次の依頼の文から LLM が決めたもの)。
   import { MISMATCH_LABEL, MISMATCHES } from '../../shared/turns.ts';
   import { dateTime, int, percent } from '../../lib/format.ts';
-  import { questionDecided, TURN_LIMIT, VERDICT_RATE_MIN_TURNS, verdictRate, workDecided, type OutcomeCounts, type VerdictAggregate } from '../../lib/verdicts.ts';
+  import { LOW_CONFIDENCE } from '../../lib/aggregate.ts';
+  import { mismatchShares, questionDecided, TURN_LIMIT, VERDICT_RATE_MIN_TURNS, verdictRate, workDecided, type OutcomeCounts, type VerdictAggregate } from '../../lib/verdicts.ts';
   import { judgeHint } from '../../lib/hints.ts';
 
   let {
@@ -20,6 +21,11 @@
   /** 最後の判定(モデルと日時の分かる方だけ) */
   const last = $derived([model ? `モデル ${model}` : '', ranAt ? dateTime(ranAt) : ''].filter(Boolean).join('、'));
   const anyMismatch = $derived(!!agg && MISMATCHES.some((m) => agg.total.byMismatch[m] > 0));
+  const lowPercent = `${Math.round(LOW_CONFIDENCE * 100)}%`;
+  /** 合わなかった点の表の列(工程と合計)。割合は、その列の合わなかった点のある依頼が VERDICT_RATE_MIN_TURNS 件に届かなければ出さず、件数だけにする */
+  const mismatchCols = $derived(agg ? [...rows.map((r, i) => ({ key: `p${i}`, name: r.name, c: r.c })), { key: 'total', name: '合計', c: agg.total }].map((x) => ({ ...x, ...mismatchShares(x.c) })) : []);
+  const anyShare = $derived(mismatchCols.some((x) => x.shares != null));
+  const anyCountOnly = $derived(mismatchCols.some((x) => x.shares == null && x.base > 0));
 </script>
 
 {#snippet outcomeCells(c: OutcomeCounts)}
@@ -34,6 +40,7 @@
   <td class="num">{int(c.byOutcome.off_target)}</td>
   <td class="num">{pct(c.byOutcome.helpful, questionDecided(c))}</td>
   <td class="num">{int(c.byOutcome.unknown)}</td>
+  <td class="num">{#if c.lowConfidence}{int(c.lowConfidence)}{:else}<span class="zero">0</span>{/if}</td>
 {/snippet}
 
 <h3 class="sub" id="verdicts-h">採用(LLM の判定)<a class="term" href="glossary.html#turn-verdict">用語の説明</a></h3>
@@ -42,18 +49,18 @@
 {/if}
 {#if !agg || agg.judged === 0}
   <p class="note" data-testid="verdicts-none">
-    {#if agg}この条件の依頼はまだ判定していません。{:else}依頼ごとの採用はまだ判定していません(任意の判定です。工数の判定だけでもかまいません)。{/if}{judgeHint('依頼ごとの採用', { editable })}{#if editable}M365 Copilot に貼る方法と GitHub Copilot CLI で判定する方法があります。{/if}
+    {#if agg}この条件の依頼はまだ判定していません。{:else}依頼ごとの採用はまだ判定していません(工数と同じ 1 回の判定で返してもらいます)。{/if}{judgeHint('依頼ごとの採用', { editable })}{#if editable}チャットに貼る方法と、ZIP にまとめてエージェントに渡す方法があります。{/if}
   </p>
 {:else}
   <p class="note">
-    {int(agg.judged)} 依頼({int(agg.sessions)} セッション)を、次の依頼の文と拒否・中断から LLM が判定したものです(推定)。{last ? `最後の判定: ${last}。` : ''}採用率は、判定できた作業の依頼のうち「そのまま採用」の割合で、役に立った率は、判定できた質問の依頼のうち「役に立った」の割合です(判定不能は分母に入れません。分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かない割合は、人別の表・タスクの表と同じく「—」にします)。「工程(普段)」は、設定した普段の工程名に LLM が当てはめたもので、上の表の「工程」(使ったツールから決めたもの)とは別です。
+    {int(agg.judged)} 依頼({int(agg.sessions)} セッション)を、次の依頼の文と拒否・中断から LLM が判定したものです(推定)。{last ? `最後の判定: ${last}。` : ''}採用率は、判定できた作業の依頼のうち「そのまま採用」の割合で、役に立った率は、判定できた質問の依頼のうち「役に立った」の割合です(判定不能は分母に入れません。分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かない割合は、人別の表・タスクの表と同じく「—」にします)。確信度が {lowPercent} 以下の判定は、扱いの列にも割合の分子と分母にも入れず、「確信度が低い」の列に数えます{#if agg.total.lowConfidence > 0}(<span data-testid="verdicts-low">{int(agg.total.lowConfidence)} 件</span>){/if}。「工程(普段)」は、設定した普段の工程名に LLM が当てはめたもので、上の表の「工程」(使ったツールから決めたもの)とは別です。
   </p>
   <div class="table-scroll">
     <table class="ledger small" data-testid="verdict-table" aria-labelledby="verdicts-h">
       <colgroup><col /><col /></colgroup>
       <colgroup span="5"></colgroup>
       <colgroup span="4"></colgroup>
-      <colgroup><col /></colgroup>
+      <colgroup><col /><col /></colgroup>
       <thead>
         <tr>
           <th scope="col" rowspan="2">工程(普段)</th>
@@ -61,6 +68,7 @@
           <th scope="colgroup" colspan="5" class="grp">作業の依頼</th>
           <th scope="colgroup" colspan="4" class="grp">質問の依頼</th>
           <th scope="col" rowspan="2" class="num">判定不能</th>
+          <th scope="col" rowspan="2" class="num" title="確信度が {lowPercent} 以下の判定。扱いの列と割合に入れません">確信度が低い</th>
         </tr>
         <tr>
           <th scope="col" class="num">そのまま</th>
@@ -87,15 +95,17 @@
 
   <h3 class="sub" id="mismatch-h">合わなかった点 × 工程(普段)</h3>
   {#if !anyMismatch}
-    <p class="note">修正・不採用・的外れと判定された依頼はありません。</p>
+    <p class="note">修正・不採用・的外れと判定された依頼はありません{#if agg.total.lowConfidence > 0}(確信度が {lowPercent} 以下の判定を除く){/if}。</p>
   {:else}
+  <p class="note" data-testid="mismatch-note">
+    {#if anyShare}割合は、その列の合わなかった点のある依頼(中身・体裁の修正、不採用、的外れ)に占める種類ごとの割合で、下の行がその分母です。{/if}{#if anyCountOnly}分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かない列は、件数だけを出します。{/if}確信度が {lowPercent} 以下の判定は入れていません。
+  </p>
   <div class="table-scroll">
     <table class="ledger small" data-testid="mismatch-table" aria-labelledby="mismatch-h">
       <thead>
         <tr>
           <th scope="col">合わなかった点</th>
-          {#each rows as r (r.name)}<th scope="col" class="num">{r.name}</th>{/each}
-          <th scope="col" class="num">合計</th>
+          {#each mismatchCols as x (x.key)}<th scope="col" class="num">{x.name}</th>{/each}
         </tr>
       </thead>
       <tbody>
@@ -103,20 +113,30 @@
           {#if agg.total.byMismatch[m] > 0}
             <tr>
               <th scope="row">{MISMATCH_LABEL[m]}</th>
-              {#each rows as r (r.name)}<td class="num">{#if r.c.byMismatch[m]}{int(r.c.byMismatch[m])}{:else}<span class="zero">0</span>{/if}</td>{/each}
-              <td class="num">{int(agg.total.byMismatch[m])}</td>
+              {#each mismatchCols as x (x.key)}
+                <td class="num">
+                  {#if x.shares}{#if x.c.byMismatch[m]}{percent(x.shares[m], 1)}{:else}<span class="zero">0%</span>{/if}<span class="part"><span class="sr-only">、</span>{int(x.c.byMismatch[m])} 件</span>{:else if x.c.byMismatch[m]}{int(x.c.byMismatch[m])} 件{:else}<span class="zero">0</span>{/if}
+                </td>
+              {/each}
             </tr>
           {/if}
         {/each}
       </tbody>
+      <tfoot>
+        <tr data-testid="mismatch-base">
+          <th scope="row">合わなかった点のある依頼(分母)</th>
+          {#each mismatchCols as x (x.key)}<td class="num">{int(x.base)}{#if x.shares == null && x.base > 0}<span class="part">割合なし</span>{/if}</td>{/each}
+        </tr>
+      </tfoot>
     </table>
   </div>
   {/if}
 {/if}
 
 <style>
+  /* 表のすぐ下に続く小見出しは、上の表との間を広く取る(base.css の .sub-h と同じ間) */
   .sub {
-    margin: 16px 0 6px;
+    margin: 28px 0 8px;
     font-size: 0.875rem;
   }
   .part {
@@ -128,17 +148,18 @@
   .zero {
     color: var(--ink-3);
   }
+  /* 小見出しの横の「用語の説明」。字が小さいので、押す的を 24px 以上に広げる */
   .term {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     margin-left: 8px;
     font-size: 0.75rem;
     font-weight: normal;
+    vertical-align: middle;
   }
   .strong {
     font-weight: 600;
-  }
-  .grp {
-    text-align: center;
-    font-size: 0.6875rem;
   }
   tfoot th,
   tfoot td {

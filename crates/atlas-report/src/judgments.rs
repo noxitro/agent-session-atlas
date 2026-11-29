@@ -15,6 +15,8 @@ pub struct JudgmentsIndex {
     pub model: Option<String>,
     pub ran_at: Option<String>,
     pub by_session: IndexMap<String, JudgmentSummary>,
+    /// 項目ごとの判定の版と基準(atlas_core::judge_basis。LLM の判定の印に使う。埋め込みには入れない)
+    pub marks: IndexMap<String, atlas_core::judge_basis::JudgeMark>,
 }
 
 fn num(v: Option<&Value>) -> Option<f64> {
@@ -72,6 +74,24 @@ pub fn judgment_for_session(j: &JudgmentSummary, page_reads: &[String]) -> Judgm
     JudgmentSummary { wiki_page_verdicts: Some(kept), ..j.clone() }
 }
 
+/// セッションの LLM の判定の状態(工数と依頼ごとをまとめた印。詳細ページの札・一覧の印・信じてよいかの表)。
+/// 依頼の記録が無いセッション(判定の対象でない)は None。snapshot はスナップショットの場所(本文が無くて依頼ごとの材料を入れられなかった
+/// セッションの本文が、今は読めるかを見る。束を作るときと同じ決め方。無ければ見ない)
+pub fn judge_state_of(r: &atlas_core::types::SessionRecord, j: Option<&JudgmentsIndex>, v: Option<&crate::verdicts::VerdictIndex>, snapshot: Option<&std::path::Path>) -> Option<atlas_core::judge_basis::JudgeState> {
+    if !(r.turns > 0 || r.first_user_message.as_deref().is_some_and(|m| !m.is_empty())) {
+        return None;
+    }
+    let now = atlas_core::judge_basis::SessionNow {
+        updated_at: r.updated_at.as_deref().filter(|x| !x.is_empty()),
+        turns: r.turns,
+        main_turns: r.analysis.turn_stats.as_ref().map_or(0, Vec::len),
+        text_available: snapshot.map(|d| d.join("session-state").join(&r.id).join("events.jsonl").is_file()),
+    };
+    let effort = j.and_then(|j| j.marks.get(&r.id));
+    let turns = v.and_then(|v| v.marks.get(&r.id));
+    Some(atlas_core::judge_basis::judge_state(&now, effort, &|t| turns.and_then(|m| m.get(&(t as i64))).cloned()))
+}
+
 pub fn parse_judgments(raw: &Value) -> Result<JudgmentsIndex> {
     let truthy_obj = matches!(raw, Value::Object(_) | Value::Array(_));
     if !truthy_obj {
@@ -86,6 +106,7 @@ pub fn parse_judgments(raw: &Value) -> Result<JudgmentsIndex> {
     };
     let judge = obj(o.get("judge"));
     let mut by_session = IndexMap::new();
+    let mut marks = IndexMap::new();
     for (i, it) in items.iter().enumerate() {
         let x = obj(Some(it));
         let Some(id) = str_of(x.get("sessionId")) else {
@@ -121,9 +142,10 @@ pub fn parse_judgments(raw: &Value) -> Result<JudgmentsIndex> {
             wiki_page_verdicts: parse_wiki_pages(x.get("wikiPages")),
             wiki_pages: None,
         };
+        marks.insert(id.clone(), atlas_core::judge_basis::JudgeMark::of(it));
         by_session.insert(id, j);
     }
-    Ok(JudgmentsIndex { backend: str_of(judge.get("backend")), model: str_of(judge.get("model")), ran_at: str_of(judge.get("ranAt")), by_session })
+    Ok(JudgmentsIndex { backend: str_of(judge.get("backend")), model: str_of(judge.get("model")), ran_at: str_of(judge.get("ranAt")), by_session, marks })
 }
 
 #[cfg(test)]

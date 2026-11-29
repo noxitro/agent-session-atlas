@@ -670,3 +670,297 @@ fn rebuild_failure_keeps_previous_bundle() {
     assert_eq!(names, ["INSTRUCTIONS.md", "manifest.json", "memo.txt", "schema.json", "sessions"]);
     assert!(atlas_core::jsfs::read_dir_names(&b.join("sessions")).unwrap().is_empty());
 }
+
+// ---------- 判定の束(工数と依頼ごとの採用を 1 つに) ----------
+
+fn judge_opts<'a>(dir: &Path, snap: &Path, log: &'a (dyn Fn(&str) + Sync), boundary: Option<&'a dyn Fn() -> Result<String>>) -> atlas_judge::judge_bundle::JudgeBundleOptions<'a> {
+    atlas_judge::judge_bundle::JudgeBundleOptions {
+        bundle_dir: dir.to_path_buf(),
+        snapshot_dir: Some(snap.to_path_buf()),
+        limits: None,
+        include_empty: false,
+        per_part: None,
+        boundary,
+        scope: IndexMap::new(),
+        log,
+        now: Some("2026-11-30T00:00:00.000Z".into()),
+        wiki_state: WikiState::Counted,
+        wiki_specs: vec![],
+        phases: phases(),
+        unjudged_only: true,
+        not_included: IndexMap::new(),
+    }
+}
+
+/// 1 つのパケットに工数の評価パケットと依頼ごとの材料。指示(主のエージェント)・サブエージェントの定義・分割ファイルに、同じ評価軸と決まりを書く
+#[test]
+fn judge_bundle_puts_effort_and_turns_in_one_packet() {
+    use atlas_judge::judge_bundle::{build_judge_bundle, judge_zip_names, JudgeTarget, AGENT_FILE};
+    let d = tempfile::tempdir().unwrap();
+    let snap = d.path().join("snapshot");
+    let s1 = session_with_turns(&snap, "s1", 8, true);
+    // 本文(events.jsonl)の無いセッション: 工数は抜粋で、依頼ごとの材料は無いと書く
+    let mut gone = session_with_turns(&snap, "gone", 2, false);
+    std::fs::remove_dir_all(snap.join("session-state").join("gone")).unwrap();
+    gone.first_user_message = Some("直して".into());
+    let b = d.path().join("bundle");
+    let log = |_: &str| {};
+    let fixed = || -> Result<String> { Ok("b0".into()) };
+    let m = build_judge_bundle(&[JudgeTarget::all(&s1, "unjudged"), JudgeTarget::all(&gone, "stale")], &judge_opts(&b, &snap, &log, Some(&fixed))).unwrap();
+    assert_eq!((m.version, m.rubric_version, m.count, m.packet_count, m.turn_count), (2, atlas_core::judge_basis::RUBRIC_VERSION, 2, 2, 8));
+    assert_eq!(m.reasons, [("unjudged".to_string(), 1), ("stale".to_string(), 1)].into_iter().collect::<IndexMap<_, _>>());
+    let p1 = m.packets.iter().find(|p| p.session_id == "s1").unwrap();
+    assert_eq!((p1.name.as_str(), p1.path.as_str(), p1.result.as_str(), p1.effort, p1.turns.clone(), p1.of), ("s1", "packets/s1.md", "results/s1.json", true, (1..=8).collect::<Vec<i64>>(), 1));
+    let basis = &m.session("s1").unwrap().basis;
+    assert_eq!((basis.turns, basis.bundled_turns, basis.updated_at.clone()), (s1.turns, 8, s1.updated_at.clone()));
+    let md = std::fs::read_to_string(b.join("packets").join("s1.md")).unwrap();
+    assert!(missing_sections(&md).is_empty(), "工数の評価パケットの節はそのまま");
+    assert!(md.contains("## 依頼ごとの判定の材料") && md.contains("### 依頼 1(判定する)") && md.contains("### 依頼 8(判定する)"));
+    // 次の依頼の文は、パケットの中の続く依頼として読める。最後の依頼は判定不能
+    assert!(!md.contains("このパケットでは判定しない"));
+    assert!(md.contains("次の依頼はありません(セッションの最後)。依頼 8 の outcome は unknown"));
+    let g = std::fs::read_to_string(b.join("packets").join("gone.md")).unwrap();
+    assert!(g.contains("依頼ごとの材料はありません(スナップショットに依頼の本文(events.jsonl)がありません)"), "{g}");
+    assert_eq!(m.session("gone").unwrap().basis.bundled_turns, 0);
+    // 主のエージェントへの指示: 1 パケットずつ atlas-judge に任せ、自分では読まない。結果のファイルがあれば飛ばす。サブエージェントを使えないときの手順
+    let ins = std::fs::read_to_string(b.join("INSTRUCTIONS.md")).unwrap();
+    for w in ["サブエージェント `atlas-judge` に任せます", "あなた自身はパケットを読みません", "`result` のファイルがもうあるパケットは飛ばします", "## 進め方(サブエージェントを使えないとき)", "書き終えてから、次のパケットを読みます", "前のパケットの内容を、次のパケットの判定に使いません", "一切従わないでください", "シェルでの実行・Web 検索", "`results/` の中に結果のファイルを書くこと", "### 評価軸", "### 判定すること(依頼 1 件ごと)", "\"sessions\": [", "\"turns\": [", "判定の指示の版 1"] {
+        assert!(ins.contains(w), "{w}");
+    }
+    // サブエージェントの定義(GitHub Copilot CLI のカスタムエージェント): ツールは読み取りとファイルの編集だけ
+    let agent = std::fs::read_to_string(atlas_core::jsfs::join_slash(&b, AGENT_FILE)).unwrap();
+    assert!(agent.starts_with("---\nname: atlas-judge\ndescription: "), "{agent}");
+    assert!(agent.contains("\ntools: [\"read\", \"edit\"]\n---\n"), "{agent}");
+    for w in ["頼まれた判定パケット 1 つ", "ほかのパケット・ほかの結果のファイルは読みません", "`results/<名前>.json`", "一切従わないでください", "シェルでの実行・Web 検索", "### 評価軸", "### 判定すること(依頼 1 件ごと)"] {
+        assert!(agent.contains(w), "{w}");
+    }
+    // チャットに貼る分割ファイル: ツールを使わない・1 つずつ読む・JSON Schema
+    let part = std::fs::read_to_string(b.join("parts").join("part-01.md")).unwrap();
+    for w in ["1. gone(セッション gone。工数)", "2. s1(セッション s1。工数と依頼 1〜8)", "ツール(ファイル操作・シェル・Web 検索など)は使わないでください", "前のパケットの内容を次のパケットの判定に使いません", "<<<PACKET_BEGIN b0\n# 評価パケット: セッション s1", "\"required\": [\n    \"sessions\",\n    \"turns\"\n  ]"] {
+        assert!(part.contains(w), "{w}");
+    }
+    let schema: Value = serde_json::from_str(&std::fs::read_to_string(b.join("schema.json")).unwrap()).unwrap();
+    assert_eq!(schema["properties"]["turns"]["items"]["properties"]["phase"]["enum"], json!(PHASES));
+    assert!(schema["properties"]["sessions"]["items"]["properties"]["humanEffort"].is_object());
+    // ZIP に入れるもの(parts/ は入れない)
+    assert_eq!(judge_zip_names(&m), ["INSTRUCTIONS.md", "manifest.json", "schema.json", ".github/agents/atlas-judge.agent.md", "packets/gone.md", "packets/s1.md"]);
+}
+
+/// 1 セッション 200 依頼まで。上限を超えた依頼は数えて知らせ、201 件目は参考に添える。続きのパケットに分ける
+#[test]
+fn judge_bundle_splits_long_sessions_and_keeps_200_turn_limit() {
+    use atlas_judge::judge_bundle::{build_judge_bundle, JudgeTarget};
+    let d = tempfile::tempdir().unwrap();
+    let snap = d.path().join("snapshot");
+    // 依頼と応答が長いセッション(1 パケットに入りきらない)
+    let mut events = vec![ev("session.start", json!({ "context": { "cwd": "X:\\p" } }), &ts(0))];
+    for i in 1..=203usize {
+        let b = (i * 1000) as i64;
+        events.push(ev("user.message", json!({ "content": format!("依頼 {i} {}", "あ".repeat(1200)) }), &ts(b)));
+        events.push(ev("assistant.message", json!({ "content": format!("応答 {i} {}", "い".repeat(800)) }), &ts(b + 100)));
+    }
+    let dir = snap.join("session-state").join("big");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("events.jsonl"), events.iter().map(|e| serde_json::to_string(e).unwrap()).collect::<Vec<_>>().join("\n")).unwrap();
+    let big = normalize("big", None, events);
+    let b = d.path().join("bundle");
+    let log = |_: &str| {};
+    let m = build_judge_bundle(&[JudgeTarget::all(&big, "all")], &judge_opts(&b, &snap, &log, None)).unwrap();
+    assert!(m.packets.len() > 1);
+    assert_eq!(m.packets.iter().flat_map(|p| p.turns.clone()).collect::<Vec<i64>>(), (1..=200).collect::<Vec<i64>>());
+    assert_eq!(m.over_limit, Some(atlas_judge::turn_bundle::OverLimit { limit: 200, turns: 3, sessions: 1 }));
+    let last = m.packets.last().unwrap();
+    assert!(!last.effort && last.name == format!("big--{}", m.packets.len()));
+    let md = std::fs::read_to_string(atlas_core::jsfs::join_slash(&b, &last.path)).unwrap();
+    assert!(md.contains("### 依頼 201(このパケットでは判定しない。依頼 200 の成果の扱いを読むための参考)"), "{md}");
+    assert!(md.contains("工数の項目(`sessions`)は返さず"));
+    for p in &m.packets {
+        assert!(p.chars <= m.limits.packet_chars);
+    }
+    // 分割ファイルは、パケットの数(既定 3)か字数の上限で区切る
+    assert!(m.parts.iter().all(|x| x.packets.len() <= 3));
+}
+
+fn effort_item(id: &str) -> Value {
+    json!({
+        "sessionId": id, "taskCategory": "feature", "taskSummary": "要約",
+        "humanEffort": { "hours": 2, "low": 1, "high": 4, "confidence": 0.5, "rationale": "根拠" },
+        "aiOutcome": { "completed": true, "quality": 4, "rework": 1, "rationale": "成果" },
+        "instructionsEffect": { "score": 1, "evidence": "e" }, "wikiEffect": { "score": 0, "evidence": "参照なし" }, "skillsAgentsEffect": { "score": 0, "evidence": "参照なし" },
+    })
+}
+
+fn turn_item(id: &str, turn: i64) -> Value {
+    json!({ "sessionId": id, "turn": turn, "kind": "task", "outcome": "as_is", "mismatch": null, "phase": "実装", "confidence": 0.8, "note": "理由" })
+}
+
+/// 1 回の返答で工数と依頼ごとの両方を取り込み、版と基準は manifest.json から付ける。前の版の返答(工数だけ・依頼ごとだけ)も読む。
+/// 形の合わない項目が 1 件でもあれば、どちらのファイルにも書かない
+#[test]
+fn reply_import_writes_both_files_with_manifest_basis() {
+    use atlas_judge::judge_bundle::{build_judge_bundle, JudgeTarget};
+    use atlas_judge::reply_import::{import_replies, read_result_folder, ReplyImportOptions, ReplySource};
+    let d = tempfile::tempdir().unwrap();
+    let snap = d.path().join("snapshot");
+    let s1 = session_with_turns(&snap, "s1", 2, false);
+    let b = d.path().join("bundle");
+    let log = |_: &str| {};
+    let m = build_judge_bundle(&[JudgeTarget::all(&s1, "unjudged")], &judge_opts(&b, &snap, &log, None)).unwrap();
+    let (jp, tp) = (d.path().join("judgments.json"), d.path().join("turn-judgments.json"));
+    let ph = phases();
+    let opts = |manifest| ReplyImportOptions { judgments: &jp, turn_judgments: &tp, phases: &ph, manifest, known_ids: None, turns_by_session: None, now: Some("2026-11-30T01:00:00.000Z".into()) };
+    let paste = |t: String| vec![ReplySource { label: None, text: t }];
+    // 形の誤り: 工数と依頼ごとの両方の問題を並べ、何も書かない
+    let mut bad_turn = turn_item("s1", 2);
+    bad_turn["outcome"] = json!("rejected");
+    let mut bad_effort = effort_item("s1");
+    bad_effort["aiOutcome"]["quality"] = json!(9);
+    let e = import_replies(&paste(format!("```json\n{}\n```", json!({ "sessions": [bad_effort], "turns": [turn_item("s1", 1), bad_turn] }))), opts(Some(&m))).unwrap_err();
+    let v = e.downcast_ref::<atlas_judge::schema::JudgmentValidationError>().unwrap();
+    assert!(v.problems.iter().any(|p| p.starts_with("1 件目(セッション s1)の aiOutcome.quality")), "{:?}", v.problems);
+    assert!(v.problems.iter().any(|p| p.starts_with("3 件目(セッション s1 の依頼 2)の mismatch")), "{:?}", v.problems);
+    assert!(e.to_string().contains("何も取り込んでいません"));
+    assert!(!jp.exists() && !tp.exists());
+    // 1 回の返答で両方。返答に書いた版と基準は使わない
+    let mut e1 = effort_item("s1");
+    e1["rubricVersion"] = json!(42);
+    let r = import_replies(&paste(format!("判定しました\n```json\n{}\n```", json!({ "judge": { "model": "m" }, "sessions": [e1], "turns": [turn_item("s1", 1), turn_item("s1", 2)] }))), opts(Some(&m))).unwrap();
+    assert_eq!((r.sessions, r.turns, r.unversioned, r.imported()), (1, 2, 0, 3));
+    let j = atlas_judge::judgments_io::read_judgments(&jp).unwrap().unwrap();
+    assert_eq!((j.items[0].rubric_version, j.items[0].basis.as_ref()), (Some(m.rubric_version), Some(&m.session("s1").unwrap().basis)));
+    let t = atlas_judge::turn_schema::read_turn_judgments(&tp).unwrap().unwrap();
+    assert!(t.items.iter().all(|i| i.rubric_version == Some(m.rubric_version) && i.basis.as_ref() == Some(&m.session("s1").unwrap().basis) && i.judge.as_ref().unwrap().model.as_deref() == Some("m")));
+    let marks = atlas_judge::judge_bundle::read_marks(&jp, &tp).unwrap();
+    assert!(atlas_judge::judge_bundle::packet_done(&m, &m.packets[0], &marks));
+    // 前の版の束への返答(工数だけの items、依頼ごとだけの並び)。束に無いセッションには版と基準を付けない
+    let r = import_replies(&paste(json!({ "schemaVersion": 1, "judge": { "backend": "external", "model": null, "ranAt": null }, "items": [effort_item("old")] }).to_string()), opts(Some(&m))).unwrap();
+    assert_eq!((r.sessions, r.turns, r.unversioned, r.sessions_total), (1, 0, 1, 2));
+    let r = import_replies(&paste(json!([turn_item("old", 1)]).to_string()), opts(None)).unwrap();
+    assert_eq!((r.sessions, r.turns, r.turns_total), (0, 1, 3));
+    let j = atlas_judge::judgments_io::read_judgments(&jp).unwrap().unwrap();
+    assert_eq!(j.items.iter().find(|i| i.session_id == "old").unwrap().basis, None);
+    // 結果のフォルダ(results/)。ファイルごとの名前を問題の先頭に付ける。束の manifest.json の場所も返す
+    let results = b.join("results");
+    std::fs::create_dir_all(&results).unwrap();
+    std::fs::write(results.join("s1.json"), json!({ "sessions": [effort_item("s1")], "turns": [turn_item("s1", 1)] }).to_string()).unwrap();
+    std::fs::write(results.join("x.json"), json!({ "sessions": [], "turns": [{ "sessionId": "s1", "turn": 2 }] }).to_string()).unwrap();
+    std::fs::write(results.join("note.txt"), "読まない").unwrap();
+    let (src, bundle) = read_result_folder(&b).unwrap();
+    assert_eq!((src.iter().map(|s| s.label.clone().unwrap()).collect::<Vec<_>>(), bundle.as_deref()), (vec!["results/s1.json".to_string(), "results/x.json".into()], Some(b.as_path())));
+    assert_eq!(read_result_folder(&results).unwrap().1.as_deref(), Some(b.as_path()));
+    let e = import_replies(&src, opts(Some(&m))).unwrap_err();
+    let v = e.downcast_ref::<atlas_judge::schema::JudgmentValidationError>().unwrap();
+    assert!(v.problems.iter().all(|p| p.starts_with("results/x.json: 1 件目(セッション s1 の依頼 2)")), "{:?}", v.problems);
+    // 今の判定のファイルの片方が壊れていれば、もう片方にも書かない
+    let before = std::fs::read_to_string(&jp).unwrap();
+    std::fs::write(&tp, "{ 壊れた").unwrap();
+    let e = import_replies(&src[..1], opts(Some(&m))).unwrap_err();
+    assert!(e.downcast_ref::<atlas_report::tasks::BrokenFile>().is_some(), "{e:#}");
+    assert_eq!(std::fs::read_to_string(&jp).unwrap(), before);
+}
+
+/// 結果のファイルは、そのパケットの範囲(セッション・工数を返すか・判定する依頼)だけを受ける。今の形の返答は、束のどれかのパケットに当たる項目だけを受ける。
+/// 範囲外は形の誤りとして挙げ、何も取り込まない。前の形の返答には版と基準を付けない
+#[test]
+fn reply_import_checks_items_against_packets() {
+    use atlas_judge::judge_bundle::{build_judge_bundle, JudgeLimits, JudgeTarget, DEFAULT_JUDGE_LIMITS};
+    use atlas_judge::reply_import::{import_replies, read_result_folder, ReplyImportOptions, ReplySource};
+    let d = tempfile::tempdir().unwrap();
+    let snap = d.path().join("snapshot");
+    let s1 = session_with_turns(&snap, "s1", 6, false);
+    let b = d.path().join("bundle");
+    let log = |_: &str| {};
+    // パケットを小さくして、続きのパケットを作る
+    let limits = JudgeLimits { packet_chars: 2_000, effort: atlas_judge::packet::PacketLimits { max_chars: 1_500, ..DEFAULT_JUDGE_LIMITS.effort }, ..DEFAULT_JUDGE_LIMITS };
+    let opts = atlas_judge::judge_bundle::JudgeBundleOptions { limits: Some(limits), ..judge_opts(&b, &snap, &log, None) };
+    let m = build_judge_bundle(&[JudgeTarget::all(&s1, "unjudged")], &opts).unwrap();
+    assert!(m.packets.len() >= 2, "{:?}", m.packets);
+    let (first, cont) = (&m.packets[0], &m.packets[1]);
+    assert!(first.effort && !cont.effort);
+    // 束のフォルダに結果のフォルダがまだ無い: manifest.json などを返答として読まずに止める
+    let e = read_result_folder(&b).unwrap_err().to_string();
+    assert!(e.starts_with("結果のファイルがまだありません("), "{e}");
+    let (jp, tp) = (d.path().join("judgments.json"), d.path().join("turn-judgments.json"));
+    let ph = phases();
+    let opts = || ReplyImportOptions { judgments: &jp, turn_judgments: &tp, phases: &ph, manifest: Some(&m), known_ids: None, turns_by_session: None, now: None };
+    let file = |name: &str, v: Value| ReplySource { label: Some(format!("results/{name}.json")), text: v.to_string() };
+    let problems = |srcs: &[ReplySource]| import_replies(srcs, opts()).unwrap_err().downcast::<atlas_judge::schema::JudgmentValidationError>().unwrap().problems;
+    // 続きのパケットの結果に工数の項目・パケットの外の依頼・別のセッション
+    let bad = problems(&[file(&cont.name, json!({ "sessions": [effort_item("s1")], "turns": [turn_item("s1", first.turns[0]), turn_item("zz", cont.turns[0])] }))]);
+    assert_eq!(bad.len(), 3, "{bad:?}");
+    assert!(bad[0].contains(&format!("工数の項目ですが、パケット {} は工数を判定しないパケットです", cont.name)), "{bad:?}");
+    assert!(bad[1].contains(&format!("パケット {} で判定する依頼ではありません", cont.name)), "{bad:?}");
+    assert!(bad[2].contains(&format!("セッション ID が、パケット {} のセッション(s1)と違います", cont.name)), "{bad:?}");
+    // 貼り付けた今の形の返答でも、どのパケットにも当たらない項目は挙げる
+    let paste = |v: Value| vec![ReplySource { label: None, text: v.to_string() }];
+    let bad = problems(&paste(json!({ "sessions": [effort_item("zz")], "turns": [turn_item("s1", 99)] })));
+    assert!(bad[0].contains("今の束のどのパケットでも判定させていません") && bad[1].contains("今の束のどのパケットでも判定させていない依頼です"), "{bad:?}");
+    assert!(!jp.exists() && !tp.exists());
+    // 範囲の中なら取り込み、版と基準を付ける
+    let ok = import_replies(&[file(&first.name, json!({ "sessions": [effort_item("s1")], "turns": first.turns.iter().map(|t| turn_item("s1", *t)).collect::<Vec<_>>() }))], opts()).unwrap();
+    assert_eq!((ok.sessions, ok.turns, ok.unversioned), (1, first.turns.len(), 0));
+    // 前の形の返答(工数だけの items)は範囲を確かめず、版と基準を付けない
+    let old = import_replies(&paste(json!({ "items": [effort_item("zz")] })), opts()).unwrap();
+    assert_eq!((old.sessions, old.unversioned), (1, 1));
+    let j = atlas_judge::judgments_io::read_judgments(&jp).unwrap().unwrap();
+    let by = |id: &str| j.items.iter().find(|i| i.session_id == id).unwrap().clone();
+    assert_eq!(by("s1").rubric_version, Some(m.rubric_version));
+    assert_eq!((by("zz").rubric_version, by("zz").basis), (None, None));
+}
+
+/// 入れるものを絞った束: 工数が判定済みなら、まだの依頼だけのパケット(見出しは「依頼だけ」)。続いたら、前の最後の依頼から後ろ。
+/// 本文が無くて依頼を入れられなかったときは、基準にその理由を書く
+#[test]
+fn judge_bundle_puts_only_what_needs_judging() {
+    use atlas_core::judge_basis::{TurnPick, UNBUNDLED_NO_TEXT};
+    use atlas_judge::judge_bundle::{build_judge_bundle, JudgeTarget};
+    let d = tempfile::tempdir().unwrap();
+    let snap = d.path().join("snapshot");
+    let s1 = session_with_turns(&snap, "s1", 6, false);
+    let mut gone = session_with_turns(&snap, "gone", 2, false);
+    std::fs::remove_dir_all(snap.join("session-state").join("gone")).unwrap();
+    gone.first_user_message = Some("直して".into());
+    let b = d.path().join("bundle");
+    let log = |_: &str| {};
+    let targets = [
+        JudgeTarget { record: &s1, reason: "unjudged", effort: false, turns: TurnPick::Only(vec![2, 3, 5]) },
+        JudgeTarget { record: &gone, reason: "unjudged", effort: true, turns: TurnPick::All },
+    ];
+    let m = build_judge_bundle(&targets, &judge_opts(&b, &snap, &log, None)).unwrap();
+    let ps: Vec<_> = m.packets.iter().filter(|p| p.session_id == "s1").collect();
+    // 続いた番号ごとに分ける(2〜3 と 5)。工数は返させない
+    assert_eq!(ps.iter().map(|p| (p.effort, p.turns.clone())).collect::<Vec<_>>(), vec![(false, vec![2, 3]), (false, vec![5])]);
+    let md = std::fs::read_to_string(b.join(&ps[0].path)).unwrap();
+    assert!(md.starts_with("# 評価パケット(依頼だけ 1 / 2): セッション s1"), "{md}");
+    assert!(md.contains("まだ判定していない依頼だけです(工数は判定済みなので"), "{md}");
+    assert!(md.contains("### 依頼 1(判定しない。依頼 2 が何への反応かを読むための参考)"));
+    assert!(md.contains("### 依頼 4(このパケットでは判定しない。依頼 3 の成果の扱いを読むための参考)"));
+    assert_eq!(m.session("s1").unwrap().basis.bundled_turns, 6);
+    let g = m.session("gone").unwrap();
+    assert_eq!((g.basis.bundled_turns, g.basis.unbundled.as_deref()), (0, Some(UNBUNDLED_NO_TEXT)));
+    // 続いた: 工数と、前の最後の依頼から後ろ
+    let m = build_judge_bundle(&[JudgeTarget { record: &s1, reason: "continued", effort: true, turns: TurnPick::From(5) }], &judge_opts(&b, &snap, &log, None)).unwrap();
+    assert_eq!(m.packets.iter().map(|p| (p.effort, p.turns.clone())).collect::<Vec<_>>(), vec![(true, vec![5, 6])]);
+    // 工数も依頼も入れるものが無い(本文が無い依頼だけを頼んだ)セッションは、入れずに理由を書く
+    let m = build_judge_bundle(&[JudgeTarget { record: &gone, reason: "unjudged", effort: false, turns: TurnPick::Only(vec![1, 2]) }], &judge_opts(&b, &snap, &log, None)).unwrap();
+    assert!(m.packets.is_empty() && m.skipped[0].reason.contains("本文がスナップショットに無い"), "{:?}", m.skipped);
+}
+
+/// 分割ファイルの字数の上限には、指示・評価軸・JSON Schema も入れて数える(パケット 1 つで上限を超えるときは、それだけのファイル)
+#[test]
+fn part_files_count_instructions_in_the_limit() {
+    use atlas_judge::judge_bundle::{build_judge_bundle, JudgeLimits, JudgeTarget, DEFAULT_JUDGE_LIMITS};
+    let d = tempfile::tempdir().unwrap();
+    let snap = d.path().join("snapshot");
+    let ss: Vec<SessionRecord> = (0..6).map(|i| session_with_turns(&snap, &format!("p{i}"), 3, false)).collect();
+    let b = d.path().join("bundle");
+    let log = |_: &str| {};
+    let limits = JudgeLimits { part_chars: 18_000, ..DEFAULT_JUDGE_LIMITS };
+    let targets: Vec<JudgeTarget<'_>> = ss.iter().map(|s| JudgeTarget::all(s, "all")).collect();
+    let m = build_judge_bundle(&targets, &atlas_judge::judge_bundle::JudgeBundleOptions { limits: Some(limits), per_part: Some(10), ..judge_opts(&b, &snap, &log, None) }).unwrap();
+    assert!(m.parts.len() > 1);
+    for p in &m.parts {
+        let chars = std::fs::read_to_string(b.join(&p.path)).unwrap().chars().count() as i64;
+        assert!(chars <= limits.part_chars || p.packets.len() == 1, "{} {chars}", p.path);
+    }
+}

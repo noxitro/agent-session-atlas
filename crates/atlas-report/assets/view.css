@@ -1,26 +1,43 @@
 
 .view-status{margin:6px 0 0;min-height:1.55em}
 .rail .toc:empty{display:none}
-.view-err{margin:12px 0 0;padding:8px 12px;max-width:75ch;font-size:.8125rem;background:var(--warn-wash);border:1px solid var(--warn)}
-.doc{margin-top:16px;padding:16px 20px 20px;max-width:120ch;background:var(--surface);border:1px solid var(--rule);border-top-color:var(--rule-strong);overflow-wrap:anywhere;font-size:.875rem;line-height:1.7}
+/* 読めなかったときの注意の枠(base.css の .callout.warn) */
+.view-err{margin:12px 0 0;max-width:75ch}
+/* 本文の面。文の行は 75 字ほどで折り返し、表と pre は面の幅まで使う(記録の表は列が多い) */
+.doc{margin-top:16px;padding:20px 24px 24px;max-width:120ch;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-card);overflow-wrap:anywhere;font-size:.875rem;line-height:1.7}
 .doc[hidden]{display:none}
 .doc>:first-child{margin-top:0}
-.doc h2{margin:28px 0 8px;padding-bottom:4px;font-size:1.0625rem;border-bottom:2px solid var(--form);scroll-margin-top:12px}
-.doc h3{margin:20px 0 6px;font-size:1rem}
-.doc h4{margin:16px 0 4px;font-size:.9375rem}
-.doc h5,.doc h6{margin:12px 0 4px;font-size:.875rem}
+.doc :is(p,ul,ol,blockquote,dl){max-width:75ch}
+/* 見出しは上を広く・下を狭く。見出しの下に線は引かない(DESIGN.md の節の見出しと同じ) */
+.doc h2{margin:36px 0 8px;font-size:1rem;line-height:1.4;scroll-margin-top:12px}
+.doc h3{margin:24px 0 6px;font-size:.9375rem;line-height:1.4}
+.doc h4{margin:20px 0 4px;font-size:.875rem;line-height:1.4}
+.doc h5,.doc h6{margin:16px 0 4px;font-size:.8125rem;line-height:1.4;color:var(--ink-2)}
 .doc p,.doc ul,.doc ol{margin:6px 0}
 .doc ul,.doc ol{padding-left:1.6em}
-.doc pre{margin:8px 0;padding:8px 10px;max-height:60vh;overflow:auto;background:var(--page);border:1px solid var(--rule);font-family:var(--mono);font-size:.8125rem;line-height:1.5;overflow-wrap:normal}
-.doc pre code{white-space:pre}
+.doc li+li{margin-top:2px}
+.doc pre{margin:8px 0;padding:10px 12px;max-height:60vh;overflow:auto;background:var(--surface-2);border:1px solid var(--rule);border-radius:var(--r-ctl);font-family:var(--mono);font-size:.75rem;line-height:1.5;overflow-wrap:normal}
+.doc pre code{white-space:pre;font-size:inherit;background:none;padding:0;border:0}
 .doc code{font-family:var(--mono);font-size:.8125rem}
 .doc blockquote{margin:8px 0;padding:2px 0 2px 12px;border-left:2px solid var(--rule-strong);color:var(--ink-2)}
-.doc table{border-collapse:collapse;margin:8px 0;font-size:.8125rem}
-.doc th,.doc td{border:1px solid var(--rule);padding:4px 8px;text-align:left;vertical-align:top}
-.doc thead th{background:var(--form-wash);color:var(--form);font-weight:600;font-size:.75rem}
-.doc img{display:block;max-width:100%;height:auto;margin:8px 0;border:1px solid var(--rule)}
-.doc hr{border:0;border-top:1px solid var(--rule);margin:16px 0}
+/* 表は横に流す枠(viewer.js が .tbl で包む。本文の面の中なので枠線は引かない)の中で、縦の線を引かず行の下の線だけで区切る */
+.doc .tbl{margin:8px 0;overflow-x:auto}
+.doc .tbl:focus-visible{outline-offset:-2px}
+.doc table{border-collapse:collapse;font-size:.8125rem;line-height:1.55}
+.doc .tbl>table{min-width:100%}
+.doc th,.doc td{padding:6px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+.doc th:not([align]){text-align:left}
+.doc thead th{background:var(--surface-2);color:var(--ink-2);font-weight:600;font-size:.75rem;white-space:nowrap;border-bottom-color:var(--rule-strong)}
+.doc tbody tr:last-child>*{border-bottom:0}
+.doc img{display:block;max-width:100%;height:auto;margin:8px 0;border:1px solid var(--rule);border-radius:var(--r-ctl)}
+.doc hr{border:0;border-top:1px solid var(--rule);margin:20px 0}
 .doc small{font-size:.75rem;color:var(--ink-3)}
-.doc details{margin:8px 0;padding:4px 10px;border:1px solid var(--rule)}
-.doc summary{color:var(--form)}
-@media (max-width:720px){.doc{padding:12px}}
+/* 畳んだ中身(記録の details)。開閉の印はブラウザの既定の三角ではなく、atlas.html と同じ山形(viewer.js が summary の先頭に足す) */
+.doc details{margin:8px 0;padding:4px 12px;border:1px solid var(--rule);border-radius:var(--r-ctl)}
+.doc details[open]{padding-bottom:8px}
+.doc summary{display:block;padding:3px 0;min-height:28px;color:var(--accent);list-style:none}
+.doc summary::-webkit-details-marker{display:none}
+/* atlas.html の summary.disc と同じ向き: 閉じているときは右、開くと下 */
+.doc summary>.chev{margin-right:6px;transform:rotate(-90deg);transition:transform var(--dur-fast,150ms) var(--ease-out,ease-out)}
+.doc details[open]>summary>.chev{transform:none}
+@media (max-width:720px){.doc{padding:14px 12px}}

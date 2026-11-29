@@ -293,7 +293,12 @@ describe('本番の置き方: 設定のフォルダ(AtlasSettings)を使い、�
       expect(t.status, JSON.stringify(t.body)).toBe(200);
       expect(existsSync(sharedTurns)).toBe(true);
       expect(existsSync(join(root.out, 'turn-judgments.json'))).toBe(false);
-      expect((await api<{ judged: number }>(url, token, 'api/jobs/judge-preview')).body.judged).toBe(2);
+      // 判定の件数も設定のフォルダの判定から数える(前の版の形で取り込んだ判定は、版の記録なし)
+      const pv = (await api<{ eligible: number; judged: number; pending: number; reasons: Record<string, number> }>(url, token, 'api/jobs/judge-preview')).body;
+      expect(pv.reasons.current + pv.reasons.stale + pv.reasons.continued).toBe(0);
+      expect(pv.judged).toBe(pv.reasons.noVersion);
+      expect(pv.reasons.noVersion + pv.reasons.unjudged).toBe(pv.eligible);
+      expect(pv.reasons.unjudged).toBeLessThan(pv.eligible);
     } finally {
       await opened.stop();
     }
@@ -314,8 +319,10 @@ describe('本番の置き方: 設定のフォルダ(AtlasSettings)を使い、�
       expect(data.judgments).toMatchObject({ available: true });
       expect(data.sessions.find((s) => s.id === S_FIX)?.judgment).toMatchObject({ taskSummary: '2 回目' });
       expect(data.turnJudgments).toMatchObject({ available: true, items: 1 });
-      // 画面の判定済みの数も、共有の置き場から数える(人のフォルダにあるのは S_FIX・S_MULTI)
-      expect((await api<{ judged: number }>(person.url, person.token, 'api/jobs/judge-preview')).body.judged).toBe(2);
+      // 画面の判定の件数も、共有の置き場から数える(人のフォルダにあるのは S_FIX・S_MULTI。前の版の形で取り込んだ判定は、版の記録なし)
+      const pv = (await api<{ judged: number; reasons: Record<string, number> }>(person.url, person.token, 'api/jobs/judge-preview')).body;
+      expect(pv.judged).toBe(pv.reasons.noVersion);
+      expect(pv.reasons.noVersion + pv.reasons.unjudged).toBeGreaterThanOrEqual(2);
     } finally {
       await person.stop();
     }
@@ -370,7 +377,7 @@ describe('本番の置き方: 設定のフォルダ(AtlasSettings)を使い、�
     await writeFile(reply, effortReply([S_FIX], 'CLI で取り込み'));
     const imp = atlas(['judge', 'import', reply, '--out', out2, '--settings', settings2]);
     expect(imp.status, imp.out).toBe(0);
-    expect(imp.out).toContain(`judge import: 1 件を取り込みました(既存の上書き 0 件、取り込み元の重複 0 件)→ ${join(settings2, 'judgments.json')}`);
+    expect(imp.out).toContain(`judge import: 工数 1 件・依頼 0 件を取り込みました(既存の上書き 工数 0 件・依頼 0 件、取り込み元の重複 0 件)→ ${join(settings2, 'judgments.json')}`);
     expect(imp.out).toMatch(/export: /);
     expect((await embedded(out2)).sessions.find((s) => s.id === S_FIX)?.judgment).toMatchObject({ taskSummary: 'CLI で取り込み' });
   }, 600_000);

@@ -93,16 +93,16 @@ describe('網羅チェック', () => {
           '.ptr{cursor:pointer}.hov:hover{background:#eee}.ul{text-decoration:underline}',
       ),
     );
-    // atlas.html の本文のタブ: 隠れたタブ(hidden)の中だけにある不備も、そのタブを開いた状態で見つける(レイアウトの検査も)
+    // atlas.html の本文のタブ(目次のタブで切り替える): 隠れたタブ(hidden)の中だけにある不備も、そのタブを開いた状態で見つける(レイアウトの検査も)
     await writeFile(
       join(dir, 'atlas.html'),
       page(
-        '<nav data-testid="report-tabs" aria-label="タブ"><a href="#" aria-current="page">概況</a> <a href="#tab=breakdown">内訳</a></nav>' +
+        '<nav class="toc" aria-label="タブ"><a href="#" aria-current="page" data-testid="toc-tab-overview">概況</a> <a href="#tab=breakdown" data-testid="toc-tab-breakdown">内訳</a></nav>' +
           '<div data-tab-panel="overview"><p>表の中身</p></div>' +
           '<div data-tab-panel="breakdown" hidden><p class="ptr3">隠れたタブの押せそうな字</p><div class="wide3">隠れたタブではみ出す</div></div>' +
-          '<script>for (const a of document.querySelectorAll("[data-testid=report-tabs] a")) a.addEventListener("click", (e) => { e.preventDefault();' +
+          '<script>for (const a of document.querySelectorAll("nav.toc a")) a.addEventListener("click", (e) => { e.preventDefault();' +
           ' const t = a.getAttribute("href") === "#" ? "overview" : "breakdown";' +
-          ' for (const x of document.querySelectorAll("[data-testid=report-tabs] a")) x.toggleAttribute("aria-current", x === a), x === a && x.setAttribute("aria-current", "page");' +
+          ' for (const x of document.querySelectorAll("nav.toc a")) x.toggleAttribute("aria-current", x === a), x === a && x.setAttribute("aria-current", "page");' +
           ' for (const p of document.querySelectorAll("[data-tab-panel]")) p.hidden = p.dataset.tabPanel !== t; });</script>',
         'a{display:inline-block;padding:8px}.ptr3{cursor:pointer}.wide3{width:2000px}',
       ),

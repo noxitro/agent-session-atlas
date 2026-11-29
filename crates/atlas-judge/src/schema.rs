@@ -89,6 +89,13 @@ pub struct JudgmentItem {
     /// この項目を誰が判定したか(ツールが付ける。LLM の出力には不要)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judge: Option<JudgeMeta>,
+    /// 判定の指示の版(atlas_core::judge_basis::RUBRIC_VERSION)。取り込むときに束の manifest.json から付ける(LLM の返答からは取らない)。
+    /// 前の版の atlas が取り込んだ判定には無い(版の記録なし)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubric_version: Option<i64>,
+    /// 束を作ったときのセッションの状態(判定の後に続いたかを決める)。rubric_version と同じく manifest.json から付ける
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<atlas_core::judge_basis::JudgeBasis>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -316,6 +323,8 @@ pub fn validate_judgment_item(v: &Value, path: &str) -> Result<JudgmentItem, Jud
             model: j.get("model").and_then(Value::as_str).map(str::to_string),
             ran_at: j["ranAt"].as_str().unwrap_or("").to_string(),
         }),
+        rubric_version: atlas_core::judge_basis::parse_rubric_version(x.get("rubricVersion")),
+        basis: atlas_core::judge_basis::parse_basis(x.get("basis")),
     })
 }
 

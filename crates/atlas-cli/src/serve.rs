@@ -16,7 +16,7 @@ mod http;
 #[cfg(test)]
 mod tests;
 
-use crate::chat_parts::{judged_session_ids, judged_turn_keys, list_chat_parts, ChatParts, ChatTarget};
+use crate::chat_parts::{judged_turn_keys, list_chat_parts, ChatParts, ChatTarget};
 use crate::config::{default_config_path, load_config, modify_config, parse_config, parse_upload_root, update_config, ConfigEdit};
 use crate::folders::{check_folder, folders_root_of, forget_folder, is_read_only_view, list_folder_states, list_folders, open_folder_report, FolderContext, FolderError};
 use crate::jobs::{parse_job_request, running_job_in, FullCtx, JobRunner, JobRunnerOptions, RunFullFn, SpawnFn};
@@ -306,6 +306,9 @@ struct SessionEntry {
     has_text: bool,
     /// タスクの表の、工数のほかの列(人数・主なモデル・摩擦)に使う値(依頼ごとの判定は、GET /api/tasks のときに足す)
     extra: atlas_report::tasks::extras::SessionExtra,
+    /// 判定し直すかを決める今の状態(sessions.json の updatedAt と turns。atlas_core::judge_basis)
+    updated_at: Option<String>,
+    record_turns: i64,
 }
 
 /// sessions.json の id → 表題と判定の対象か(本文は持たない)。集計元の形(読むだけの画面かを決める)も持つ
@@ -1059,7 +1062,9 @@ impl Server {
             let prompt_text = r.get("firstUserMessage").and_then(Value::as_str).into_iter().chain(r.get("analysis").and_then(|a| a.get("requests")).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str));
             let has_text = atlas_report::tasks::links::has_text(r.get("name").and_then(Value::as_str).unwrap_or(""), &prompt_text.collect::<Vec<_>>().join("\n"));
             let extra = atlas_report::tasks::extras::SessionExtra::from_value(r);
-            ids.insert(id, SessionEntry { title: if name.is_empty() { "(名前なし)".into() } else { name.to_string() }, eligible, turns, start_ms, active_ms, empty, has_text, extra });
+            let updated_at = r.get("updatedAt").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+            let record_turns = r.get("turns").and_then(Value::as_f64).map_or(0, |t| t as i64);
+            ids.insert(id, SessionEntry { title: if name.is_empty() { "(名前なし)".into() } else { name.to_string() }, eligible, turns, start_ms, active_ms, empty, has_text, extra, updated_at, record_turns });
         }
         let layout = file.get("source").and_then(|s| s.get("layout")).and_then(Value::as_str).map(str::to_string);
         let ix = Arc::new(SessionIndex { ids, layout });
@@ -1669,21 +1674,32 @@ impl Server {
         }))
     }
 
-    /// 工数の判定の件数: 依頼の記録があるセッションのうち judgments.json に無いもの
+    /// 判定(工数と依頼ごと)の件数: 依頼の記録があるセッションを、次の束に入れるか(atlas_core::judge_basis::need_of。bundle --unjudged と同じ決め方)で数える。
+    /// pending は入れるセッション(未判定・版が古い・判定の後に続いた)、reasons は理由ごとの数(版の記録なし・今の版も)
     fn judge_preview(&self) -> R<Map<String, Value>> {
-        let Some(ix) = self.session_index()? else { return Ok(obj(json!({ "eligible": 0, "judged": 0, "pending": 0 }))) };
-        let judged = judged_session_ids(&self.judgments).map_err(|e| HttpError::new(409, format!("{e:#}")))?;
-        let (mut eligible, mut done) = (0, 0);
+        let zero = || obj(json!({ "eligible": 0, "judged": 0, "pending": 0, "reasons": { "unjudged": 0, "stale": 0, "continued": 0, "noVersion": 0, "current": 0 } }));
+        let Some(ix) = self.session_index()? else { return Ok(zero()) };
+        let marks = atlas_judge::judge_bundle::read_marks(&self.judgments, &self.turn_judgments).map_err(|e| HttpError::new(409, format!("{e:#}")))?;
+        let mut reasons: IndexMap<String, i64> = ["unjudged", "stale", "continued", "noVersion", "current"].iter().map(|k| (k.to_string(), 0)).collect();
+        let (mut eligible, mut pending) = (0, 0);
         for (id, x) in &ix.ids {
             if !x.eligible {
                 continue;
             }
             eligible += 1;
-            if judged.contains(id) {
-                done += 1;
+            let now = atlas_core::judge_basis::SessionNow {
+                updated_at: x.updated_at.as_deref(),
+                turns: x.record_turns,
+                main_turns: x.turns.min(atlas_judge::turn_bundle::MAX_TURNS),
+                text_available: Some(atlas_judge::judge_bundle::text_available(&self.out_dir.join("snapshot"), id)),
+            };
+            let need = atlas_judge::judge_bundle::need_for(&now, id, &marks);
+            *reasons.entry(need.key().to_string()).or_insert(0) += 1;
+            if need.included() {
+                pending += 1;
             }
         }
-        Ok(obj(json!({ "eligible": eligible, "judged": done, "pending": eligible - done })))
+        Ok(obj(json!({ "eligible": eligible, "judged": eligible - pending, "pending": pending, "reasons": reasons })))
     }
 
     /// 依頼ごとの判定の件数(依頼ごとの記録がある依頼のうち、turn-judgments.json に無いもの)
@@ -1776,8 +1792,22 @@ impl Server {
                 return Err(HttpError::new(405, "この方法では使えません"));
             }
             let body = self.read_json_body(req, IMPORT_BODY_MAX)?;
-            let text = match body.get("text") {
-                Some(Value::String(t)) if !js::trim(t).is_empty() => t.clone(),
+            // 工数と依頼ごとの判定は、結果のファイルをいくつか選んで取り込める({ files: [{ name, text }] })
+            let files: Option<Vec<atlas_judge::reply_import::ReplySource>> = match body.get("files") {
+                None => None,
+                Some(Value::Array(a)) if target == ChatTarget::Effort && !a.is_empty() => Some(
+                    a.iter()
+                        .map(|f| match (f.get("name").and_then(Value::as_str), f.get("text").and_then(Value::as_str)) {
+                            (Some(n), Some(t)) => Ok(atlas_judge::reply_import::ReplySource { label: Some(n.to_string()), text: t.to_string() }),
+                            _ => Err(HttpError::new(400, "files は { name, text } の並びです")),
+                        })
+                        .collect::<R<Vec<_>>>()?,
+                ),
+                Some(_) => return Err(HttpError::new(400, "files は工数と依頼ごとの判定の、{ name, text } の並びです")),
+            };
+            let text = match (body.get("text"), &files) {
+                (_, Some(_)) => String::new(),
+                (Some(Value::String(t)), None) if !js::trim(t).is_empty() => t.clone(),
                 _ => return Err(HttpError::new(400, "返答を貼り付けてください")),
             };
             if self.jobs.running() {
@@ -1789,6 +1819,8 @@ impl Server {
             let ids = self.session_index()?;
             // 取り込みで除いたもの(候補に無い ID・上限を超えた ID)と、書かなかったセッションの知らせ(画面に出す)
             let mut notices: Vec<String> = Vec::new();
+            // 工数と依頼ごとの判定で、取り込んだ工数・依頼の数と、取り込んだファイルの数
+            let mut effort_detail: Option<Value> = None;
             let r: anyhow::Result<(usize, usize, usize, Vec<String>, usize)> = if target == ChatTarget::Tasks {
                 // 画面の手動の紐づけ(同じプロセス)とも重ならないよう、紐づけを書く間はタスクのロックも持つ
                 let _g = lock(&self.tasks_lock);
@@ -1815,16 +1847,35 @@ impl Server {
                     Ok((r.imported, r.overwritten, 0, r.unknown, r.total))
                 })()
             } else {
-                let known: Option<HashSet<String>> = ids.as_ref().map(|ix| ix.ids.keys().cloned().collect());
-                atlas_judge::judgments_io::import_judgments_text(&text, &self.judgments, atlas_judge::judgments_io::ImportOptions { known_ids: known.as_ref(), now: None, label: None })
-                    .map(|r| {
-                        // llm-wiki のページごとの判定の一部を捨てた(そのページは未判定)
-                        for n in &r.notes {
-                            (self.log)(&format!("judge import(画面): 注意 {n}"));
+                // 工数と依頼ごとの判定(今の束)。前の版の束への返答(工数だけ・依頼ごとだけ)も読む。版と基準は今の束の manifest.json から付ける
+                (|| {
+                    let known: Option<HashSet<String>> = ids.as_ref().map(|ix| ix.ids.keys().cloned().collect());
+                    let by: Option<HashMap<String, usize>> = ids.as_ref().map(|ix| ix.ids.iter().map(|(id, x)| (id.clone(), x.turns)).collect());
+                    let bundle = self.out_dir.join("bundle");
+                    let manifest = if atlas_judge::judge_bundle::manifest_version(&bundle) == Some(atlas_judge::judge_bundle::JUDGE_MANIFEST_VERSION) { Some(atlas_judge::judge_bundle::read_judge_manifest(&bundle)?) } else { None };
+                    let configured = crate::config::phase_names_in(self.settings_dir.as_deref())?;
+                    let mut phases: Vec<String> = manifest.as_ref().map(|m| m.phases.clone()).unwrap_or_default();
+                    for x in atlas_judge::turn_bundle::turn_import_phases(&self.out_dir.join("turn-bundle"), &configured) {
+                        if !phases.contains(&x) {
+                            phases.push(x);
                         }
-                        notices.extend(r.notes.iter().cloned());
-                        (r.imported, r.overwritten, r.duplicates, r.unknown_ids, r.total)
-                    })
+                    }
+                    let sources = files.clone().unwrap_or_else(|| vec![atlas_judge::reply_import::ReplySource { label: None, text: text.clone() }]);
+                    let r = atlas_judge::reply_import::import_replies(
+                        &sources,
+                        atlas_judge::reply_import::ReplyImportOptions { judgments: &self.judgments, turn_judgments: &self.turn_judgments, phases: &phases, manifest: manifest.as_ref(), known_ids: known.as_ref(), turns_by_session: by.as_ref(), now: None },
+                    )?;
+                    let lines = atlas_judge::reply_import::import_lines("judge import(画面)", &r, &self.judgments, &self.turn_judgments);
+                    for l in &lines {
+                        (self.log)(l);
+                    }
+                    // 画面には 1 行目(取り込んだ数)を除いた知らせを、先頭の名前を外して出す
+                    notices.extend(lines.iter().skip(1).map(|l| l.trim_start_matches("judge import(画面): 注意 ").to_string()));
+                    effort_detail = Some(json!({ "sessions": r.sessions, "turns": r.turns, "files": sources.len() }));
+                    let mut unknown = r.unknown_ids.clone();
+                    unknown.extend(r.unknown_turns.iter().cloned());
+                    Ok((r.imported(), r.overwritten(), r.duplicates, unknown, r.sessions_total))
+                })()
             };
             let (imported, overwritten, duplicates, unknown_ids, total) = match r {
                 Ok(r) => r,
@@ -1836,15 +1887,17 @@ impl Server {
                     return Err(import_error(&e));
                 }
             };
-            if target != ChatTarget::Tasks {
-                let file = if target == ChatTarget::Turns { &self.turn_judgments } else { &self.judgments };
-                (self.log)(&format!("{}(画面): {imported} 件を取り込みました(既存の上書き {overwritten} 件)→ {}", target.import_command(), file.display()));
+            if target == ChatTarget::Turns {
+                (self.log)(&format!("{}(画面): {imported} 件を取り込みました(既存の上書き {overwritten} 件)→ {}", target.import_command(), self.turn_judgments.display()));
             }
             let parts = self.parts_json(target)?;
             // タスクの紐づけでは、kept に書かなかった数(手動か前の LLM の紐づけがあった)を返す
             let mut body = json!({ "imported": imported, "overwritten": if target == ChatTarget::Tasks { 0 } else { overwritten }, "duplicates": duplicates, "unknownIds": unknown_ids, "total": total, "notices": notices, "parts": parts });
             if target == ChatTarget::Tasks {
                 body["kept"] = json!(overwritten);
+            }
+            if let Some(d) = effort_detail {
+                body["detail"] = d;
             }
             return Ok(send_json(200, &body));
         }

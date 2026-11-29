@@ -12,7 +12,7 @@ use crate::config::phase_names_in;
 use anyhow::{anyhow, bail, Result};
 use atlas_judge::backends::copilot_cli::mkdtemp;
 use atlas_judge::backends::proc::hide_window;
-use atlas_judge::judgments_io::{import_judgments_text, ImportOptions};
+use atlas_judge::reply_import::{import_lines, import_replies, ReplyImportOptions, ReplyImportResult, ReplySource};
 use atlas_judge::schema::JudgmentValidationError;
 use atlas_judge::turn_bundle::turn_import_phases;
 use atlas_judge::turn_schema::{import_turn_judgments_text, TurnImportOptions};
@@ -227,6 +227,23 @@ pub struct M365Summary {
     pub stopped: bool,
 }
 
+/// 工数と依頼ごとの判定の返答を取り込む(版と基準は今の束の manifest.json から付ける。前の版の束なら付けない)
+fn effort_import(p: &M365Paths, text: &str, name: &str, known_ids: &HashSet<String>, tbs: &std::collections::HashMap<String, usize>) -> Result<ReplyImportResult> {
+    let dir = p.out.join(ChatTarget::Effort.dir_name());
+    let manifest = if atlas_judge::judge_bundle::manifest_version(&dir) == Some(atlas_judge::judge_bundle::JUDGE_MANIFEST_VERSION) { Some(atlas_judge::judge_bundle::read_judge_manifest(&dir)?) } else { None };
+    let configured = phase_names_in(p.settings.as_deref())?;
+    let mut phases: Vec<String> = manifest.as_ref().map(|m| m.phases.clone()).unwrap_or_default();
+    for x in turn_import_phases(&p.turn_bundle, &configured) {
+        if !phases.contains(&x) {
+            phases.push(x);
+        }
+    }
+    import_replies(
+        &[ReplySource { label: Some(name.to_string()), text: text.to_string() }],
+        ReplyImportOptions { judgments: &p.judgments, turn_judgments: &p.turn_judgments, phases: &phases, manifest: manifest.as_ref(), known_ids: Some(known_ids), turns_by_session: Some(tbs), now: None },
+    )
+}
+
 /// pause はやり直す前に待つ(テストでは待たない)
 pub fn run_m365_judge(p: &M365Paths, o: &M365Options, log: &dyn Fn(&str), driver: M365Driver<'_>, windows: bool, pause: &dyn Fn(Duration)) -> Result<M365Summary> {
     if !windows {
@@ -310,7 +327,8 @@ pub fn run_m365_judge(p: &M365Paths, o: &M365Options, log: &dyn Fn(&str), driver
         std::fs::write(&reply, &text)?;
         let r = match o.target {
             ChatTarget::Turns => import_turn_judgments_text(&text, &p.turn_judgments, TurnImportOptions { phases: &phases, turns_by_session: Some(&tbs), now: None, backend: None, model: None }).map(|r| (r.imported, r.overwritten, Vec::new())),
-            ChatTarget::Effort => import_judgments_text(&text, &p.judgments, ImportOptions { known_ids: Some(&known_ids), label: Some(name.clone()), now: None }).map(|r| (r.imported, r.overwritten, r.notes)),
+            // 工数と依頼ごとの判定(今の束)。前の版の束(工数だけ)への返答も同じ取り込みで読む
+            ChatTarget::Effort => effort_import(p, &text, &name, &known_ids, &tbs).map(|r| (r.imported(), r.overwritten(), import_lines("m365", &r, &p.judgments, &p.turn_judgments).into_iter().skip(1).map(|l| l.trim_start_matches("m365: 注意 ").to_string()).collect())),
             // 手動と、前に LLM で決めた紐づけは書かない(その知らせを注意に出す)
             ChatTarget::Tasks => crate::commands::tasks::import_task_links_text(&text, &p.notes, &p.out.join(o.target.dir_name())).map(|r| {
                 let mut notes = r.notes.clone();
