@@ -5,7 +5,7 @@ use crate::failure_stats::{thresholds as T, AgentStat, Count, FailureStats, Grou
 use crate::format::{date_time_n, int_n, truncate};
 use crate::html::esc;
 use crate::insights::{clean_heading, VersionMeta};
-use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, NavLink, PageNavOptions, NAV_JS};
+use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, NavLink, PageNavOptions, NAV_JS, STATIC_CSS};
 use crate::viewer::asset_folder;
 use atlas_core::failure_ledger::MAX_ROWS;
 use atlas_core::js::{self, JsMap};
@@ -178,7 +178,7 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
     } else {
         vec![plain("#f-overview", "対象")]
     };
-    let nav = PageNavOptions { crumb_href: "atlas.html".into(), crumb_label: "← レポートに戻る".into(), toc_label: "失敗の台帳の集計の節".into(), groups: vec![NavGroup { title: None, items }], links };
+    let nav = PageNavOptions { crumb_href: "atlas.html".into(), crumb_label: "レポートに戻る".into(), toc_label: "失敗の台帳の集計の節".into(), groups: vec![NavGroup { title: None, items }], links };
     let sess = |id: &str| format!("<a href=\"sessions/{}.html\">{}</a>", esc(&asset_folder(id)), esc(&(o.session_name)(id)));
 
     // 対象
@@ -371,7 +371,7 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
     let body = if any { format!("{overview}\n{next}\n{groups}\n{tools}\n{mcp}\n{agents}\n{skills}\n{instructions}") } else { format!("{overview}\n<p class=\"note\">失敗の台帳のあるセッションがありません。atlas.bat で集計し直すと、失敗と拒否が 1 件ずつ記録されます。</p>") };
     format!(
         "{head}<body>\n{top}\n<div class=\"shell\">\n{rail}\n<div class=\"content\">\n<main class=\"wrap\">\n<div class=\"title\"><h1>失敗の台帳の集計</h1><p class=\"lead\">ツールの失敗と拒否を 1 件ずつ残した記録(失敗の台帳)を、ツール・MCP サーバー・エージェント・skill・指示文の版ごとに数えています。LLM は使わず、決まった規則で集計しています。レポートに入れた記録のうち、失敗の台帳のあるセッション {n} 件で計算しています(レポートの画面の絞り込みは掛かりません)。生成 {at}。</p></div>\n{body}\n</main>\n<footer class=\"wrap page-foot\"><p>1 件ごとの中身は、セッションの詳細ページの「失敗と拒否(1 件ごと)」と、<code>out/tables/failures.csv</code>(SQLite の <code>failures</code> 表)にあります。このページと同じ集計は <a href=\"{FAILURES_JSON}\">{FAILURES_JSON}</a> に書いています。</p></footer>\n</div>\n</div>\n<script>{NAV_JS}</script>\n</body>\n</html>\n",
-        head = page_head(o.code, "失敗の台帳の集計 | Copilot Session Atlas", &format!("{}{CSS}", o.css)),
+        head = page_head(o.code, "失敗の台帳の集計 | Copilot Session Atlas", &format!("{}{STATIC_CSS}{CSS}", o.css)),
         top = render_top(&nav),
         rail = render_rail(&nav),
         n = int(c.with_ledger),

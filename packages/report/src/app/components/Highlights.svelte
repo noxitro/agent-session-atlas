@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import type { HighlightGroup } from '../../lib/highlights.ts';
   import Explain from './Explain.svelte';
 
@@ -28,7 +29,7 @@
                 <li>
                   <span class="text" id="hl-{g.kind}-{i}">{it.text}</span>
                   <!-- 同じ文言のリンクが並ぶので、どの項目の根拠かを項目の本文で補う -->
-                  <a class="go" href={it.href} aria-describedby="hl-{g.kind}-{i}">{it.linkLabel}<span class="arrow" aria-hidden="true"> →</span></a>
+                  <a class="go" href={it.href} aria-describedby="hl-{g.kind}-{i}">{it.linkLabel}<Icon name="arrow-right" class="trail" /></a>
                 </li>
               {/each}
             </ol>

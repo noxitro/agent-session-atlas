@@ -4,7 +4,7 @@
 use crate::format::date_time_n;
 use crate::glossary::{terms_by_group, GLOSSARY, GLOSSARY_GROUPS};
 use crate::html::esc;
-use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, PageNavOptions, NAV_JS};
+use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, PageNavOptions, NAV_JS, STATIC_CSS};
 
 pub const GLOSSARY_FILE: &str = "glossary.html";
 
@@ -23,7 +23,7 @@ pub struct GlossaryPageOptions<'a> {
 pub fn render_glossary_html(o: &GlossaryPageOptions<'_>) -> String {
     let nav = PageNavOptions {
         crumb_href: "atlas.html".into(),
-        crumb_label: "← レポートに戻る".into(),
+        crumb_label: "レポートに戻る".into(),
         toc_label: "用語の分類".into(),
         groups: vec![NavGroup {
             title: None,
@@ -57,7 +57,7 @@ pub fn render_glossary_html(o: &GlossaryPageOptions<'_>) -> String {
     }
     format!(
         "{head}<body>\n{top}\n<div class=\"shell\">\n{rail}\n<div class=\"content\">\n<main class=\"wrap\">\n<div class=\"title\"><h1>用語の説明</h1><p class=\"note\">このレポートを初めて読む人向けです。{n} 語を {g} つに分けて、各欄の数値がどの記録から来ていて、何を含み何を含まないかを書いています。</p></div>\n<div class=\"gbody\">{groups}</div>\n</main>\n<p class=\"sr-only\" role=\"status\" id=\"copy-status\"></p>\n<footer class=\"wrap page-foot\">Copilot Session Atlas が {at} に生成。</footer>\n</div>\n</div>\n<script>{NAV_JS}</script>\n<script>{COPY_JS}</script>\n</body>\n</html>\n",
-        head = page_head(o.code, "用語の説明 | Copilot Session Atlas", &format!("{}{GLOSSARY_CSS}", o.css)),
+        head = page_head(o.code, "用語の説明 | Copilot Session Atlas", &format!("{}{STATIC_CSS}{GLOSSARY_CSS}", o.css)),
         top = render_top(&nav),
         rail = render_rail(&nav),
         n = GLOSSARY.len(),

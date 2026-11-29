@@ -5,6 +5,7 @@
   import { tick } from 'svelte';
   import { foldersApi, type FolderCheck, type FolderEntry, type FolderList } from '../api.ts';
   import { dateTime } from '../../lib/format.ts';
+  import Icon from './Icon.svelte';
 
   let { token, disabled }: { token: string; disabled: boolean } = $props();
 
@@ -179,9 +180,10 @@
 
 <button type="button" class="btn open" {disabled} bind:this={opener} data-testid="folders-open" aria-haspopup="dialog" onclick={openDialog}>別のフォルダを開く…</button>
 
+<!-- 形は base.css の dialog.dlg(題と閉じるの行・中だけ縦に流れる本文・下の操作の行) -->
 <dialog
   bind:this={dlg}
-  class="folders-dialog"
+  class="dlg folders-dialog"
   aria-labelledby="folders-h"
   data-testid="folders-dialog"
   onclose={() => {
@@ -189,10 +191,11 @@
     opener?.focus();
   }}
 >
-  <div class="head">
+  <div class="dlg-head">
     <h2 id="folders-h">別のフォルダを開く</h2>
-    <button type="button" class="btn close" data-autofocus data-testid="folders-close" onclick={() => dlg?.close()}>閉じる</button>
+    <button type="button" class="btn dlg-close" data-autofocus data-testid="folders-close" aria-label="閉じる" title="閉じる" onclick={() => dlg?.close()}><Icon name="close" /></button>
   </div>
+  <div class="dlg-body">
   <p class="lead">
     この PC のセッションとは別に、選んだフォルダを集計して、新しいタブで開きます。アップロード先を選ぶと全員の分、その下の人のフォルダを選ぶとその人の分、プロジェクトのフォルダを選ぶとそのプロジェクトの分になります。集計の出力とメモは、フォルダごとに分けて置きます。
   </p>
@@ -206,7 +209,7 @@
         <p class="cur" data-testid="folders-current">
           この画面: <b>{list.current.name}</b>(<code translate="no">{list.current.path}</code>)。
           {#if list.local.status === 'open' && list.local.url}
-            <a href={list.local.url} target="_blank" rel="noopener" data-testid="folders-local">この PC のセッションを表示する</a>
+            <a href={list.local.url} target="_blank" rel="noopener" data-testid="folders-local">この PC のセッションを表示する<Icon name="external" class="trail" /><span class="sr-only">(新しいタブで開きます)</span></a>
           {:else}
             この PC のセッションは、atlas.bat を実行すると開きます。
           {/if}
@@ -261,7 +264,7 @@
                 </span>
                 <span class="ops">
                   {#if f.status === 'open' && f.url}
-                    <a href={f.url} target="_blank" rel="noopener" aria-label={`${f.name} を表示する(新しいタブ)`}>表示する</a>
+                    <a href={f.url} target="_blank" rel="noopener" aria-label={`${f.name} を表示する(新しいタブ)`}>表示する<Icon name="external" class="trail" /></a>
                   {:else if f.status === 'idle' || f.status === 'failed'}
                     <button type="button" class="link" disabled={!!busy} aria-label={`${f.name} を集計して開く`} onclick={() => open(f.path, `open-${f.key}`)}>{busy === `open-${f.key}` ? '始めています…' : f.status === 'failed' ? 'もう一度開く' : '集計して開く'}</button>
                   {/if}
@@ -279,41 +282,17 @@
       </section>
     </fieldset>
   {/if}
+  </div>
+  <!-- 集計して開くのは選んだフォルダの欄の中(主ボタン)。下の行は閉じるだけ -->
+  <div class="dlg-foot">
+    <button type="button" class="btn" data-testid="folders-done" onclick={() => dlg?.close()}>閉じる</button>
+  </div>
 </dialog>
 
 <style>
-  .folders-dialog {
-    width: min(44rem, calc(100vw - 32px));
-    max-height: calc(100vh - 32px);
-    overflow: auto;
-    overscroll-behavior: contain;
-    padding: 16px 20px 18px;
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--r-card);
-  }
-  .folders-dialog::backdrop {
-    background: rgba(14, 16, 20, 0.45);
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--rule);
-  }
-  h2 {
-    margin: 0;
-    font-size: 1rem;
-  }
-  .head .close {
-    flex: none;
-    min-height: 32px;
-  }
+  /* ダイアログの面・題の行・本文・下の行の形は base.css の dialog.dlg */
   .lead {
-    margin: 10px 0 0;
+    margin: 0;
     font-size: 0.8125rem;
     color: var(--ink-2);
     overflow-wrap: anywhere;

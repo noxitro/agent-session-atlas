@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { FAILURE_CAUSE_LABELS, sortedCauses, type FailureCauses } from '../../shared/tool-failure.ts';
   import { failureRate, unusedSkills, type UsageRanking } from '../../lib/aggregate.ts';
   import { compact, int, percent } from '../../lib/format.ts';
+  import Explain from './Explain.svelte';
 
   type Tab = 'tools' | 'mcp' | 'causes' | 'skills' | 'agents' | 'hooks' | 'instructions';
 
@@ -138,36 +140,54 @@
   const tabLabel = $derived(tabs.find((t) => t.key === tab)!.label);
   const total = $derived(tab === 'tools' ? usage.tools.length : tab === 'mcp' ? usage.mcp.length : tab === 'causes' ? usage.causes.length : tab === 'skills' ? usage.skills.length : tab === 'agents' ? usage.agents.length : tab === 'hooks' ? usage.hooks.length : usage.instructions.length);
 
+  /** 「読み方」に畳む続きがある種類か */
+  const hasMore = $derived(tab === 'tools' || tab === 'causes' || tab === 'skills' || tab === 'instructions');
+
   const unused = $derived(installed ? unusedSkills(installed.skills, usage.skills.map((s) => s.name)) : []);
   const disabled = $derived(new Set((installed?.disabled ?? []).map((n) => n.toLowerCase())));
 </script>
 
 <section class="section" id="usage" aria-labelledby="usage-h">
-  <div class="section-head">
+  <!-- 種類ごとの説明は最初の 1 文だけを見せ、続きは「読み方」に畳む(続きの無い種類では印を出さない)。
+       記録の欠けで数えていないもの(要因の記録が無い失敗)は、読み違えないよう畳まずに見せる -->
+  <div class="section-head" class:explained={hasMore}>
     <h2 id="usage-h">利用ランキング</h2>
     <div class="seg" role="group" aria-label="ランキングの種類">
       {#each tabs as t}
         <button type="button" aria-pressed={tab === t.key} onclick={() => (tab = t.key)}>{t.label}</button>
       {/each}
     </div>
-  </div>
-  <p class="lead">
-    {#if tab === 'tools'}
-      絞り込み後のツール呼び出しの多い順。MCP ツールはサーバーごとに 1 行にまとめています(「MCP」の印)。失敗率は(失敗 + 拒否)÷ 結果の記録がある回数です。
-    {:else if tab === 'mcp'}
-      MCP サーバー(tool.execution_start の mcpServerName)ごとの呼び出し数と、よく使ったツール。
-    {:else if tab === 'causes'}
-      ツールの失敗(拒否を除く)を、エラーの種類と文の 1 行目から決まった規則で分けた要因の多い順。右に、その要因で失敗したツール(MCP はサーバーの中のツール)を多い順に出します。エラーの文は、秘密らしい文字列を伏せて、失敗 1 件ごとの記録(sessions.json の失敗の台帳)に残しています。{#if failuresPage}ツール・エージェント・skill ごとの集計は<a href="failures.html">失敗の台帳の集計のページ</a>にあります(レポートに入れた記録の全体で計算し、この画面の絞り込みは掛かりません)。{/if}{#if usage.causesUnrecorded > 0}要因の記録が無い失敗 {int(usage.causesUnrecorded)} 回(以前の版で集計したセッション)は数えていません。{/if}
-    {:else if tab === 'skills'}
-      skill の呼び出し回数。「利用者が呼んだ」は skill.invoked の trigger が user-invoked のもの、「エージェントが呼んだ」は agent-invoked と skill ツールの呼び出しです。
-    {:else if tab === 'agents'}
-      サブエージェントの起動回数・失敗・使ったトークン(subagent.completed の totalTokens の和)。
-    {:else if tab === 'hooks'}
-      hook の種類(hookType)ごとの実行回数。
-    {:else}
-      指示ファイルが注入されたセッション数(ファイル別)。「(user)」はユーザー単位の指示ファイルです。
+    <p data-testid="usage-lead">
+      {#if tab === 'tools'}
+        絞り込み後のツール呼び出しの多い順。
+      {:else if tab === 'mcp'}
+        MCP サーバー(tool.execution_start の mcpServerName)ごとの呼び出し数と、よく使ったツール。
+      {:else if tab === 'causes'}
+        ツールの失敗(拒否を除く)を、エラーの種類と文の 1 行目から決まった規則で分けた要因の多い順。{#if usage.causesUnrecorded > 0}要因の記録が無い失敗 {int(usage.causesUnrecorded)} 回(以前の版で集計したセッション)は数えていません。{/if}
+      {:else if tab === 'skills'}
+        skill の呼び出し回数。
+      {:else if tab === 'agents'}
+        サブエージェントの起動回数・失敗・使ったトークン(subagent.completed の totalTokens の和)。
+      {:else if tab === 'hooks'}
+        hook の種類(hookType)ごとの実行回数。
+      {:else}
+        指示ファイルが注入されたセッション数(ファイル別)。
+      {/if}
+    </p>
+    {#if hasMore}
+      <Explain of="利用ランキング" testid="usage-explain">
+        {#if tab === 'tools'}
+          <p>MCP ツールはサーバーごとに 1 行にまとめています(「MCP」の印)。失敗率は(失敗 + 拒否)÷ 結果の記録がある回数です。</p>
+        {:else if tab === 'causes'}
+          <p>右に、その要因で失敗したツール(MCP はサーバーの中のツール)を多い順に出します。エラーの文は、秘密らしい文字列を伏せて、失敗 1 件ごとの記録(sessions.json の失敗の台帳)に残しています。{#if failuresPage}ツール・エージェント・skill ごとの集計は<a href="failures.html">失敗の台帳の集計のページ</a>にあります(レポートに入れた記録の全体で計算し、この画面の絞り込みは掛かりません)。{/if}</p>
+        {:else if tab === 'skills'}
+          <p>「利用者が呼んだ」は skill.invoked の trigger が user-invoked のもの、「エージェントが呼んだ」は agent-invoked と skill ツールの呼び出しです。</p>
+        {:else}
+          <p>「(user)」はユーザー単位の指示ファイルです。</p>
+        {/if}
+      </Explain>
     {/if}
-  </p>
+  </div>
 
   {#if tab === 'tools'}
     <div class="order">
@@ -200,7 +220,7 @@
 
   {#if total > 0}
     <details class="tableview">
-      <summary>全件を表で見る({int(total)} 件)</summary>
+      <summary class="disc"><Icon name="chevron" />全件を表で見る({int(total)} 件)</summary>
       <div class="table-scroll">
         {#if tab === 'tools'}
           <table class="ledger">
@@ -377,12 +397,6 @@
 
 <style>
   /* 種類ごとの説明と並べ方は面の上に置き、ランキングの棒だけを角の丸い面にする */
-  .lead {
-    margin: 0 0 8px;
-    max-width: 90ch;
-    font-size: 0.75rem;
-    color: var(--ink-2);
-  }
   .order {
     display: flex;
     gap: 8px;
@@ -431,19 +445,21 @@
     gap: 6px;
     min-width: 0;
   }
+  /* 棒の根元は直角、値の側の端だけ角 4px(記録の値なので濃い塗り) */
   .bar {
     display: block;
     height: 14px;
     min-width: 2px;
     background: var(--s1);
-    border-radius: 0 3px 3px 0;
+    border-radius: 0 var(--r-bar) var(--r-bar) 0;
   }
+  /* 失敗率は割合で、系列ではない。推定の色(橙)にも注意の色にも見えないよう、中立の濃い灰(記録)で塗る */
   .bar.rate {
-    background: var(--s2);
+    background: var(--ink-3);
   }
   .val {
     font-size: 0.75rem;
-    color: var(--ink-2);
+    color: var(--ink);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -494,6 +510,13 @@
     }
     .sub {
       grid-column: 1;
+    }
+  }
+  /* ハイコントラスト(forced-colors): 塗りが消えるので、棒は文字の色で塗る */
+  @media (forced-colors: active) {
+    .bar {
+      forced-color-adjust: none;
+      background: CanvasText;
     }
   }
 </style>

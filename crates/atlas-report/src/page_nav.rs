@@ -6,6 +6,7 @@
 //! 中の SCROLLERS(lib/scroll-focus.ts)と STALE_MESSAGE(lib/code-check.ts)も TS が埋めた値のまま)。ずれは cargo test が検出する。
 
 use crate::html::esc;
+use crate::icons::ARROW_LEFT;
 
 #[derive(Debug, Clone, Default)]
 pub struct NavItem {
@@ -54,7 +55,10 @@ pub struct PageNavOptions {
 
 const THEME_SEG: &str = include_str!("../assets/theme-seg.html");
 
-/// 別ウィンドウで開くリンクの印(見た目は ↗、読み上げは文で)
+/// 静的ページに共通の CSS(base.css の後、ページごとの CSS の前に置く)。字の記号の代わりの印・注意の枠・開いて読む面
+pub const STATIC_CSS: &str = include_str!("../assets/static.css");
+
+/// 別ウィンドウで開くリンクの印(見た目は icons.rs の NEW_WINDOW と同じ形の svg、読み上げは文で)
 pub const NEW_WINDOW_MARK: &str = include_str!("../assets/new-window-mark.html");
 
 /// 静的ページの動き(1 本にまとめて各ページに埋め込む)。中身の説明は page-nav.ts の NAV_JS のコメント
@@ -104,7 +108,7 @@ fn toc(o: &PageNavOptions) -> String {
 /// 768px 未満で見せる上部の帯(戻る・別ページへのリンク・配色)。768px 以上では CSS で隠し、同じ物をサイドバーに出す
 pub fn render_top(o: &PageNavOptions) -> String {
     format!(
-        "<header class=\"top\"><nav class=\"wrap\" aria-label=\"ページの移動\"><a class=\"crumb\" href=\"{}\">{}</a><div class=\"top-right\">{}{THEME_SEG}</div></nav></header>",
+        "<header class=\"top\"><nav class=\"wrap\" aria-label=\"ページの移動\"><a class=\"crumb\" href=\"{}\">{ARROW_LEFT}{}</a><div class=\"top-right\">{}{THEME_SEG}</div></nav></header>",
         esc(&o.crumb_href),
         esc(&o.crumb_label),
         if o.links.is_empty() { String::new() } else { format!("<ul class=\"top-links\">{}</ul>", links(&o.links)) }
@@ -114,7 +118,7 @@ pub fn render_top(o: &PageNavOptions) -> String {
 /// 目次の帯。768px 以上はサイドバー(戻る・目次・リンク・配色)、未満は目次行だけ(戻る等は CSS で隠す)
 pub fn render_rail(o: &PageNavOptions) -> String {
     format!(
-        "<div class=\"rail\"><div class=\"rail-in wrap\"><a class=\"crumb rail-crumb\" href=\"{}\">{}</a>{}{}<div class=\"rail-tools\">{THEME_SEG}</div></div></div>",
+        "<div class=\"rail\"><div class=\"rail-in wrap\"><a class=\"crumb rail-crumb\" href=\"{}\">{ARROW_LEFT}{}</a>{}{}<div class=\"rail-tools\">{THEME_SEG}</div></div></div>",
         esc(&o.crumb_href),
         esc(&o.crumb_label),
         toc(o),
@@ -144,7 +148,7 @@ mod tests {
     fn nav_shapes() {
         let o = PageNavOptions {
             crumb_href: "a.html".into(),
-            crumb_label: "← 戻る".into(),
+            crumb_label: "戻る".into(),
             toc_label: "目次".into(),
             groups: vec![NavGroup { title: Some("t".into()), items: vec![NavItem { href: "#x".into(), label: "X".into(), count: Some(3), count_label: Some("つの版".into()), show_count_label: true, lead: None }] }],
             links: vec![NavLink { href: "b.md".into(), label: "md".into(), download: false, new_window: true }],
@@ -153,6 +157,8 @@ mod tests {
         assert!(rail.contains("<span class=\"cnt\">3 つの版</span>"));
         assert!(rail.contains("target=\"_blank\" rel=\"noopener\">md<span class=\"ext\""));
         assert!(render_top(&o).starts_with("<header class=\"top\">"));
+        // 戻るの矢印は字ではなく印(svg)
+        assert!(rail.contains("<a class=\"crumb rail-crumb\" href=\"a.html\"><svg class=\"icon\"") && rail.contains("</svg>戻る</a>"), "{rail}");
         assert!(NAV_JS.contains("var SCROLLERS=\".table-scroll, blockquote.msg\""));
     }
 }

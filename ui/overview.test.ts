@@ -283,4 +283,34 @@ describe('概況の最初の節', () => {
       await page.setViewportSize({ width: 1440, height: 900 });
     }
   });
+
+  it('g. 1024px でも、1024×768 に主役の枠の全部、1024×900 に指標の 4 枚までが入る。上の帯は製品名の右から続けて流す', async () => {
+    try {
+      for (const [height, sel] of [
+        [768, '#effect .card'],
+        [900, '#overview .metrics'],
+      ] as const) {
+        await page.setViewportSize({ width: 1024, height });
+        await page.goto(fileUrl(html.ratio));
+        await effect().waitFor({ state: 'visible' });
+        await page.evaluate('window.scrollTo(0, 0)');
+        expect(await effect().getAttribute('data-state')).toBe('ratio');
+        const box = (await page.locator(sel).boundingBox())!;
+        expect(box.y + box.height, `${height} ${sel}`).toBeLessThanOrEqual(height);
+      }
+      // 上の帯: 生成日時などの 1 行は製品名と同じ行から始まる(製品名の下に別の行を立てない)
+      const h1 = (await page.locator('.mast-title h1').boundingBox())!;
+      const sub = await page.locator('.mast-sub').evaluate((el) => {
+        const r = el.getClientRects()[0];
+        return { x: r.x, y: r.y };
+      });
+      expect(sub.x).toBeGreaterThan(h1.x + h1.width);
+      expect(Math.abs(sub.y - h1.y)).toBeLessThan(12);
+      // タブの帯の上端は整数の px(タブを押して帯を上端へ送ったときにずれない)
+      const top = await page.getByTestId('report-tabs').evaluate((el) => el.getBoundingClientRect().top + (el.ownerDocument.defaultView?.scrollY ?? 0));
+      expect(Math.abs(top - Math.round(top))).toBeLessThan(0.01);
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+  });
 });

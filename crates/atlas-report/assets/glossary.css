@@ -1,11 +1,15 @@
 
+/* 用語の本文の幅: 説明の列が 75 字ほどで折り返す幅に抑える(広い画面で 1 行が長くなりすぎないように) */
+.gbody{max-width:calc(16em + 75ch + 32px)}
 .group{margin-top:32px}
 /* 表題の説明文と最初の分類の間も空ける */
 .group:first-child{margin-top:24px}
-.group .section-head p{max-width:none}
-dl.glossary{margin-top:10px}
-dl.glossary dt{scroll-margin-top:12px}
+.group .section-head p{max-width:75ch}
+dl.glossary dt{scroll-margin-top:12px;line-height:1.45}
+dl.glossary dd{line-height:1.65}
+/* リンクで開いた語(#id)は、今いる場所の淡いアクセントの地 */
 dl.glossary dt:target,dl.glossary dt:target+dd{background:var(--accent-wash)}
-dl.glossary .copy-link{display:block;min-height:24px;margin-top:2px;padding:0;border:0;background:none;color:var(--ink-2);font:inherit;font-size:.75rem;font-weight:400;cursor:pointer}
+/* 語の下の「リンクをコピー」: 控えめな文字のボタン(押す的は 24px 以上) */
+dl.glossary .copy-link{display:flex;align-items:center;min-height:24px;margin-top:4px;padding:0;border:0;background:none;color:var(--ink-2);font:inherit;font-size:.75rem;font-weight:400;cursor:pointer;text-underline-offset:3px}
 dl.glossary .copy-link:hover,dl.glossary .copy-link:focus-visible{color:var(--accent);text-decoration:underline}
-.gbody .missing-legend{margin:10px 0 0}
+.gbody .missing-legend{margin:0 0 12px;padding:10px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-card)}

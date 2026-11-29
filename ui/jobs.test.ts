@@ -311,9 +311,32 @@ describe('画面からの操作(Phase 14)', () => {
     // 選んだ方法はこのブラウザに覚える
     await page.getByTestId('job-judge').click();
     await page.getByTestId('chat-judge').waitFor({ state: 'visible' });
-    // 初期フォーカスは表題の横の「閉じる」で、開いたときは表題から見える
+    // 初期フォーカスは表題の横の「閉じる」で、開いたときは本文の先頭から見える
     expect(await page.evaluate<string | undefined>('document.activeElement?.dataset.testid')).toBe('judge-close');
-    expect(await dialog.evaluate((d) => d.scrollTop)).toBe(0);
+    expect(await page.getByTestId('judge-body').evaluate((d) => d.scrollTop)).toBe(0);
+    // 本文だけが縦に流れ、下まで流しても題の行の「閉じる」と下の行の「閉じる」は画面の中に見えたまま(狭い幅でも)
+    for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 700 }]) {
+      await page.setViewportSize(size);
+      await page.getByTestId('judge-body').evaluate((d) => (d.scrollTop = d.scrollHeight));
+      for (const id of ['judge-close', 'chat-close']) {
+        const box = (await page.getByTestId(id).boundingBox())!;
+        expect(box.y, `${size.width} ${id}`).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height, `${size.width} ${id}`).toBeLessThanOrEqual(size.height);
+        expect(Math.min(box.width, box.height), `${size.width} ${id}`).toBeGreaterThanOrEqual(24);
+      }
+      // ダイアログは画面の幅を越えない(横に流れない)
+      const d = (await dialog.boundingBox())!;
+      expect(d.x).toBeGreaterThanOrEqual(0);
+      expect(d.x + d.width).toBeLessThanOrEqual(size.width);
+      expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(size.width);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // 題の横の「閉じる」は印だけのボタン(名前は「閉じる」)。字の × は使わない
+    expect(await page.getByTestId('judge-close').getAttribute('aria-label')).toBe('閉じる');
+    expect(await page.getByTestId('judge-close').locator('svg.icon').count()).toBe(1);
+    expect((await page.getByTestId('judge-close').innerText()).trim()).toBe('');
+    // 主ボタンは 1 つまで
+    expect(await dialog.locator('.btn.primary:visible').count()).toBeLessThanOrEqual(1);
     await page.getByTestId('chat-close').click();
     await dialog.waitFor({ state: 'hidden' });
   });
@@ -509,8 +532,12 @@ describe('画面からの操作(Phase 14)', () => {
     const marks = page.locator('table.ledger [data-testid="turn-judge-state"]');
     await expect.poll(() => marks.count()).toBeGreaterThan(0);
     const texts = await marks.allInnerTexts();
-    for (const t of texts) expect(t).toMatch(/^(未判定|✓ 判定済み|判定 \d+ \/ \d+)$/);
+    for (const t of texts) expect(t.trim()).toMatch(/^(未判定|判定済み|判定 \d+ \/ \d+)$/);
     expect(texts.some((t) => t !== '未判定')).toBe(true);
+    // 済みの印は字の記号(✓)ではなく SVG のアイコン(言葉「判定済み」を必ず添える)
+    expect(texts.join('')).not.toContain('✓');
+    const done = marks.filter({ hasText: '判定済み' });
+    if (await done.count()) expect(await done.first().locator('svg.icon').count()).toBe(1);
     // 詳細ページ: 判定したかの札(読むだけ)と、採用・合わなかった点・工程(普段)の列が出る。判定を始めるボタンは無い
     const id = await page.evaluate<string>("JSON.parse(document.getElementById('atlas-data').textContent).sessions.find((s) => s.turnVerdicts && s.turnVerdicts.length).id");
     await page.goto(new URL(`sessions/${id}.html`, server.url).href);
@@ -518,7 +545,8 @@ describe('画面からの操作(Phase 14)', () => {
     await turns.waitFor({ state: 'visible' });
     expect(await turns.locator('thead').innerText()).toMatch(/採用\(LLM\)\s*合わなかった点\s*工程\(普段\)/);
     expect(await turns.locator('tbody').innerText()).toMatch(/そのまま採用|中身を修正して採用/);
-    expect(await page.getByTestId('judge-state-effort').innerText()).toMatch(/LLM 判定\(工数\)\s*(✓ 済み|未判定)/);
+    expect(await page.getByTestId('judge-state-effort').innerText()).toMatch(/LLM 判定\(工数\)\s*(済み|未判定)/);
+    expect(await page.getByTestId('judge-state-effort').innerText()).not.toContain('✓');
     expect(await page.getByTestId('judge-state-turns').innerText()).toMatch(/\d+ \/ \d+ 件/);
     // 記録の表示の操作は出る(サーバから開いた詳細ページ)が、判定の操作は出ない
     await page.locator('.session-ops').waitFor({ state: 'visible' });

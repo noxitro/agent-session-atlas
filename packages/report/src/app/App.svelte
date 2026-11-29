@@ -856,17 +856,27 @@
     padding-top: 12px;
     padding-bottom: 12px;
   }
-  /* タブの帯より上の行は、行の高さを整数の px にする(帯の上端が小数の位置になると、タブを押して帯を上端へ送ったときに 1px 未満ずれる) */
-  /* 行の高さは単位なし(文字を大きくしたときに表題と説明が重ならないように) */
+  /* 製品名と、生成日時・集計対象の 1 行は、続けて流して折り返す(製品名の右から始める)。
+     製品名の下に別の行を立てると、判定を取り込んだときの長い文で上の帯が 3 行になり、最初の 1 画面の主役と指標を押し下げるため。
+     タブの帯より上の行は、行の高さを整数の px にする(帯の上端が小数の位置になると、タブを押して帯を上端へ送ったときに 1px 未満ずれる)。
+     行の高さは字の大きさに比べた値にして(文字を大きくしたときに行が重ならないように)、字の段ごとに整数の px になる値を選ぶ */
+  .mast-title {
+    font-size: 0.75rem;
+    line-height: 1.6667;
+  }
   .mast-title h1 {
+    display: inline;
+    margin-right: 12px;
     font-size: 1rem;
     line-height: 1.25;
+    vertical-align: baseline;
   }
   .mast-sub {
-    margin: 2px 0 0;
+    display: inline;
+    margin: 0;
     color: var(--ink-2);
     font-size: 0.75rem;
-    line-height: 1.5;
+    line-height: 1.6667;
   }
   .mast-sub .nw {
     white-space: nowrap;

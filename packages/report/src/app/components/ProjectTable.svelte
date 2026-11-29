@@ -6,6 +6,7 @@
   import { MISMATCH_LABEL } from '../../shared/turns.ts';
   import { wikiStateShortNote, type WikiState } from '../../lib/wiki.ts';
   import SortMark from './SortMark.svelte';
+  import Explain from './Explain.svelte';
 
   let {
     rows,
@@ -106,6 +107,10 @@
     });
   });
   const visible = $derived(expanded ? sorted : sorted.slice(0, LIMIT));
+  /** セルの中に棒を添える列(大きさを比べる数の列。日時・名前・割合の列には添えない) */
+  const BAR_KEYS: ReadonlySet<Key> = new Set<Key>(['sessions', 'input', 'output', 'tools', 'lines', 'skills', 'agents', 'hooks', 'instructions', 'wiki', 'friction', 'active', 'human', 'vjudged']);
+  /** 棒の物差し(並べ替えている列の、全行(畳んだ行も)の最大) */
+  const barMax = $derived(BAR_KEYS.has(sortKey) ? Math.max(0, ...rows.map((b) => value[sortKey](b) as number)) : 0);
 
   function sortBy(k: Key): void {
     if (sortKey === k) asc = !asc;
@@ -176,16 +181,22 @@
 </script>
 
 <section class="section" id={t.id} aria-labelledby="{t.id}-h">
-  <div class="section-head">
+  <!-- 説明は最初の 1 文(件数と、名前を押すと絞り込むこと)だけを見せ、列の読み方は「読み方」に畳む。
+       人の良し悪しの比較に使えないことの但し書きは、読み違いを防ぐため畳まずに見せる -->
+  <div class="section-head explained">
     <h2 id="{t.id}-h">{t.heading}</h2>
     {#if kind === 'person'}
-      <p>
-        {int(rows.length)} 人。送り先のフォルダ(<code>&lt;人&gt;/&lt;プロジェクト&gt;</code>)の、人のフォルダの名前ごとの内訳です。名前を押すとその人に絞り込みます(列見出しで並べ替え)。列の読み方は下の「プロジェクト別」と同じです。人のフォルダの下に無いセッションは「不明」にまとめています。{#if showVerdicts}<span data-testid="people-verdict-note">判定した依頼・採用率・直しの割合・合わなかった点(最多)は、依頼ごとの判定(LLM の推定)から数えたもので、採用率と直しの割合は判定できた作業の依頼に対する割合です(判定できた作業の依頼が {VERDICT_RATE_MIN_TURNS} 件未満なら「—」。合わなかった点は判定した依頼が {VERDICT_RATE_MIN_TURNS} 件未満なら「—」)。推定人手工数とは別の列で、1 つの点数にしません。依頼の難しさや工程の構成が人ごとに違うので、人の良し悪しの比較には使えません。</span>{/if}
-      </p>
+      <p>{int(rows.length)} 人。送り先のフォルダ(<code>&lt;人&gt;/&lt;プロジェクト&gt;</code>)の、人のフォルダの名前ごとの内訳です。</p>
+      {#if showVerdicts}<p data-testid="people-verdict-note">判定した依頼・採用率・直しの割合・合わなかった点(最多)は、依頼ごとの判定(LLM の推定)から数えたもので、採用率と直しの割合は判定できた作業の依頼に対する割合です(判定できた作業の依頼が {VERDICT_RATE_MIN_TURNS} 件未満なら「—」。合わなかった点は判定した依頼が {VERDICT_RATE_MIN_TURNS} 件未満なら「—」)。推定人手工数とは別の列で、1 つの点数にしません。依頼の難しさや工程の構成が人ごとに違うので、人の良し悪しの比較には使えません。</p>{/if}
+      <Explain of="人別" testid="people-explain">
+        <p>名前を押すとその人に絞り込みます(列見出しで並べ替え)。列の読み方は下の「プロジェクト別」と同じです。人のフォルダの下に無いセッションは「不明」にまとめています。</p>
+      </Explain>
     {:else}
-      <p>
-        {int(rows.length)} プロジェクト。名前を押すとそのプロジェクトに絞り込みます(列見出しで並べ替え)。{wikiNote ? '指示の列' : '指示・wiki の列'}は「該当セッション数 / セッション数」、入力トークン・変更行の下の小さい分数は「記録のあるセッション数 / セッション数」(合計はその記録のあるセッションだけのもの)。リポジトリ名の記録が無いものは git のリモート(owner/repo)で束ね、ホーム・一時フォルダ・atlas の判定実行はそれぞれ 1 つにまとめています。
-      </p>
+      <p>{int(rows.length)} プロジェクト。名前を押すとそのプロジェクトに絞り込みます(列見出しで並べ替え)。</p>
+      <Explain of="プロジェクト別" testid="projects-explain">
+        <p>{wikiNote ? '指示の列' : '指示・wiki の列'}は「該当セッション数 / セッション数」、入力トークン・変更行の下の小さい分数は「記録のあるセッション数 / セッション数」(合計はその記録のあるセッションだけのもの)。リポジトリ名の記録が無いものは git のリモート(owner/repo)で束ね、ホーム・一時フォルダ・atlas の判定実行はそれぞれ 1 つにまとめています。</p>
+        <p>並べ替えている列には、値の大きさをセルの中の細い棒で添えます(全行で同じ物差し。推定人手工数は推定の描き方)。</p>
+      </Explain>
     {/if}
   </div>
   {#if wikiNote}<p class="wiki-off" data-testid="{t.id}-wiki-off">{wikiNote}</p>{/if}
@@ -202,6 +213,13 @@
     {/if}
     {#if sendError}<p class="send-error" role="alert">{sendError}</p>{/if}
   {/if}
+  <!-- 並べ替えている数の列に添える細い棒(全行で同じ物差し。推定人手工数は推定の描き方。読み上げは値の文字に任せる) -->
+  {#snippet cellBar(k: Key, b: Bucket)}
+    {#if sortKey === k && barMax > 0}
+      {@const v = value[k](b) as number}
+      {#if v > 0}<span class="cellbar" class:est={k === 'human'} aria-hidden="true"><span class="fill" style="width:max(2px, {Math.min(100, (v / barMax) * 100)}%)"></span></span>{/if}
+    {/if}
+  {/snippet}
   {#if rows.length === 0}
     <p class="note">該当する{t.noun}はありません。</p>
   {:else}
@@ -234,36 +252,37 @@
               </th>
               {#if send}
                 <td class="send">
-                  <input type="checkbox" checked={sendSet.has(b.key)} disabled={saving.has(b.key) || !!send.error} aria-label={`「${b.label}」を upload-project.bat でまとめて送る`} onchange={(e) => toggleSend(e, b.key)} />
+                  <!-- 押せる範囲はラベルで 28 × 32px(印そのものは 16px) -->
+                  <label class="hit"><input type="checkbox" checked={sendSet.has(b.key)} disabled={saving.has(b.key) || !!send.error} aria-label={`「${b.label}」を upload-project.bat でまとめて送る`} onchange={(e) => toggleSend(e, b.key)} /></label>
                 </td>
               {/if}
               <td class="num when">{dateTime(b.updatedAt, '—')}</td>
-              <td class="num">{int(b.sessions)}</td>
+              <td class="num">{int(b.sessions)}{@render cellBar('sessions', b)}</td>
               <td class="num">
-                {#if b.sessionsWithInput === 0}<span class="missing-value">記録なし</span>{:else}{int(b.tokens.input)}{#if b.sessionsWithInput < b.sessions}<span class="part" title="記録のあるセッション数 / 全セッション数">{b.sessionsWithInput}/{b.sessions}</span>{/if}{/if}
+                {#if b.sessionsWithInput === 0}<span class="missing-value">記録なし</span>{:else}{int(b.tokens.input)}{#if b.sessionsWithInput < b.sessions}<span class="part" title="記録のあるセッション数 / 全セッション数">{b.sessionsWithInput}/{b.sessions}</span>{/if}{/if}{@render cellBar('input', b)}
               </td>
-              <td class="num">{int(b.tokens.output)}</td>
-              <td class="num">{int(b.tools)}</td>
+              <td class="num">{int(b.tokens.output)}{@render cellBar('output', b)}</td>
+              <td class="num">{int(b.tools)}{@render cellBar('tools', b)}</td>
               <td class="num">
-                {#if b.sessionsWithLines === 0}<span class="missing-value">記録なし</span>{:else}+{int(b.linesAdded)}<span class="part">−{int(b.linesRemoved)}{#if b.sessionsWithLines < b.sessions}・{b.sessionsWithLines}/{b.sessions}{/if}</span>{/if}
+                {#if b.sessionsWithLines === 0}<span class="missing-value">記録なし</span>{:else}+{int(b.linesAdded)}<span class="part">−{int(b.linesRemoved)}{#if b.sessionsWithLines < b.sessions}・{b.sessionsWithLines}/{b.sessions}{/if}</span>{/if}{@render cellBar('lines', b)}
               </td>
-              <td class="num">{int(b.skills)}</td>
-              <td class="num">{int(b.agents)}{#if b.agentFailures}<span class="part" title="失敗">失敗{b.agentFailures}</span>{/if}</td>
-              <td class="num">{int(b.hooks)}</td>
-              <td class="num">{int(b.sessionsWithInstructions)}/{int(b.sessions)}</td>
-              {#if !wikiNote}<td class="num">{int(b.sessionsWithWiki)}/{int(b.sessions)}</td>{/if}
-              <td class="num">{int(b.friction)}{#if b.friction > 0}<span class="part">{frictionNote(b)}</span>{/if}</td>
-              <td class="num">{duration(b.activeMedianMs, '—')}</td>
+              <td class="num">{int(b.skills)}{@render cellBar('skills', b)}</td>
+              <td class="num">{int(b.agents)}{#if b.agentFailures}<span class="part" title="失敗">失敗{b.agentFailures}</span>{/if}{@render cellBar('agents', b)}</td>
+              <td class="num">{int(b.hooks)}{@render cellBar('hooks', b)}</td>
+              <td class="num">{int(b.sessionsWithInstructions)}/{int(b.sessions)}{@render cellBar('instructions', b)}</td>
+              {#if !wikiNote}<td class="num">{int(b.sessionsWithWiki)}/{int(b.sessions)}{@render cellBar('wiki', b)}</td>{/if}
+              <td class="num">{int(b.friction)}{#if b.friction > 0}<span class="part">{frictionNote(b)}</span>{/if}{@render cellBar('friction', b)}</td>
+              <td class="num">{duration(b.activeMedianMs, '—')}{@render cellBar('active', b)}</td>
               {#if showVerdicts}
                 {@const v = vv(b)}
-                <td class="num" data-testid="person-verdict-judged">{int(v.judged)}</td>
+                <td class="num" data-testid="person-verdict-judged">{int(v.judged)}{@render cellBar('vjudged', b)}</td>
                 <td class="num" data-testid="person-verdict-adopt">{v.adoptRate == null ? '—' : percent(v.adoptRate, 1)}{#if b.turnVerdicts.workDecided}<span class="part">{int(b.turnVerdicts.asIs)} / {int(b.turnVerdicts.workDecided)}</span>{/if}</td>
                 <td class="num" data-testid="person-verdict-fix">{v.fixRate == null ? '—' : percent(v.fixRate, 1)}{#if b.turnVerdicts.workDecided}<span class="part">{int(b.turnVerdicts.fix)} / {int(b.turnVerdicts.workDecided)}</span>{/if}</td>
                 <td class="mismatch" data-testid="person-verdict-mismatch">{#if v.topMismatch}{MISMATCH_LABEL[v.topMismatch.key]}<span class="part">{int(v.topMismatch.count)} 件</span>{:else}—{/if}</td>
               {/if}
               {#if judged}
                 <td class="num" title={b.judgedSessions ? `LLM による推定。判定済み ${b.judgedSessions} / ${b.sessions} セッション${b.humanSessions ? `、幅 ${dec(b.humanLow)}〜${dec(b.humanHigh)} 時間` : ''}${b.humanUncertain.sessions ? `。確信度の低い推定 ${b.humanUncertain.sessions} セッション(計 ${dec(b.humanUncertain.hours)} 時間)は入れていません` : ''}` : ''}>
-                  {#if b.humanSessions}{dec(b.humanHours)} 時間<span class="part">{b.judgedSessions}/{b.sessions}・{confidenceLabel(b.judgedConfidence)}</span>{:else if b.judgedSessions}—<span class="part">{b.judgedSessions}/{b.sessions}・確信度の低い推定のみ</span>{:else}<span class="missing-value">未判定</span>{/if}
+                  {#if b.humanSessions}{dec(b.humanHours)} 時間<span class="part">{b.judgedSessions}/{b.sessions}・{confidenceLabel(b.judgedConfidence)}</span>{:else if b.judgedSessions}—<span class="part">{b.judgedSessions}/{b.sessions}・確信度の低い推定のみ</span>{:else}<span class="missing-value">未判定</span>{/if}{@render cellBar('human', b)}
                 </td>
               {/if}
             </tr>
@@ -349,10 +368,49 @@
     text-align: center;
     white-space: nowrap;
   }
+  td.send .hit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 32px;
+  }
   td.send input {
-    width: 20px;
-    height: 20px;
-    margin: 2px;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+  }
+  /* 並べ替えている列のセルの中の細い棒(値の下。根元は直角、値の側の端だけ角 2px)。記録は濃い塗り、推定は淡い塗りと推定の色の線 */
+  .cellbar {
+    display: block;
+    height: 4px;
+    margin-top: 4px;
+    min-width: 4em;
+  }
+  .cellbar .fill {
+    display: block;
+    height: 100%;
+    background: var(--s1);
+    border-radius: 0 var(--r-bar-sm) var(--r-bar-sm) 0;
+    transition: var(--bar-move);
+  }
+  .cellbar.est {
+    height: 6px;
+  }
+  .cellbar.est .fill {
+    background: var(--est-wash);
+    border: 1px solid var(--s2);
+    border-left: 0;
+  }
+  @media (forced-colors: active) {
+    .cellbar .fill {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+    .cellbar.est .fill {
+      background: Canvas;
+      border: 1px dashed CanvasText;
+    }
   }
   /* 書き込み中は押せない(共通の「使えない状態は矢印」より、待っていることを示す) */
   td.send input:disabled {

@@ -4,6 +4,7 @@
   // llm-wiki のページごとの参照率と役立った率(画面だけ。役立ったかの列だけは、判定を回したときの LLM の見立て)。
   // 全記録の群: 「長いのに注入が少ない」(全体での希少さの話なので allSessions)と、スキル化の候補
   // (依頼文の本文が要るので build 時に全セッションで計算して埋め込んだもの。全件は insights.html)
+  import Icon from './Icon.svelte';
   import { date, dec, duration, int } from '../../lib/format.ts';
   import { cleanHeading, instructionFindings, instructionVersions, skillStats, stuckByProject, stuckSessions, SKILL_RATE_CAUSE, THRESHOLDS, type Candidate, type VersionMeta } from '../../lib/insights.ts';
   import type { SessionSummary } from '../../lib/types.ts';
@@ -251,7 +252,7 @@
         {@render pageTable(sortedPages.slice(0, PAGE_ROWS), `${sortLabel}(上位 ${Math.min(PAGE_ROWS, sortedPages.length)} / 全 ${int(sortedPages.length)} ページ)。${showShare ? '参照率の分母は ' : ''}wiki を参照したセッション ${int(wikiPages.referenced)} 件`, 'insights-wiki-pages-table')}
         {#if sortedPages.length > PAGE_ROWS}
           <details class="tableview">
-            <summary>全件を表で見る({int(sortedPages.length)} ページ)</summary>
+            <summary class="disc"><Icon name="chevron" />全件を表で見る({int(sortedPages.length)} ページ)</summary>
             {@render pageTable(sortedPages, `全 ${int(sortedPages.length)} ページ(${sortLabel})`, 'insights-wiki-pages-all')}
           </details>
         {/if}
@@ -294,7 +295,7 @@
             {@const rid = `${testid}-r-${i}`}
             <tr>
               <th scope="row" class="page">
-                <button type="button" class="open" aria-expanded={!!openPages[key]} aria-controls={openPages[key] ? rid : undefined} title={r.page} onclick={() => (openPages[key] = !openPages[key])}>{pageNames.short.get(r.page) ?? r.page}</button>
+                <button type="button" class="open" aria-expanded={!!openPages[key]} aria-controls={openPages[key] ? rid : undefined} title={r.page} onclick={() => (openPages[key] = !openPages[key])}><Icon name="chevron" />{pageNames.short.get(r.page) ?? r.page}</button>
               </th>
               {#each pageCols as c (c.key)}
                 <td class="num">{c.rate ? pct(r[c.key]) : int(r[c.key] ?? 0)}</td>
@@ -347,7 +348,7 @@
             <li>
               {#if c.kind === 'tools'}<span class="seq">{c.key}</span>{:else}{clip((c.representative ?? c.key).replace(/\s+/g, ' '), 70)}{/if}
               <span class="meta">{int(c.count)} 回 · {int(c.sessions.length)} セッション · スコア {dec(c.score)}</span>
-              {#if hasPage}<a class="go" href="insights.html#c-{i + 1}" aria-label="候補 {i + 1} を詳しく">詳しく →</a>{/if}
+              {#if hasPage}<a class="go" href="insights.html#c-{i + 1}" aria-label="候補 {i + 1} を詳しく">詳しく<Icon name="arrow-right" class="trail" /></a>{/if}
             </li>
           {/each}
         </ol>
@@ -409,7 +410,7 @@
   .sort:hover {
     text-decoration: underline;
   }
-  /* ページの名前: 押すと読んだセッションの一覧を開く(開閉は ▸ / ▾ と aria-expanded) */
+  /* ページの名前: 押すと読んだセッションの一覧を開く(開閉は山形の向きと aria-expanded。閉じると右向き、開くと下向き) */
   .open {
     display: inline-flex;
     align-items: baseline;
@@ -424,13 +425,14 @@
     cursor: pointer;
     overflow-wrap: anywhere;
   }
-  .open::before {
-    content: '▸';
-    flex: none;
+  .open > :global(.chev) {
+    align-self: center;
     color: var(--ink-3);
+    transform: rotate(-90deg);
+    transition: transform var(--dur-fast) var(--ease-out);
   }
-  .open[aria-expanded='true']::before {
-    content: '▾';
+  .open[aria-expanded='true'] > :global(.chev) {
+    transform: none;
   }
   .open:hover {
     text-decoration: underline;

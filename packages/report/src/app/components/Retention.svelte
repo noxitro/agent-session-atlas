@@ -232,10 +232,7 @@
 </section>
 
 <style>
-  .sub-h {
-    margin: 16px 0 6px;
-    font-size: 0.9375rem;
-  }
+  /* 小見出し(.sub-h)の形は base.css(上の表との間を広く取る) */
   .proj {
     font-weight: normal;
     min-width: 11em;
@@ -272,14 +269,14 @@
     height: 18px;
     margin-top: 12px;
     background: var(--surface);
-    border-radius: 4px;
+    border-radius: var(--r-bar);
     overflow: clip;
   }
   .piece {
     display: block;
     min-width: 3px;
     flex-basis: 0;
-    transition: opacity 150ms ease-out;
+    transition: opacity var(--dur-fast) var(--ease-out);
   }
   .piece.dim {
     opacity: 0.35;

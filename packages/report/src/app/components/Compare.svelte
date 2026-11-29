@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { untrack } from 'svelte';
   import {
     COMPARE_KIND_LABEL,
@@ -377,8 +378,9 @@
       <thead>
         <tr>
           <th scope="col">指標</th>
-          <th scope="col" class="num">A: <span class="sidename">{sideLabel('a')}</span></th>
-          <th scope="col" class="num">B: <span class="sidename">{sideLabel('b')}</span></th>
+          <!-- 「A:」と名前は 2 段に分ける(1 行に並べると、長い名前だけが次の行に落ちて「A:」が右上に取り残される) -->
+          <th scope="col" class="num side-h"><span class="side-k">A:</span> <span class="sidename">{sideLabel('a')}</span></th>
+          <th scope="col" class="num side-h"><span class="side-k">B:</span> <span class="sidename">{sideLabel('b')}</span></th>
           <th scope="col" class="num">差(B − A)</th>
           <th scope="col" class="num">差の幅(95%)</th>
           <th scope="col">数え方</th>
@@ -456,7 +458,7 @@
       <p class="sides" data-testid="compare-person-sides">A: {sideLabel('a')} / B: {sideLabel('b')}{#if kind === 'wiki'}。差(B − A)は「wiki を参照していない − 参照した」です{/if}</p>
       <p class="note" data-testid="compare-person-lead">同じ人の中での差を平均したもので、人の違いの影響を減らします。差は相関で、条件の違いが原因とは限りません。</p>
       <details class="notes" data-testid="compare-person-notes">
-        <summary>数え方と注意</summary>
+        <summary class="disc"><Icon name="chevron" />数え方と注意</summary>
         <p class="note">
         人の数が少ないと幅は広くなります。両方の側にそれぞれ {countWord} {minCount} 件以上ある人だけを使います(記録のある {int(persons.groups.length)} 人のうち {int(persons.eligible)} 人)。行ごとに、その人の A と B の値がどちらも出ているもの(上の表と同じ「—」の決まり)の差(B − A)を、人を単位にして平均します。差の幅(95%)は、人ごとの差の平均 ± t × 標準偏差 ÷ √人数(t は自由度 = 使えた人の数 − 1 の t 分布の値)で、使えた人が 2 人未満の行には出しません。割合の行の幅は、差のとりうる範囲(±100 ポイント)で切り、切ったときは「(端で切った)」と書きます。どの人も同じ重みで平均する(セッションの数によらない)ので、上の表の差とは一致しません。ツールの失敗・拒否の率は、その人のツール呼び出しが {minCount} 回未満の側を「—」にします{#if kind === 'phase'}(次の依頼で直し・差し戻しの割合も、次の依頼があった依頼が {minCount} 件未満の側は「—」){/if}。{#if persons.unassigned.a + persons.unassigned.b > 0}人の記録が無い{countWord}(A {int(persons.unassigned.a)} 件・B {int(persons.unassigned.b)} 件)は入れていません。{/if}
         </p>
@@ -518,7 +520,7 @@
         </div>
       {/if}
       <details class="tableview" data-testid="compare-person-detail">
-        <summary>人ごとの表({int(persons.groups.length)} 人)</summary>
+        <summary class="disc"><Icon name="chevron" />人ごとの表({int(persons.groups.length)} 人)</summary>
         <div class="table-scroll">
           <table class="ledger" aria-labelledby="compare-person-groups-h" data-testid="compare-person-groups">
             <caption id="compare-person-groups-h" class="cap">人ごとの値(A: {sideLabel('a')} / B: {sideLabel('b')}。値はその人の差 B − A)</caption>
@@ -610,10 +612,20 @@
     font-weight: normal;
     min-width: 12em;
   }
+  /* A / B の列見出し: 上の段に「A:」、下の段に名前(右寄せ)。名前は短いもの(medium など)が語の途中で割れないよう最小の幅を持たせ、
+     長い名前は途中で折り返す */
+  .side-h {
+    vertical-align: bottom;
+  }
+  .side-k {
+    display: block;
+    color: var(--ink-3);
+  }
   .sidename {
-    /* 短い名前(medium など)が語の途中で割れないよう、最小の幅を持たせる。長い名前はこれまでどおり途中で折り返す */
-    display: inline-block;
+    display: block;
     min-width: 4em;
+    max-width: 14em;
+    margin-left: auto;
     font-weight: normal;
     white-space: normal;
     overflow-wrap: anywhere;

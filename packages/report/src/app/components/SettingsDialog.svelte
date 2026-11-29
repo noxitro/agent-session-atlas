@@ -6,6 +6,7 @@
   import { settingsApi, type Settings, type UploadHandlers, type VaultInfo, type WikiSetting } from '../api.ts';
   import type { JobStore } from '../jobs.svelte.ts';
   import { int } from '../../lib/format.ts';
+  import Icon from './Icon.svelte';
 
   let {
     jobs,
@@ -239,14 +240,17 @@
 
 <button type="button" class="btn open" disabled={disabled} bind:this={opener} data-testid="settings-open" aria-haspopup="dialog" onclick={openSettings}>設定…</button>
 
-<dialog bind:this={dlg} class="settings-dialog" aria-labelledby="settings-h" data-testid="settings-dialog" onclose={() => opener?.focus()}>
-  <div class="head">
+<!-- 形は base.css の dialog.dlg(題と閉じるの行・中だけ縦に流れる本文・下の操作の行) -->
+<dialog bind:this={dlg} class="dlg settings-dialog" aria-labelledby="settings-h" data-testid="settings-dialog" onclose={() => opener?.focus()}>
+  <div class="dlg-head">
     <h2 id="settings-h">設定</h2>
-    <button type="button" class="btn close" data-autofocus data-testid="settings-close" onclick={() => dlg?.close()}>閉じる</button>
+    <button type="button" class="btn dlg-close" data-autofocus data-testid="settings-close" aria-label="閉じる" title="閉じる" onclick={() => dlg?.close()}><Icon name="close" /></button>
   </div>
+  <div class="dlg-body">
   <p class="lead">setup.bat と同じ設定を、ここでも決められます。どれも押した時点で設定ファイルに書きます{#if settings}(<code translate="no">{settings.configPath}</code>){/if}。</p>
   {#if settings?.sharedSettings}
-    <p class="shared" data-testid="settings-shared">共有の設定(<code translate="no">AtlasSettings</code>)を書き換えます。ほかの集計する人の結果も変わります。</p>
+    <!-- 注意の枠: 注意の淡い地に、三角の印と「注意」の言葉(色だけに頼らない) -->
+    <div class="callout warn shared" data-testid="settings-shared"><Icon name="warn" /><p class="callout-body"><span class="callout-k">注意</span>共有の設定(<code translate="no">AtlasSettings</code>)を書き換えます。ほかの集計する人の結果も変わります。</p></div>
   {/if}
   <p class="sr-only" role="status" data-testid="settings-status">{announce}</p>
   {#if loadError}
@@ -367,39 +371,17 @@
       {/if}
     </fieldset>
   {/if}
+  </div>
+  <!-- どれも押した時点で書くので、下の行は閉じるだけ(主ボタンは置かない) -->
+  <div class="dlg-foot">
+    <button type="button" class="btn" data-testid="settings-done" onclick={() => dlg?.close()}>閉じる</button>
+  </div>
 </dialog>
 
 <style>
-  .settings-dialog {
-    width: min(44rem, calc(100vw - 32px));
-    max-height: calc(100vh - 32px);
-    overflow: auto;
-    padding: 16px 20px 18px;
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--r-card);
-  }
-  .settings-dialog::backdrop {
-    background: rgba(14, 16, 20, 0.45);
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--rule);
-  }
-  .settings-dialog h2 {
-    font-size: 1rem;
-  }
-  .head .close {
-    flex: none;
-    min-height: 32px;
-  }
+  /* ダイアログの面・題の行・本文・下の行の形は base.css の dialog.dlg */
   .lead {
-    margin: 10px 0 0;
+    margin: 0;
     font-size: 0.8125rem;
     color: var(--ink-2);
     overflow-wrap: anywhere;
@@ -556,13 +538,9 @@
     font-size: 0.8125rem;
     color: var(--ink-2);
   }
+  /* 注意の枠の形は base.css の .callout.warn */
   .shared {
-    margin: 8px 0 0;
-    padding: 8px 10px;
-    font-size: 0.8125rem;
-    color: var(--warn);
-    border: 1px solid var(--rule);
-    border-radius: var(--r-ctl);
+    margin: 10px 0 0;
   }
   .err {
     margin: 8px 0 0;

@@ -33,9 +33,11 @@
   --s2: #eb6834;
   --s3: #1baf7a;
   --s4: #eda100;
-  --missing: #b9bcb8;
-  --grid: #e1e0d9;
-  --axis: #c3c2b7;
+  /* グラフの灰は地(青みの灰)に合わせる。欠測と軸は意味を持つ図形なので面・地・沈んだ面のどの上でも 3:1 以上(ライト 3.3 / 3.0 / 3.1、ダーク 3.4 / 3.6 / 3.1)。
+     目盛りの線は読まなくても値が分かる飾りなので、面から 1 段だけ離した淡い線にする(dataviz の決まり) */
+  --missing: #868e9c;
+  --grid: #e8ebf0;
+  --axis: #868e9c;
   /* 人手の推定の淡い塗り(線は --s2) */
   --est-wash: #fbdccf;
   --scroll-shade: rgba(18, 21, 26, 0.12);
@@ -43,6 +45,10 @@
   --r-card: 12px;
   --r-ctl: 8px;
   --r-tag: 6px;
+  /* 棒の値の側の角(根元は直角)、細い棒の角、凡例の色の印の角 */
+  --r-bar: 4px;
+  --r-bar-sm: 2px;
+  --r-swatch: 3px;
   --gap-section: 32px;
   --gap-grid: 16px;
   --pad-card: 16px 20px;
@@ -54,8 +60,11 @@
   --fs-body: 0.875rem;
   --fs-table: 0.8125rem;
   --fs-note: 0.75rem;
-  /* 棒の長さが絞り込みで変わるときだけの動き */
-  --bar-move: width 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  /* 動きの曲線(すぐ動き出して、ゆっくり止まる)と長さ。棒の長さが絞り込みで変わるときと、開閉の印だけに使う */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-bar: 240ms;
+  --dur-fast: 150ms;
+  --bar-move: width var(--dur-bar) var(--ease-out);
   --font: 'Segoe UI', 'Yu Gothic UI', 'Hiragino Sans', 'Noto Sans JP', Meiryo, system-ui, sans-serif;
   --mono: 'Cascadia Mono', Consolas, 'BIZ UDGothic', ui-monospace, monospace;
 }
@@ -88,9 +97,9 @@
     --s2: #d95926;
     --s3: #199e70;
     --s4: #c98500;
-    --missing: #4b504d;
-    --grid: #2c2c2a;
-    --axis: #383835;
+    --missing: #666d79;
+    --grid: #252a31;
+    --axis: #666d79;
     --est-wash: #4a2a1c;
     --scroll-shade: rgba(0, 0, 0, 0.55);
   }
@@ -122,9 +131,9 @@
   --s2: #d95926;
   --s3: #199e70;
   --s4: #c98500;
-  --missing: #4b504d;
-  --grid: #2c2c2a;
-  --axis: #383835;
+  --missing: #666d79;
+  --grid: #252a31;
+  --axis: #666d79;
   --est-wash: #4a2a1c;
   --scroll-shade: rgba(0, 0, 0, 0.55);
 }
@@ -264,6 +273,8 @@ table.ledger thead th {
   font-size: 0.75rem;
   white-space: nowrap;
   border-bottom-color: var(--rule-strong);
+  /* 並べ替えのボタン(高さ 24px)のある見出しと、字だけの見出しの高さをそろえる */
+  vertical-align: middle;
 }
 /* 最後の行の下の線は外枠と重なるので引かない */
 table.ledger > :last-child > tr:last-child > * {
@@ -301,6 +312,14 @@ table.ledger .muted,
   color: var(--ink-3);
   font-style: normal;
   font-size: 0.75rem;
+}
+/* 欄の値の場所の「記録なし」「—」は、値と同じ大きさで色だけ淡墨にする(小さな字にすると、値の欄が空いて見える) */
+.field > .v .missing-value {
+  font-size: inherit;
+}
+/* 行の見出し(表の左端の名前)はふつうの太さ。ブラウザの既定の太字にしない(太字にする所は部品の側で付ける) */
+table.ledger tbody th {
+  font-weight: 400;
 }
 
 /* 節: 見出しの上を広く、下を狭く。見出しの下に線は引かない(面の枠線が区切りになる) */
@@ -394,7 +413,7 @@ details.explain > summary svg {
 }
 /* 開閉の印(山形)。開いたら上向きにする(地の色だけに頼らない) */
 details.explain > summary .chev {
-  transition: transform 150ms ease-out;
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 details.explain[open] > summary .chev {
   transform: rotate(180deg);
@@ -416,6 +435,15 @@ details.explain > .explain-body p {
 }
 details.explain > .explain-body > p:first-child {
   margin-top: 0;
+}
+/* 面(カード)の中で開いた中身は、枠と角のある沈んだ面にしない(カードの中のカードに見えるため)。上の細い線と字だけにする */
+:is(.card, .panel) details.explain > .explain-body {
+  margin-top: 6px;
+  padding: 8px 0 0;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
 }
 /* 節の中(見出しの行でない所)に置く「読み方」は、印もふつうに流す */
 details.explain.inline {
@@ -448,7 +476,7 @@ details.explain.inline > summary {
   display: inline-block;
   width: 12px;
   height: 12px;
-  border-radius: 3px;
+  border-radius: var(--r-swatch);
   vertical-align: -1px;
   margin-right: 6px;
 }
@@ -679,12 +707,221 @@ details.tableview > summary:hover {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-/* 別のウィンドウで開くリンクの印(↗)。文字があるので色に頼らない */
+/* アイコン(インラインの SVG。線 1.5・currentColor・字の大きさに合わせて 1em)。字の記号(→ ↗ × ▶)の代わりに使う。
+   形は Icon.svelte(atlas.html)と静的ページで同じ。読み上げは添えた言葉に任せる(SVG は aria-hidden) */
+svg.icon {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  overflow: visible;
+}
+/* リンクの言葉の後ろに付ける印(「すべてのプロジェクトを見る」の矢印など) */
+svg.icon.trail {
+  margin-left: 0.3em;
+}
+/* 別のウィンドウで開くリンクの印。文字があるので色に頼らない(読み上げは隣の「(別のウィンドウで開きます)」) */
 .ext {
   margin-left: 0.25em;
   font-size: 0.85em;
   text-decoration: none;
   display: inline-block;
+}
+
+/* 開閉の印(山形)。ブラウザの三角(▶)の代わりに、summary に .disc を付けて Icon の chevron を置く。
+   閉じているときは右向き、開くと下向き(向きでも状態が分かる。地の色だけに頼らない) */
+summary.disc {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+}
+summary.disc::-webkit-details-marker {
+  display: none;
+}
+summary.disc > .chev {
+  transform: rotate(-90deg);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+details[open] > summary.disc > .chev {
+  transform: none;
+}
+
+/* 表やグラフのすぐ下に続く小見出し。上の表との間を、小見出しと中身の間より広く取る(前の表の続きに見えないように) */
+.sub-h {
+  margin: 28px 0 8px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* 列の群の見出し(「最初のトークンまで」など)。縦の線を引かないので、群の幅だけの線を見出しの下に引き、
+   群と群の間で線を切って範囲を見せる(セルの下の線は引かない) */
+table.ledger thead th.grp {
+  position: relative;
+  text-align: center;
+  border-bottom-color: transparent;
+}
+/* 2 段の見出しで、群に入らない列の見出しは下の段にそろえる(列の名前が値の真上に来るように) */
+table.ledger thead th[rowspan] {
+  vertical-align: bottom;
+}
+table.ledger thead th.grp::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+/* 面(カード)の中に置く表は、外枠を持たない(枠の中に枠を入れて入れ子に見せない)。行の下の線だけで区切る */
+.table-scroll.bare {
+  border: 0;
+  border-radius: 0;
+}
+.table-scroll.bare > table.ledger > :is(:first-child, :last-child) > tr:is(:first-child, :last-child) > :is(:first-child, :last-child) {
+  border-radius: 0;
+}
+
+/* 行の多い表の見出しを上に貼り付ける。横に流す枠(.table-scroll)の中では、ページを読み進めても貼り付かないので、
+   枠の高さを画面の高さまでにして、枠の中で縦にも流す(見出しと横のスクロールバーが、いつも画面の中にある)。
+   上の固定の帯(狭い幅の目次の行。--topbar-h)の下に収まる高さにする */
+.table-scroll.sticky-head {
+  max-height: calc(100dvh - var(--topbar-h, 0px) - 24px);
+  overflow-y: auto;
+  /* 枠の端まで流したら、続けてページが流れる(overscroll-behavior は既定のまま。止めると枠の上でページを送れなくなる) */
+}
+.table-scroll.sticky-head > table.ledger > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  /* 透けて下の行が見えないよう、見出しの地を塗る(表は border-collapse: separate なので、下の線もセルと一緒に貼り付く) */
+  background: var(--surface-2);
+}
+
+/* 注意の枠(ダイアログの注意など)。注意の淡い地に印と「注意」の言葉を添える(色だけに頼らない) */
+.callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-ctl);
+  background: var(--surface-2);
+  font-size: 0.8125rem;
+  color: var(--ink);
+}
+.callout[hidden] {
+  display: none;
+}
+.callout.warn {
+  background: var(--warn-wash);
+  border-color: var(--warn);
+}
+.callout > svg.icon {
+  margin-top: 0.2em;
+  color: var(--warn);
+}
+.callout > .callout-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.callout .callout-k {
+  font-weight: 600;
+  color: var(--warn);
+  margin-right: 0.4em;
+}
+.callout p {
+  margin: 0;
+}
+.callout p + p {
+  margin-top: 6px;
+}
+
+/* ダイアログ(判定・設定・別のフォルダ)。角 12px の面に、題と閉じるの行・本文・下の操作の行。
+   本文だけを縦に流し、題と閉じるはいつも見える(長いダイアログでも、閉じるために下まで送らない) */
+dialog.dlg {
+  width: min(44rem, calc(100vw - 32px));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+dialog.dlg[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.dlg::backdrop {
+  background: rgba(14, 16, 20, 0.45);
+}
+.dlg-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 12px 12px 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.dlg-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+/* 題の横の閉じる(印だけ。名前は aria-label の「閉じる」) */
+.dlg-head .dlg-close {
+  flex: none;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-color: transparent;
+  color: var(--ink-2);
+  font-size: 1rem;
+}
+.dlg-head .dlg-close:hover {
+  color: var(--ink);
+  border-color: var(--rule-strong);
+}
+.dlg-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* 端まで流しても、後ろのページは動かさない */
+  overscroll-behavior: contain;
+  padding: 14px 20px 18px;
+}
+.dlg-body > :first-child {
+  margin-top: 0;
+}
+/* 下の操作の行。右に寄せ、主ボタン(.btn.primary)は 1 つまで */
+.dlg-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rule);
+}
+@media (max-width: 480px) {
+  dialog.dlg {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+  .dlg-head {
+    padding-left: 16px;
+  }
+  .dlg-body,
+  .dlg-foot {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
 }
 
 /* サーバ(atlas serve)が止まったときの帯(3 画面共通。閲覧はそのままできる。スクロールしても見えるよう上に貼る) */
@@ -731,8 +968,11 @@ details.tableview > summary:hover {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
 }
+/* aria-disabled は、押せないが焦点は外さないボタン(保存の間など。理由を読めるように)。見た目は disabled と同じ */
 .btn:disabled,
-.btn.primary:disabled {
+.btn.primary:disabled,
+.btn[aria-disabled='true'],
+.btn.primary[aria-disabled='true'] {
   border-color: var(--rule);
   color: var(--ink-3);
   cursor: not-allowed;

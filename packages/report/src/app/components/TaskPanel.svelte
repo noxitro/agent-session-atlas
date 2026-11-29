@@ -306,10 +306,7 @@
   .defs li + li {
     margin-top: 2px;
   }
-  .sub-h {
-    margin: 16px 0 6px;
-    font-size: 0.9375rem;
-  }
+  /* 小見出し(.sub-h)の形は base.css(上の表との間を広く取る) */
   .sort {
     display: inline-flex;
     align-items: center;

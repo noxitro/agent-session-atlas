@@ -13,6 +13,7 @@
   // target: effort は工数(bundle/・judgments.json)、turns は依頼ごとの判定(turn-bundle/・turn-judgments.json。件数は依頼の数)、
   // tasks は管理ツールのタスクへの紐づけ(task-bundle/・メモの置き場の task-links.json。紐づけの無いセッションだけ)。
   // ZIP の場所(出力先の中のフルパス)は出さない: 出力先でエージェントを開かせると、判定の保存先やほかの記録に触れさせてしまう。
+  import Icon from './Icon.svelte';
   import { onDestroy, tick } from 'svelte';
   import { chatJudgeApi, ChatImportError, jobsApi, type ChatPart, type ChatParts, type JudgeTarget, type PlainJobKind, type JudgeVia } from '../api.ts';
   import type { JobStore } from '../jobs.svelte.ts';
@@ -99,6 +100,11 @@
   const zipJudged = $derived(Math.min(zipTotal, info?.judged ?? parts.reduce((n, p) => n + p.judged, 0)));
   /** いま使える添付ファイル(ZIP)があるか(作り直しに失敗しても、前に作ったものは残る) */
   const made = $derived(zipMode ? !!zip : !!info?.exists && parts.length > 0);
+  /**
+   * 主ボタンは 1 つだけ: ふだんは次に渡すもののダウンロードが主で、この画面で取り込んだ後に渡すものが残っていなければ
+   * (ZIP は 1 つなので取り込んだ後)「レポートに反映する」を主にする。M365 Copilot の自動の判定は手で渡す代わりの方法なので、主にしない
+   */
+  const reflectFirst = $derived(imported > 0 && (zipMode || !next));
   /** いま使えるものを作った日時 */
   const madeAt = $derived(zipMode ? zip?.modifiedAt : info?.generatedAt);
   /** 依頼の判定で、採用を判定できる依頼が先頭だけにあるか(後ろにセッションの最後の依頼だけが並ぶ) */
@@ -278,13 +284,20 @@
   {#if tasks}<p class="lead" data-testid="chat-target-note">機械で決まらなかったセッションの題名・最初の依頼の文と、候補のタスク(ID と名前)を外部の LLM に渡し、どのタスクの作業かを選ばせます。手で決めた紐づけと、前に LLM で決めた紐づけは変えません。</p>{/if}
   {#if zipMode}
     <p class="lead">フォルダやファイルを読めるエージェント(自分で開いた GitHub Copilot CLI、ほかのコーディングエージェント、ローカルの LLM など)に ZIP の中身を読ませて判定し、結果をここに取り込みます。費用は渡した相手の側で決まります。</p>
-    <div class="note" data-testid="chat-zip-caution">
-      <p>ZIP には依頼文{tasks ? '・題名・タスクの名前' : '・最終応答・パス・リポジトリ名'}がそのまま入ります。渡してよい相手か確かめてから使ってください。</p>
-      <p>中の記録には、ほかのセッションで出した依頼文(「このコマンドを実行して」のような文)もそのまま入っています。ツールを使えるエージェントには、<strong>シェルの実行と Web へのアクセスを許可せず</strong>、展開した {spec.folder} フォルダだけを開かせてください。ファイルの書き込みを許可するのは、結果を書く {spec.result} だけにします。このツールの出力先(out フォルダ)は開かせないでください。</p>
+    <!-- 注意の枠: 注意の淡い地に、三角の印と「注意」の言葉(色だけに頼らない) -->
+    <div class="callout warn note" data-testid="chat-zip-caution">
+      <Icon name="warn" />
+      <div class="callout-body">
+        <p><span class="callout-k">注意</span>ZIP には依頼文{tasks ? '・題名・タスクの名前' : '・最終応答・パス・リポジトリ名'}がそのまま入ります。渡してよい相手か確かめてから使ってください。</p>
+        <p>中の記録には、ほかのセッションで出した依頼文(「このコマンドを実行して」のような文)もそのまま入っています。ツールを使えるエージェントには、<strong>シェルの実行と Web へのアクセスを許可せず</strong>、展開した {spec.folder} フォルダだけを開かせてください。ファイルの書き込みを許可するのは、結果を書く {spec.result} だけにします。このツールの出力先(out フォルダ)は開かせないでください。</p>
+      </div>
     </div>
   {:else}
     <p class="lead">ファイルの添付か貼り付けができるチャットの LLM(M365 Copilot など。相手は選びません)で判定し、結果をここに取り込みます。</p>
-    <p class="note">添付ファイルには依頼文{tasks ? '・題名・タスクの名前' : '・最終応答・パス・リポジトリ名'}がそのまま入ります。渡してよい相手か確かめてから使ってください。</p>
+    <div class="callout warn note" data-testid="chat-caution">
+      <Icon name="warn" />
+      <p class="callout-body"><span class="callout-k">注意</span>添付ファイルには依頼文{tasks ? '・題名・タスクの名前' : '・最終応答・パス・リポジトリ名'}がそのまま入ります。渡してよい相手か確かめてから使ってください。</p>
+    </div>
   {/if}
 
   <ol class="steps">
@@ -339,7 +352,7 @@
         {#if zip}
           <p class="next" data-testid="chat-next"><strong translate="no">{zipName}</strong>({int(zipTotal)} 件、{size(zip.bytes)})をダウンロードして展開し、できた {spec.folder} フォルダをエージェントに読ませて、下の依頼文を送ります。ZIP を受け取れる相手には、展開せずに添付してもかまいません。</p>
           <div class="acts">
-            <a class="btn primary" href={zip.path} download={zipName} data-testid="chat-zip-save">{zipName} をダウンロード</a>
+            <a class={reflectFirst ? 'btn' : 'btn primary'} href={zip.path} download={zipName} data-testid="chat-zip-save">{zipName} をダウンロード</a>
           </div>
           <p class="hint">ファイルはブラウザの保存先(ふつうは「ダウンロード」フォルダー)に入ります。そこで展開して、エージェントには {spec.folder} フォルダだけを開かせます。</p>
         {:else}
@@ -348,7 +361,7 @@
       {:else if next}
         <p class="next" data-testid="chat-next">次は <strong>{stem(next)}</strong>({int(next.sessions)} 件、{kb(next.bytes)})。ダウンロードしたファイルをチャットに添付し、下の依頼文を送ります。添付できないときは本文をコピーして貼り付けます。</p>
         <div class="acts">
-          <a class="btn primary" href={next.path} download={saveName(next)} data-testid="chat-save">{saveName(next)} をダウンロード</a>
+          <a class={reflectFirst ? 'btn' : 'btn primary'} href={next.path} download={saveName(next)} data-testid="chat-save">{saveName(next)} をダウンロード</a>
           <button type="button" class="btn" onclick={() => void copyPart(next)}>本文をコピー</button>
         </div>
         <p class="hint">ファイルはブラウザの保存先(ふつうは「ダウンロード」フォルダー)に入ります。チャットの添付でそのファイルを選びます。</p>
@@ -373,7 +386,7 @@
             <li>終わるまで M365 Copilot の画面に触らないでください。1 ファイルに数分かかることがあります。</li>
             <li>添付したファイルは、手で添付したときと同じく OneDrive に入ります。</li>
           </ul>
-          <button type="button" class="btn primary" disabled={off || !next} data-testid="chat-m365-start" onclick={() => void startM365()}>
+          <button type="button" class="btn" disabled={off || !next} data-testid="chat-m365-start" onclick={() => void startM365()}>
             {automating ? '判定しています…' : `M365 Copilot で ${int(remaining)} ファイルを判定する`}
           </button>
           {#if m365Job && m365Job.state !== 'running'}
@@ -387,7 +400,7 @@
       {#if copyError}<p class="err" role="alert">{copyError}</p>{/if}
       {#if !zipMode && parts.length > 1}
         <details class="list">
-          <summary>ファイルの一覧({int(parts.length)})</summary>
+          <summary class="disc"><Icon name="chevron" />ファイルの一覧({int(parts.length)})</summary>
           <div class="table-scroll">
             <table>
               <thead><tr><th scope="col">ファイル</th><th scope="col" class="num">件数</th><th scope="col">状態</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
@@ -459,13 +472,10 @@
     <li>
       <h3>レポートに反映する</h3>
       <p class="state">取り込んだ{answer}は、レポートを作り直すと{tasks ? 'タスクの工数' : '表'}に出ます。{zipMode ? 'エージェントの途中までの結果でも取り込めます(残りは、次に作る ZIP に入ります)。' : '何ファイルか取り込んでからまとめて反映してかまいません。'}</p>
-      <button type="button" class={imported > 0 ? 'btn primary' : 'btn'} disabled={off} data-testid="chat-reflect" onclick={reflect}>レポートに反映する{imported > 0 ? `(この画面で ${int(imported)} 件)` : ''}</button>
+      <button type="button" class={reflectFirst ? 'btn primary' : 'btn'} disabled={off} data-testid="chat-reflect" onclick={reflect}>レポートに反映する{imported > 0 ? `(この画面で ${int(imported)} 件)` : ''}</button>
     </li>
   </ol>
-
-  <div class="footer">
-    <button type="button" class="btn" data-testid="chat-close" onclick={onclose}>閉じる</button>
-  </div>
+  <!-- 「閉じる」はダイアログの下の操作の行(JobActions)にある -->
 </div>
 
 <style>
@@ -474,19 +484,9 @@
     font-size: 0.8125rem;
     color: var(--ink-2);
   }
+  /* 注意の枠の形は base.css の .callout.warn */
   .note {
-    margin: 8px 0 0;
-    padding: 8px 10px;
-    font-size: 0.8125rem;
-    background: var(--warn-wash);
-    border: 1px solid var(--warn);
-    border-radius: var(--r-ctl);
-  }
-  .note p {
-    margin: 0;
-  }
-  .note p + p {
-    margin-top: 6px;
+    margin: 10px 0 0;
   }
   .steps {
     margin: 12px 0 0;
@@ -551,12 +551,12 @@
     font-size: 0.8125rem;
     overflow-wrap: anywhere;
   }
+  /* 手で渡す代わりの方法。ダイアログの面の中に枠を重ねず、上の細い線で区切る */
   .auto {
-    margin-top: 12px;
-    padding: 10px 12px;
+    margin-top: 14px;
+    padding-top: 10px;
     font-size: 0.8125rem;
-    border: 1px solid var(--rule);
-    border-radius: var(--r-ctl);
+    border-top: 1px solid var(--rule);
   }
   .auto h4 {
     margin: 0 0 4px;
@@ -718,11 +718,5 @@
   }
   .log {
     margin: 4px 0 0;
-  }
-  .footer {
-    display: flex;
-    justify-content: flex-end;
-    padding-top: 12px;
-    border-top: 1px solid var(--rule);
   }
 </style>

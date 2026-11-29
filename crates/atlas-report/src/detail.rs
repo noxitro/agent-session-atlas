@@ -7,11 +7,12 @@ use crate::exec_labels::{effort_label, error_type_label, initiator_label, mode_l
 use crate::filter::{coverage_of, encode_uri_component};
 use crate::format::{date_time, date_time_n, dec_n, duration, int_n, model_label, ms_label, percent, truncate};
 use crate::html::esc;
+use crate::icons::{explain, CHECK, WARN};
 use crate::insights::clean_heading;
 use crate::judgment_labels::{backend_label, category_label, confidence_label, effect_label};
 use crate::library::skill_anchor;
 use crate::memo_render::MEMO_CSS;
-use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, NavLink, PageNavOptions, NAV_JS};
+use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, NavLink, PageNavOptions, NAV_JS, STATIC_CSS};
 use crate::project_label::short_project_label;
 use crate::retention::{mode_label as eval_mode_label, place_label, reason_label, status_label, vcs_label, RetentionMeta, STATUSES};
 use crate::types::JudgmentSummary;
@@ -123,7 +124,22 @@ fn int_i(v: i64) -> String {
 }
 
 fn field(k: &str, v: &str, note: &str) -> String {
-    format!("<div class=\"field\"><span class=\"k\">{}</span><span class=\"v\">{v}</span>{}</div>", esc(k), if note.is_empty() { String::new() } else { format!("<span class=\"n\">{note}</span>") })
+    field_k(&esc(k), v, note)
+}
+
+/// 項目名が HTML のもの(「推定」の札を添えるなど)
+fn field_k(k: &str, v: &str, note: &str) -> String {
+    format!("<div class=\"field\"><span class=\"k\">{k}</span><span class=\"v\">{v}</span>{}</div>", if note.is_empty() { String::new() } else { format!("<span class=\"n\">{note}</span>") })
+}
+
+/// 概要の指標カード(atlas.html の概況の指標カードと同じ作法: 角 12px の面、薄墨の項目名、大きな値、淡墨の補足 1 行)。
+/// k は描いた HTML(「推定」の札を含むことがある)。off は値が記録なし・未判定などのとき(淡墨にして、0 や値と見分ける)
+fn metric(testid: &str, k: &str, v: &str, off: bool, note: &str) -> String {
+    format!(
+        "<div class=\"metric\" data-testid=\"detail-metric-{testid}\"><span class=\"k\">{k}</span><span class=\"v{}\">{v}</span>{}</div>",
+        if off { " off" } else { "" },
+        if note.is_empty() { String::new() } else { format!("<span class=\"n\">{note}</span>") }
+    )
 }
 
 /// 描いた節の見出し(表題の下の「ページ内の移動」に使う)
@@ -135,13 +151,21 @@ struct Sections {
 
 impl Sections {
     fn section(&mut self, title: &str, body: &str, lead: &str) -> String {
+        self.section_more(title, body, lead, "")
+    }
+
+    /// 説明の長い節: 見出しの下には lead(最初の 1 文)だけを見せ、続き more は「読み方」(details.explain)に畳む。
+    /// more は描いた HTML の文(段落ごとに p で包む)。空なら畳むものは無い
+    fn section_more(&mut self, title: &str, body: &str, lead: &str, more: &str) -> String {
         self.seq += 1;
         let id = format!("sec-{}", self.seq);
         self.index.push((id.clone(), title.to_string()));
         format!(
-            "<section class=\"section\" id=\"{id}\" aria-labelledby=\"{id}-h\"><div class=\"section-head\"><h2 id=\"{id}-h\">{}</h2>{}</div>{body}</section>",
+            "<section class=\"section\" id=\"{id}\" aria-labelledby=\"{id}-h\"><div class=\"section-head{}\"><h2 id=\"{id}-h\">{}</h2>{}{}</div>{body}</section>",
+            if more.is_empty() { "" } else { " explained" },
             esc(title),
-            if lead.is_empty() { String::new() } else { format!("<p>{lead}</p>") }
+            if lead.is_empty() { String::new() } else { format!("<p>{lead}</p>") },
+            if more.is_empty() { String::new() } else { explain(title, &format!("<p>{more}</p>")) }
         )
     }
 }
@@ -221,8 +245,9 @@ fn skills_in_session(r: &SessionRecord, library_href: Option<&str>, has_page: &d
     format!("{head}<div class=\"table-scroll\"><table class=\"ledger\" data-testid=\"session-skills\"><thead><tr><th scope=\"col\">skill</th><th scope=\"col\">置き場所</th><th scope=\"col\" class=\"num\">呼んだ回数</th></tr></thead><tbody>{body}</tbody></table></div>")
 }
 
+/// 表の中の割合の棒(記録の値なので濃い塗り)。読み上げには出さない(同じ行に数がある)
 fn bar(v: f64, max: f64) -> String {
-    format!("<span class=\"bar\" style=\"width:{}%\"></span>", to_fixed((v / max) * 100.0, 1))
+    format!("<span class=\"tbar\" style=\"width:{}%\" aria-hidden=\"true\"></span>", to_fixed((v / max) * 100.0, 1))
 }
 
 fn count_table(rows: &[(String, i64)], key_label: &str, value_label: &str, empty: &str) -> String {
@@ -376,12 +401,19 @@ fn token_table(rows: &[(String, &TokenCounts)], key_label: &str) -> String {
 fn turn_lead(r: &SessionRecord, judged: bool) -> String {
     let n = r.analysis.turn_stats.as_ref().map_or(0, Vec::len) as i64;
     let cut = if n > 0 && r.turns > n { format!("先頭 {} 依頼だけを載せています(全 {} 依頼)。", int_i(n), int_i(r.turns)) } else { String::new() };
+    // LLM の判定の列が推定であることは、畳まずに見出しの下に出す(記録の列と混ぜて読まれないように)
+    let llm = if judged { "「採用」「合わなかった点」「工程(普段)」の列は LLM の判定(推定)です。" } else { "" };
+    format!("{cut}詰まりのあった依頼は、工程の欄に「詰まり」の印を付けています。{llm}")
+}
+
+/// 依頼ごとの経過の説明の続き(「読み方」に畳む)
+fn turn_more(judged: bool) -> String {
     let llm = if judged {
-        "「採用」「合わなかった点」「工程(普段)」は LLM の判定で、次の依頼の文から決めたものです(推定)。「工程(普段)」は、設定した普段の工程名に LLM が当てはめたもので、「工程」(使ったツールから決めたもの)とは別です。"
+        "「採用」「合わなかった点」「工程(普段)」は、次の依頼の文から LLM が決めたものです。「工程(普段)」は、設定した普段の工程名に LLM が当てはめたもので、「工程」(使ったツールから決めたもの)とは別です。"
     } else {
         ""
     };
-    format!("{cut}工程はその依頼で使ったツール、依頼の種類は依頼文の語からの推定です(レポートの<a href=\"../atlas.html#phases\">「工程と詰まり」</a>と同じ規則。<a href=\"../glossary.html#turn-phase\">用語の説明</a>)。{llm}詰まりのあった依頼に印を付けています。")
+    format!("工程はその依頼で使ったツール、依頼の種類は依頼文の語からの推定です(レポートの<a href=\"../atlas.html#phases\">「工程と詰まり」</a>と同じ規則。<a href=\"../glossary.html#turn-phase\">用語の説明</a>)。{llm}")
 }
 
 /// 依頼(ターン)ごとの工程・種類・詰まり・使用量の表
@@ -436,12 +468,13 @@ fn turn_table(r: &SessionRecord, verdicts: Option<&TurnVerdicts>) -> String {
         };
         let num = |v: i64| -> String { if v != 0 { int_i(v) } else { "<span class=\"zero\">0</span>".into() } };
         body.push_str(&format!(
-            "<tr{}><th scope=\"row\" class=\"num\">{}</th><td>{time}</td><td class=\"req\">{req}{next}</td><td>{}</td><td>{}{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td>{fails}<td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td>{}</tr>",
+            "<tr{}><th scope=\"row\" class=\"num\">{}</th><td class=\"tm\">{time}</td><td class=\"req\">{req}{next}</td><td class=\"kd\">{}</td><td class=\"ph\">{}{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td>{fails}<td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td>{}</tr>",
             if stuck { " class=\"stuck\"" } else { "" },
             esc(&t.index.to_string()),
             esc(request_kind_label(t.kind)),
             esc(phase_label(t.phase)),
-            if stuck { " <span class=\"tag warn\">詰まり</span>" } else { "" },
+            // 詰まりは色だけでなく、注意の印と言葉で示す(行の左の色の線は使わない)
+            if stuck { format!(" <span class=\"tag warn stuck-tag\">{WARN}詰まり</span>") } else { String::new() },
             match t.active_ms {
                 None => missing("—"),
                 Some(v) => esc(&duration(Some(v), "不明")),
@@ -480,7 +513,8 @@ fn tests_section(sec: &mut Sections, t: &SessionTests) -> String {
     const MAX_KEYS: usize = 8;
     /// 1 行に出す、落ちたテストの名前の上限
     const MAX_NAMES: usize = 3;
-    let lead = "テストの実行ファイルが標準出力に書いた印つきの行(<code>ATLAS_TEST_RESULT</code>)を、ツールの結果から読んだものです。「全部通った」は、これまでに出たテストごとのいちばん新しい結果がすべて合格のことです(一部だけ走らせ直した実行では、前に通ったテストは通ったままとみなします)。実働と AIU は、セッションの始まりからその実行までの累計です。";
+    let lead = "テストの実行ファイルが標準出力に書いた印つきの行(<code>ATLAS_TEST_RESULT</code>)を、ツールの結果から読んだものです。";
+    let more = "「全部通った」は、これまでに出たテストごとのいちばん新しい結果がすべて合格のことです(一部だけ走らせ直した実行では、前に通ったテストは通ったままとみなします)。実働と AIU は、セッションの始まりからその実行までの累計です。";
     let runs = &t.runs;
     let first = t.first_pass.and_then(|n| runs.get((n as usize).wrapping_sub(1)));
     let outcome = match (runs.last(), t.first_pass) {
@@ -529,7 +563,7 @@ fn tests_section(sec: &mut Sections, t: &SessionTests) -> String {
         .collect();
     let skipped = if skipped.is_empty() { String::new() } else { format!("<p class=\"note\">{}</p>", skipped.join("・")) };
     if runs.is_empty() {
-        return sec.section("テストの推移", &format!("<div class=\"fields\" style=\"--cols:5\">{fields}</div>{skipped}"), lead);
+        return sec.section_more("テストの推移", &format!("<div class=\"fields\" style=\"--cols:5\">{fields}</div>{skipped}"), lead, more);
     }
     // 件数の名前(出た順)
     let mut keys: Vec<&String> = Vec::new();
@@ -564,7 +598,7 @@ fn tests_section(sec: &mut Sections, t: &SessionTests) -> String {
             })
             .collect();
         body.push_str(&format!(
-            "<tr><th scope=\"row\" class=\"num\">{}</th><td>{time}</td><td class=\"num\">{}</td><td>{}{}</td><td class=\"num\">{} / {}</td><td>{failed_cell}</td><td class=\"num\">{}</td>{sums}<td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
+            "<tr><th scope=\"row\" class=\"num\">{}</th><td class=\"tm\">{time}</td><td class=\"num\">{}</td><td>{}{}</td><td class=\"num\">{} / {}</td><td>{failed_cell}</td><td class=\"num\">{}</td>{sums}<td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",
             i + 1,
             match r.turn {
                 Some(n) => int_i(n),
@@ -592,7 +626,7 @@ fn tests_section(sec: &mut Sections, t: &SessionTests) -> String {
     let table = format!(
         "<div class=\"table-scroll\"><table class=\"ledger small\"><thead><tr><th scope=\"col\" class=\"num\">#</th><th scope=\"col\">完了</th><th scope=\"col\" class=\"num\">依頼</th><th scope=\"col\">ツール</th><th scope=\"col\" class=\"num\">合格 / 結果</th><th scope=\"col\">落ちたテスト</th><th scope=\"col\" class=\"num\">通っていないテスト</th>{heads}<th scope=\"col\" class=\"num\">実働(累計)</th><th scope=\"col\" class=\"num\">AIU(累計)</th></tr></thead><tbody>{body}</tbody></table></div>"
     );
-    sec.section("テストの推移", &format!("<div class=\"fields\" style=\"--cols:5\">{fields}</div>{table}{keys_note}{skipped}"), lead)
+    sec.section_more("テストの推移", &format!("<div class=\"fields\" style=\"--cols:5\">{fields}</div>{table}{keys_note}{skipped}"), lead, more)
 }
 
 /// 日時の日付の部分(YYYY-MM-DD の 10 字。無ければ空)
@@ -656,8 +690,8 @@ fn no_ledger_note(r: &SessionRecord) -> &'static str {
 const LEDGER_ERROR_CHARS: usize = 400;
 const LEDGER_ARGS_CHARS: usize = 200;
 
-/// 失敗と拒否(1 件ごと)の節(本文, 説明)。台帳が無い・0 件なら None
-fn failure_ledger(r: &SessionRecord) -> Option<(String, String)> {
+/// 失敗と拒否(1 件ごと)の節(本文, 説明, 説明の続き)。台帳が無い・0 件なら None
+fn failure_ledger(r: &SessionRecord) -> Option<(String, String, String)> {
     let ledger = r.analysis.failures.as_deref().filter(|l| !l.is_empty())?;
     let day0 = day_of(session_turns(r).first().and_then(|t| t.stats.started_at.as_deref()).or(ledger[0].started_at.as_deref()));
     let text = |s: &str, chars: usize| -> String { if js::trim(s).is_empty() { missing("—") } else { esc(&truncate(Some(s), chars)) } };
@@ -680,7 +714,7 @@ fn failure_ledger(r: &SessionRecord) -> Option<(String, String)> {
             NextKind::End => missing(next_kind_label(NextKind::End)),
         };
         body.push_str(&format!(
-            "<tr><td class=\"num\">{}</td><td>{}</td><td>{}{mcp}{agent}</td><td class=\"fkind\">{kind}</td><td class=\"msg\">{}</td><td class=\"args\">{}</td><td class=\"next\">{next}</td></tr>",
+            "<tr><td class=\"num\">{}</td><td class=\"tm\">{}</td><td>{}{mcp}{agent}</td><td class=\"fkind\">{kind}</td><td class=\"msg\">{}</td><td class=\"args\">{}</td><td class=\"next\">{next}</td></tr>",
             f.turn.map_or_else(|| missing("—"), |t| int_i(t + 1)),
             clock(f.started_at.as_deref(), &day0),
             esc(&f.tool),
@@ -704,10 +738,9 @@ fn failure_ledger(r: &SessionRecord) -> Option<(String, String)> {
     let table = format!(
         "<div class=\"table-scroll\"><table class=\"ledger small fails\"><thead><tr><th scope=\"col\" class=\"num\">依頼</th><th scope=\"col\">開始</th><th scope=\"col\">ツール</th><th scope=\"col\">種類・要因</th><th scope=\"col\">エラー文</th><th scope=\"col\">引数</th><th scope=\"col\">その後</th></tr></thead><tbody>{body}</tbody></table></div><p class=\"note\">「依頼」は「依頼ごとの経過」の番号です(最初の依頼より前は —)。「その後」は、同じエージェントが失敗の後に最初に呼んだツールとその結果です(並行して動いていた呼び出しと、同じ応答でまとめて要求された呼び出しは数えません)。</p>{prompts}"
     );
-    let lead = format!(
-        "{cut}ツールの失敗と拒否を 1 件ずつ載せています(「ツール内訳」の「失敗」「拒否」と同じ数え方)。エラー文と引数は、秘密らしい文字列を置き換えたもので、長いものは先頭だけです(全文は sessions.json と failures.csv にあります)。"
-    );
-    Some((table, lead))
+    let lead = format!("{cut}ツールの失敗と拒否を 1 件ずつ載せています(「ツール内訳」の「失敗」「拒否」と同じ数え方)。");
+    let more = "エラー文と引数は、秘密らしい文字列を置き換えたもので、長いものは先頭だけです(全文は sessions.json と failures.csv にあります)。".to_string();
+    Some((table, lead, more))
 }
 
 fn timeline_row(e: &TimelineEntry) -> String {
@@ -721,7 +754,9 @@ fn timeline_row(e: &TimelineEntry) -> String {
         }
         _ => esc(&truncate(Some(&e.label), 400)),
     };
-    format!("<tr class=\"k-{}\"><td class=\"num\">{}</td><td><span class=\"kind\">{}</span></td><td>{label}</td></tr>", kind_name(e.kind), esc(&date_time_n(Some(&e.at))), esc(kind_label(e.kind)))
+    // エラーと中断の行は注意の地に、種類の欄の注意の印と言葉を添える(地の色だけに頼らない)
+    let mark = if matches!(e.kind, TimelineKind::Error | TimelineKind::Abort) { WARN } else { "" };
+    format!("<tr class=\"k-{}\"><td class=\"num\">{}</td><td><span class=\"kind\">{mark}{}</span></td><td>{label}</td></tr>", kind_name(e.kind), esc(&date_time_n(Some(&e.at))), esc(kind_label(e.kind)))
 }
 
 fn num_str(v: Option<f64>) -> String {
@@ -731,19 +766,84 @@ fn num_str(v: Option<f64>) -> String {
     }
 }
 
-fn judgment_section(sec: &mut Sections, j: &JudgmentSummary, active_ms: Option<f64>) -> String {
-    let ratio = match (j.hours, active_ms) {
-        (Some(h), Some(a)) if a > 0.0 => Some(h / (a / 3_600_000.0)),
-        _ => None,
-    };
-    let range = match (j.low, j.high) {
-        (Some(l), Some(h)) => format!("幅 {}〜{} 時間、", esc(&dec_n(l)), esc(&dec_n(h))),
+/// 数と単位の間の、改行しない空白(lib/effort-ratio.ts の NB と同じ。「約 26 倍」が「約 26 / 倍」と割れないように)
+const NB: &str = "\u{a0}";
+
+/// 比の数(10 以上は整数、10 未満は小数 1 桁。lib/effort-ratio.ts の ratioNum と同じ丸め。推定に幅があるので細かい桁は出さない)
+fn ratio_num(r: f64) -> String {
+    dec_n(if r >= 10.0 { js::round(r) } else { js::round(r * 10.0) / 10.0 })
+}
+
+/// 時間の値(棒の横の値。lib/effort-ratio.ts の hoursText と同じ丸め。丸めて 0 になる小さな値を「0 時間」と書かない)
+fn hours_text(h: f64) -> String {
+    if h > 0.0 && h < 0.005 {
+        return "0.01 時間未満".into();
+    }
+    let a = h.abs();
+    format!("{} 時間", dec_n(if a >= 100.0 { js::round(h) } else if a >= 1.0 { js::round(h * 10.0) / 10.0 } else { js::round(h * 100.0) / 100.0 }))
+}
+
+/// 推定人手工数の幅(「幅 4〜9 時間」)。下端・上端のどちらかが無ければ空
+fn hours_range(j: &JudgmentSummary) -> String {
+    match (j.low, j.high) {
+        (Some(l), Some(h)) => format!("幅 {}〜{} 時間", esc(&dec_n(l)), esc(&dec_n(h))),
         _ => String::new(),
+    }
+}
+
+/// 人手の推定と AI の実働の対比の棒(概況の「AI の効果(推定)」と同じ描き分け: 推定 = 淡い塗りと線と幅のひげと「推定」の札、記録 = 濃い塗り)。
+/// どちらかの値が無い・実働が 0 なら描かない(None)。1 セッションの値なので、比は小さな字の 1 文にとどめる
+fn compare_block(j: &JudgmentSummary, active_ms: Option<f64>) -> Option<String> {
+    let h = j.hours.filter(|h| h.is_finite() && *h >= 0.0)?;
+    let ai = active_ms.filter(|a| a.is_finite() && *a > 0.0)? / 3_600_000.0;
+    let (low, high) = match (j.low, j.high) {
+        (Some(l), Some(x)) if l.is_finite() && x.is_finite() && l <= x => (Some(l), Some(x)),
+        _ => (None, None),
+    };
+    let max = [h, ai, high.unwrap_or(0.0)].into_iter().fold(0.0_f64, f64::max);
+    let pct = |v: f64| to_fixed((v / max * 100.0).clamp(0.0, 100.0), 1);
+    let whisker = match (low, high) {
+        (Some(l), Some(x)) => format!("<span class=\"whisker\" style=\"left:{}%;width:{}%\"></span>", pct(l), to_fixed(((x - l) / max * 100.0).clamp(0.0, 100.0), 1)),
+        _ => String::new(),
+    };
+    let range = hours_range(j);
+    let conf = esc(&confidence_label(j.confidence));
+    let human_sub = if range.is_empty() { conf } else { format!("{range}・{conf}") };
+    let ratio = h / ai;
+    let ratio_range = match (low, high) {
+        (Some(l), Some(x)) => format!("(幅{NB}約{NB}{}〜{}{NB}倍)", ratio_num(l / ai), ratio_num(x / ai)),
+        _ => String::new(),
+    };
+    Some(format!(
+        "<div class=\"cmp-card\" data-testid=\"detail-compare\"><div class=\"cmp\">\
+<div class=\"cmp-row\"><span class=\"name\">人手でやった場合(LLM の推定)<span class=\"est-tag\">推定</span></span><span class=\"track\" aria-hidden=\"true\"><span class=\"bar est\" style=\"width:{}%\"></span>{whisker}</span><span class=\"val\"><strong>{}</strong><span class=\"sub\">{human_sub}</span></span></div>\
+<div class=\"cmp-row\"><span class=\"name\">AI の実働(記録)</span><span class=\"track\" aria-hidden=\"true\"><span class=\"bar rec\" style=\"width:{}%\"></span></span><span class=\"val\"><strong>{}</strong><span class=\"sub\">{}</span></span></div>\
+</div><p class=\"cmp-ratio\">推定人手工数は AI の実働の約{NB}{}{NB}倍{ratio_range}。LLM の推定で、実測でも削減できた量そのものでもありません。</p></div>",
+        pct(h),
+        esc(&hours_text(h)),
+        pct(ai),
+        esc(&hours_text(ai)),
+        esc(&duration(active_ms, "不明")),
+        ratio_num(ratio),
+    ))
+}
+
+fn judgment_section(sec: &mut Sections, j: &JudgmentSummary, active_ms: Option<f64>) -> String {
+    let range = hours_range(j);
+    let compare = compare_block(j, active_ms);
+    // 対比の棒を描けたときは、推定人手工数と AI の実働は棒の横にある。下の欄は LLM の判定だけにする(記録の値と混ぜない)
+    let hours_field = if compare.is_some() {
+        String::new()
+    } else {
+        field_k(
+            "推定人手工数<span class=\"est-tag\">推定</span>",
+            &j.hours.map_or_else(|| missing("記録なし"), |h| format!("{} 時間", esc(&dec_n(h)))),
+            &format!("{}{}", if range.is_empty() { String::new() } else { format!("{range}、") }, esc(&confidence_label(j.confidence))),
+        )
     };
     let fields = [
         field("タスク分類", &esc(&category_label(j.task_category.as_deref())), ""),
-        field("推定人手工数", &j.hours.map_or_else(|| missing("記録なし"), |h| format!("{} 時間", esc(&dec_n(h)))), &format!("{range}{}", esc(&confidence_label(j.confidence)))),
-        field("AI の実働時間", &esc(&duration(active_ms, "不明")), &ratio.map(|r| format!("推定人手工数はその {} 倍", esc(&dec_n(js::round(r * 10.0) / 10.0)))).unwrap_or_default()),
+        hours_field,
         field(
             "AI の成果",
             &match j.completed {
@@ -753,12 +853,14 @@ fn judgment_section(sec: &mut Sections, j: &JudgmentSummary, active_ms: Option<f
             },
             &format!("質 {} / 5・手戻り {} / 5", num_str(j.quality), num_str(j.rework)),
         ),
+        field("判定", &esc(&backend_label(j.backend.as_deref())), &judged_note(j)),
         field("指示ファイルの効果", &esc(&effect_label(j.effects.instructions)), ""),
         field("llm-wiki の効果", &esc(&effect_label(j.effects.wiki)), ""),
         field("skill・agent の効果", &esc(&effect_label(j.effects.skills_agents)), ""),
-        field("判定", &esc(&backend_label(j.backend.as_deref())), &judged_note(j)),
     ]
     .join("");
+    // 欄が 6 つなら 3 列で 2 行、推定人手工数の欄が入る 7 つなら 4 列(空いた所は面の地のまま)
+    let cols = if compare.is_some() { 3 } else { 4 };
     let summary = match j.task_summary.as_deref().filter(|s| !s.is_empty()) {
         Some(s) => format!("<h3>タスクの要約</h3><blockquote class=\"msg\">{}</blockquote>", esc(s)),
         None => String::new(),
@@ -768,7 +870,11 @@ fn judgment_section(sec: &mut Sections, j: &JudgmentSummary, active_ms: Option<f
         None => String::new(),
     };
     let wiki_pages = wiki_pages_block(j);
-    sec.section("LLM による判定(推定)", &format!("<div class=\"fields\" style=\"--cols:4\">{fields}</div>{summary}{rationale}{wiki_pages}"), "人が AI なしで同じ成果を出す場合の工数を LLM に推定させた値です。実測ではありません。")
+    sec.section(
+        "LLM による判定(推定)",
+        &format!("{}<div class=\"fields\" style=\"--cols:{cols}\">{fields}</div>{summary}{rationale}{wiki_pages}", compare.unwrap_or_default()),
+        "人が AI なしで同じ成果を出す場合の工数を LLM に推定させた値です。実測ではありません。",
+    )
 }
 
 /// 判定の欄の注: 判定したモデルと日時(「claude-sonnet-5-5・2026-11-14 10:23 に判定」)。どちらも分からなければ「判定した日時の記録なし」
@@ -889,18 +995,19 @@ fn lag_text(end: Option<&str>, at: Option<&str>) -> String {
 fn retention_section(sec: &mut Sections, r: &SessionRetention, meta: Option<&RetentionMeta>, work_dir: Option<&str>) -> String {
     // 状態の名前は、設定(vcs.labels)で差し替えたものがあればそれ
     let label = |k: &str| -> String { meta.and_then(|m| m.labels.as_ref()).and_then(|l| l.get(k)).cloned().unwrap_or_else(|| status_label(k).to_string()) };
+    // 採用の評価ではないことの断りは畳まずに見せる。設定で足した注記だけを「読み方」に畳む
     let lead = esc(&format!(
-        "AI が足した行が、その後の VCS のファイルに残っているかを数えます。残っているかの記録で、採用の意図や良し悪しではありません。「{}」「{}」を不採用とはみなしません。{}",
+        "AI が足した行が、その後の VCS のファイルに残っているかを数えます。残っているかの記録で、採用の意図や良し悪しではありません。「{}」「{}」を不採用とはみなしません。",
         label("missing"),
         label("unattributable"),
-        meta.and_then(|m| m.note.as_deref()).unwrap_or("")
     ));
+    let more = esc(meta.and_then(|m| m.note.as_deref()).unwrap_or(""));
     let unread = match r.unread_edits {
         Some(n) if n != 0 => format!("<p class=\"note\">ログから変更を取り出せなかった AI の編集 {} 件は数えていません(diff も編集の引数も読めなかったもの)。</p>", int_i(n)),
         _ => String::new(),
     };
     if r.outcome == Outcome::NoAiChanges {
-        return sec.section("AI の変更の残存(VCS)", &format!("<p class=\"note\">このセッションには、数える AI の変更(編集・作成で足した行)がありません。</p>{unread}"), &lead);
+        return sec.section_more("AI の変更の残存(VCS)", &format!("<p class=\"note\">このセッションには、数える AI の変更(編集・作成で足した行)がありません。</p>{unread}"), &lead, &more);
     }
     let measured_hunks = r.counts.kept + r.counts.modified + r.counts.missing;
     let computed_on = r.computed_on.map(|c| c.as_str());
@@ -1006,7 +1113,7 @@ fn retention_section(sec: &mut Sections, r: &SessionRetention, meta: Option<&Ret
         )
     };
     let excluded = if r.excluded_hunks != 0 { format!("<p class=\"note\">開始時の基準のファイルにもともとあった行だけでできたまとまり {} 件は数えていません。</p>", int_i(r.excluded_hunks)) } else { String::new() };
-    sec.section("AI の変更の残存(VCS)", &format!("<div class=\"fields\" style=\"--cols:4\">{fields}</div>{counts}{table}{excluded}{unread}"), &lead)
+    sec.section_more("AI の変更の残存(VCS)", &format!("<div class=\"fields\" style=\"--cols:4\">{fields}</div>{counts}{table}{excluded}{unread}"), &lead, &more)
 }
 
 /// 版の印の書き方(Perforce = change N、SVN = rN、Git = 先頭 7 字)
@@ -1448,10 +1555,11 @@ fn task_row(id: &str, t: &DetailTask) -> String {
                                 (Some(st), Some(d)) => format!("<span class=\"task-st\" data-testid=\"detail-task-status\">状態: {}({})</span>", esc(if st.is_empty() { "—" } else { st }), if d { "完了" } else { "未完了" }),
                                 _ => String::new(),
                             },
+                            // 工数に数えないタスクは注意の札(印と言葉)。session-tools.js の taskNow も同じ形
                             match (x.counted, x.name.is_some()) {
                                 (true, _) => String::new(),
-                                (false, false) => "<span class=\"task-skip\" data-testid=\"detail-task-skip\">一覧にないタスク(工数に数えない)</span>".to_string(),
-                                (false, true) => "<span class=\"task-skip\" data-testid=\"detail-task-skip\">完了を確認した後に始めたセッション(工数に数えない)</span>".to_string(),
+                                (false, false) => format!("<span class=\"tag warn task-skip\" data-testid=\"detail-task-skip\">{WARN}一覧にないタスク(工数に数えない)</span>"),
+                                (false, true) => format!("<span class=\"tag warn task-skip\" data-testid=\"detail-task-skip\">{WARN}完了を確認した後に始めたセッション(工数に数えない)</span>"),
                             }
                         )
                     })
@@ -1496,8 +1604,9 @@ fn judge_tags(r: &SessionRecord, judgment: Option<&JudgmentSummary>, verdicts: O
     let tag = |testid: &str, title: &str, label: &str, value: &str| {
         format!("<span class=\"tag judge\" data-testid=\"{testid}\" title=\"{}\"><span class=\"k\">{}</span>{value}</span>", esc(title), esc(label))
     };
+    // 済みの印は字の ✓ ではなく svg(言葉「済み」を必ず添える)
     if judgment.is_some() {
-        s.push_str(&tag("judge-state-effort", "推定人手工数・成果の質・手戻りの LLM 判定(judgments.json)", "LLM 判定(工数)", "✓ 済み"));
+        s.push_str(&tag("judge-state-effort", "推定人手工数・成果の質・手戻りの LLM 判定(judgments.json)", "LLM 判定(工数)", &format!("{CHECK}済み")));
     } else if r.turns > 0 || opt_str(&r.first_user_message).is_some() {
         s.push_str(&tag("judge-state-effort", "推定人手工数・成果の質・手戻りの LLM 判定(judgments.json)はまだありません", "LLM 判定(工数)", &missing("未判定")));
     }
@@ -1506,7 +1615,7 @@ fn judge_tags(r: &SessionRecord, judgment: Option<&JudgmentSummary>, verdicts: O
         let done = verdicts.map_or(0, |v| (1..=m).filter(|i| v.contains_key(&atlas_core::tables::turn_key(*i as f64))).count());
         let value = match done {
             0 => format!("{} / {} 件", missing("未判定"), int_i(m as i64)),
-            d if d == m => format!("✓ {} / {} 件", int_i(d as i64), int_i(m as i64)),
+            d if d == m => format!("{CHECK}{} / {} 件", int_i(d as i64), int_i(m as i64)),
             d => format!("{} / {} 件", int_i(d as i64), int_i(m as i64)),
         };
         s.push_str(&tag("judge-state-turns", "依頼ごとの採用・合わなかった点の LLM 判定(turn-judgments.json)。判定した依頼の数 / 依頼ごとの記録がある依頼の数", "LLM 判定(依頼ごと)", &value));
@@ -1543,54 +1652,94 @@ pub fn render_detail_html(r: &SessionRecord, o: &DetailOptions<'_>) -> String {
             esc(&format!("読んだ記録: {}", r.sources.iter().map(|s| record_source(s).0).collect::<Vec<_>>().join(" + "))),
             esc(&r.sources.iter().map(|s| record_source(s).1).collect::<Vec<_>>().join(" + "))
         ),
-        if t.input.is_none() { "<span class=\"tag warn\">入力トークン記録なし</span>".into() } else { String::new() },
+        if t.input.is_none() { format!("<span class=\"tag warn\">{WARN}入力トークン記録なし</span>") } else { String::new() },
         if r.empty { "<span class=\"tag\">空のセッション(依頼・ツール・応答なし)</span>".into() } else { String::new() },
         judge_tags(r, o.judgment, o.verdicts),
         format!("<span class=\"tag id\"><span class=\"sr-only\">セッション ID </span>{}</span>", esc(&r.id)),
     ]
     .join("");
 
+    // 表題の下の 1 行: いつ・どれだけの時間・どのモデルで(何のセッションかを最初の 1 画面で読ませる)
+    let started = r.created_at.as_deref().filter(|s| !s.is_empty()).map_or_else(|| missing("記録なし"), |s| esc(&date_time_n(Some(s))));
+    let models_text = if r.models.is_empty() {
+        missing("不明")
+    } else {
+        format!("<span title=\"{}\">{}</span>", esc(&r.models.join("、")), esc(&r.models.iter().map(|m| model_label(m)).collect::<Vec<_>>().join("、")))
+    };
+    let when = format!(
+        "<p class=\"when\" data-testid=\"detail-when\"><span>開始 {started}</span><span>所要 {}</span><span>モデル {models_text}</span></p>",
+        if r.duration_ms.is_some() { esc(&duration(r.duration_ms, "不明")) } else { missing("記録なし") }
+    );
+
+    // 概要の指標カード: どれだけ動いたか(実働・依頼・AI 使用量・トークン・摩擦)と、LLM の推定(推定人手工数は「推定」の札と幅)
     let judgment_hours = o.judgment.and_then(|j| j.hours);
-    let overview = [
-        field("開始", &esc(&date_time_n(r.created_at.as_deref())), ""),
-        field("所要時間", &esc(&duration(r.duration_ms, "不明")), &format!("実働 {}", esc(&duration(r.active_ms, "不明")))),
-        field("依頼(ターン)", &int_i(r.turns), &if r.autopilot_continuations != 0 { format!("autopilot の自動継続 {} 回は含めない", int_i(r.autopilot_continuations)) } else { String::new() }),
-        field("応答", &int_i(r.assistant_messages), "サブエージェントの応答は含めない"),
-        field(
-            "モデル",
-            &if r.models.is_empty() { missing("不明") } else { format!("<span class=\"small\" title=\"{}\">{}</span>", esc(&r.models.join("、")), esc(&r.models.iter().map(|m| model_label(m)).collect::<Vec<_>>().join("、"))) },
-            "",
+    let input_missing = if coverage == "none" { "記録なし" } else { "推計不可" };
+    let f = &r.friction;
+    // 摩擦の内訳は多いものから 3 つまで(0 は出さない)
+    let mut friction_parts: Vec<(&str, i64)> = vec![("ツールの失敗", f.tool_failures), ("中断", f.aborts), ("エラー", f.errors), ("文脈圧縮", f.compactions), ("権限の確認", f.permission_requests), ("ask_user", f.ask_user), ("agent の失敗", f.subagent_failures)];
+    friction_parts.retain(|x| x.1 > 0);
+    friction_parts.sort_by_key(|x| std::cmp::Reverse(x.1));
+    let friction_note = if friction_parts.is_empty() { "記録された摩擦はありません".to_string() } else { friction_parts.iter().take(3).map(|(k, v)| format!("{k} {}", int_i(*v))).collect::<Vec<_>>().join("・") };
+    let cards = [
+        metric("active", "実働時間", &esc(&duration(r.active_ms, "記録なし")), r.active_ms.is_none(), &format!("所要 {}", esc(&duration(r.duration_ms, "記録なし")))),
+        metric(
+            "turns",
+            "依頼(ターン)",
+            &int_i(r.turns),
+            false,
+            &format!(
+                "応答 {}{}",
+                int_i(r.assistant_messages),
+                if r.autopilot_continuations != 0 { format!("・autopilot の自動継続 {} 回は含めない", int_i(r.autopilot_continuations)) } else { String::new() }
+            ),
         ),
-        // トークンの記録が何も無いセッションは入力・出力とも「記録なし」
-        field("入力トークン", &t.input.map_or_else(|| missing(if coverage == "none" { "記録なし" } else { "推計不可" }), |v| esc(&int_n(v))), &esc(source_label(t.source))),
+        metric(
+            "aiu",
+            "AI 使用量(AIU)",
+            &t.nano_aiu.map_or_else(|| "記録なし".to_string(), |v| esc(&dec_n(v / 1e9))),
+            t.nano_aiu.is_none(),
+            &t.premium_requests.map(|v| format!("premium request {}", esc(&dec_n(v)))).unwrap_or_default(),
+        ),
+        // トークンの記録が何も無いセッションは「記録なし」、出力だけのセッションは「推計不可」(0 と見分ける)
+        metric(
+            "input",
+            "入力トークン",
+            &t.input.map_or_else(|| input_missing.to_string(), |v| esc(&int_n(v))),
+            t.input.is_none(),
+            &format!("出力 {}・{}", if coverage == "none" { "記録なし".to_string() } else { esc(&int_n(t.output)) }, esc(source_label(t.source))),
+        ),
+        metric("friction", "摩擦", &int_i(friction_total(&r.friction)), false, &esc(&friction_note)),
+        metric(
+            "human",
+            "推定人手工数<span class=\"est-tag\">推定</span>",
+            &judgment_hours.map_or_else(|| "未判定".to_string(), |h| format!("{}{NB}時間", esc(&dec_n(h)))),
+            judgment_hours.is_none(),
+            &match (o.judgment, judgment_hours) {
+                (Some(j), Some(_)) => {
+                    let range = hours_range(j);
+                    format!("{}{}・LLM の推定", if range.is_empty() { String::new() } else { format!("{range}・") }, esc(&confidence_label(j.confidence)))
+                }
+                _ => "LLM の判定(工数)を回すと出ます".into(),
+            },
+        ),
+    ]
+    .join("");
+    let overview = format!("<div class=\"metrics-wrap\"><div class=\"metrics\" data-testid=\"detail-metrics\">{cards}</div></div>");
+
+    // 記録の明細: 指標カードに載せなかった細かい値(トークンの内訳・リクエスト・呼び出し・変更行数)
+    let ledger = [
+        field("入力トークン", &t.input.map_or_else(|| missing(input_missing), |v| esc(&int_n(v))), &esc(source_label(t.source))),
         field("出力トークン", &if coverage == "none" { missing("記録なし") } else { esc(&int_n(t.output)) }, &esc(source_label(t.source))),
         field("うち推論トークン", &n(t.reasoning), ""),
         field("キャッシュ読取", &n(t.cache_read), &t.cache_write.map(|v| format!("書込 {}", esc(&int_n(v)))).unwrap_or_default()),
-        field("AI 使用量(AIU)", &t.nano_aiu.map_or_else(|| missing("記録なし"), |v| esc(&dec_n(v / 1e9))), &t.nano_aiu.map(|v| format!("nano AIU {}", esc(&int_n(v)))).unwrap_or_default()),
         field("premium request", &t.premium_requests.map_or_else(|| missing("記録なし"), |v| esc(&dec_n(v))), &if t.premium_requests.is_none() { String::new() } else { esc(premium_note(t)) }),
         field("API リクエスト", &requests_value(t), &esc(requests_note(t))),
         field("ツール呼び出し", &int_i(r.tools.total), &if r.tools.internal.total != 0 { format!("内部ツール {} 回は除外", int_i(r.tools.internal.total)) } else { String::new() }),
         field("変更行数", &if lines.source == LineSource::None { missing("記録なし") } else { format!("+{} / −{}", esc(&int_n(lines.added)), esc(&int_n(lines.removed))) }, &esc(&lines_note_text(lines))),
         field("skill / agent / hook", &format!("{} / {} / {}", int_i(r.skills.len() as i64), int_i(r.agents.len() as i64), int_i(r.hooks.total)), ""),
-        field("摩擦", &int_i(friction_total(&r.friction)), ""),
-        field(
-            "推定人手工数",
-            &judgment_hours.map_or_else(|| missing("未判定"), |h| format!("{} 時間", esc(&dec_n(h)))),
-            &match (o.judgment, judgment_hours) {
-                (Some(j), Some(_)) => format!(
-                    "{}{}、LLM による推定",
-                    match (j.low, j.high) {
-                        (Some(l), Some(h)) => format!("幅 {}〜{} 時間、", esc(&dec_n(l)), esc(&dec_n(h))),
-                        _ => String::new(),
-                    },
-                    esc(&confidence_label(j.confidence))
-                ),
-                _ => "判定(judge)を回すと表示されます".into(),
-            },
-        ),
+        field("AI 使用量(nano AIU)", &t.nano_aiu.map_or_else(|| missing("記録なし"), |v| esc(&int_n(v))), "AIU の 10 億倍の内部単位"),
     ]
     .join("");
-    let overview = format!("<div class=\"fields\" style=\"--cols:4\">{overview}</div>");
 
     let mut parts: Vec<String> = Vec::new();
     parts.push(memo_section(&r.id, o.memo));
@@ -1601,6 +1750,7 @@ pub fn render_detail_html(r: &SessionRecord, o: &DetailOptions<'_>) -> String {
     if let Some(j) = o.judgment {
         parts.push(judgment_section(&mut sec, j, r.active_ms));
     }
+    parts.push(sec.section("記録の明細", &format!("<div class=\"fields\" style=\"--cols:5\">{ledger}</div>"), "トークン・リクエスト・呼び出しの細かい値です。記録の無い値は「記録なし」と書き、0 と分けています。"));
     if let Some(rt) = o.retention {
         parts.push(retention_section(&mut sec, rt, o.retention_meta, r.git_root.as_deref().or(r.cwd.as_deref())));
     }
@@ -1770,10 +1920,11 @@ pub fn render_detail_html(r: &SessionRecord, o: &DetailOptions<'_>) -> String {
             field("コミット(checkpoints)/ 文脈の計測点", &int_i(dk.checkpoints.len() as i64), &format!("文脈 {} 点・activity {}", int_i(dk.context_usage.len() as i64), int_i(dk.activity.len() as i64))),
         ]
         .join("");
-        parts.push(sec.section(
+        parts.push(sec.section_more(
             "デスクトップアプリの記録(data.db)",
             &format!("<div class=\"fields\" style=\"--cols:4\">{fields}</div>"),
-            "デスクトップアプリ(data.db)から許可リストの列だけを読んだもの。資格情報の列と表は開いていません。-wal の未反映分は読めないので、最近の更新は欠けることがあります。",
+            "デスクトップアプリ(data.db)から許可リストの列だけを読んだもの。",
+            "資格情報の列と表は開いていません。-wal の未反映分は読めないので、最近の更新は欠けることがあります。",
         ));
     }
 
@@ -1818,12 +1969,12 @@ pub fn render_detail_html(r: &SessionRecord, o: &DetailOptions<'_>) -> String {
 
     let judged = o.verdicts.is_some_and(|v| !v.is_empty());
     let turns = turn_table(r, o.verdicts);
-    parts.push(sec.section("依頼ごとの経過", &turns, &turn_lead(r, judged)));
+    parts.push(sec.section_more("依頼ごとの経過", &turns, &turn_lead(r, judged), &turn_more(judged)));
     if let Some(t) = &r.tests {
         parts.push(tests_section(&mut sec, t));
     }
-    if let Some((table, lead)) = failure_ledger(r) {
-        parts.push(sec.section("失敗と拒否(1 件ごと)", &table, &lead));
+    if let Some((table, lead, more)) = failure_ledger(r) {
+        parts.push(sec.section_more("失敗と拒否(1 件ごと)", &table, &lead, &more));
     }
 
     let f = &r.friction;
@@ -1917,17 +2068,19 @@ pub fn render_detail_html(r: &SessionRecord, o: &DetailOptions<'_>) -> String {
     links.push(NavLink::new("../glossary.html", "用語の説明"));
     let nav = PageNavOptions {
         crumb_href: "../atlas.html".into(),
-        crumb_label: "← レポート(セッション一覧)に戻る".into(),
+        // サイドバーの幅(13em)で 1 行に収まる長さ。戻る先は一覧(atlas.html から来たときは履歴で戻り、絞り込みも戻る)
+        crumb_label: "レポートに戻る".into(),
         toc_label: "ページ内の移動".into(),
         groups: vec![NavGroup { title: None, items: sec.index.iter().map(|(id, title)| NavItem { href: format!("#{id}"), label: title.clone(), ..Default::default() }).collect() }],
         links,
     };
-    let style = format!("{}{DETAIL_CSS}{}", o.css, if o.memo.is_some() { MEMO_CSS } else { "" });
+    // メモの本文の CSS はメモのあるページだけ(atlas serve では編集の script が同じ CSS を足す)
+    let style = format!("{}{STATIC_CSS}{DETAIL_CSS}{}", o.css, if o.memo.is_some() { MEMO_CSS } else { "" });
     let task = o.task.map(|t| task_row(&r.id, t)).unwrap_or_default();
     let page_title = format!("{} | Copilot Session Atlas", esc(&truncate(Some(&title), 60)));
     let mut out = page_head(o.code, &page_title, &style);
     out.push_str(&format!(
-        "<body>\n{}\n<div class=\"shell\">\n{}\n<div class=\"content\">\n<main class=\"wrap\">\n<div class=\"title\"><h1>{}</h1><div class=\"meta\">{meta}</div>{task}</div>\n{}\n</main>\n<footer class=\"wrap page-foot\">Copilot Session Atlas が {} に生成。</footer>\n</div>\n</div>\n<script>{NAV_JS}</script>\n</body>\n</html>\n",
+        "<body>\n{}\n<div class=\"shell\">\n{}\n<div class=\"content\">\n<main class=\"wrap\">\n<div class=\"title\"><h1>{}</h1>{when}<div class=\"meta\">{meta}</div>{task}</div>\n{}\n</main>\n<footer class=\"wrap page-foot\">Copilot Session Atlas が {} に生成。</footer>\n</div>\n</div>\n<script>{NAV_JS}</script>\n</body>\n</html>\n",
         render_top(&nav),
         render_rail(&nav),
         esc(&title),

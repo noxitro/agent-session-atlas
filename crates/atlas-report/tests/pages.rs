@@ -263,16 +263,20 @@ fn detail_judge_state_tags() {
     let p = page(None, None);
     assert_eq!(judge_tag(&p, "judge-state-effort").as_deref(), Some("LLM 判定(工数)未判定"));
     assert_eq!(judge_tag(&p, "judge-state-turns").as_deref(), Some("LLM 判定(依頼ごと)未判定 / 2 件"));
-    // 一部だけ判定した依頼は数で、全部なら ✓。依頼ごとの記録に無い依頼番号の判定は数えない
+    // 一部だけ判定した依頼は数で、全部なら済みの印(字の ✓ ではなく svg)。依頼ごとの記録に無い依頼番号の判定は数えない
     let judged = atlas_report::types::JudgmentSummary { hours: Some(1.5), ..Default::default() };
     let mut v = atlas_core::tables::TurnVerdicts::new();
     v.insert(atlas_core::tables::turn_key(1.0), verdict(1.0));
     v.insert(atlas_core::tables::turn_key(9.0), verdict(9.0));
     let p = page(Some(&judged), Some(&v));
-    assert_eq!(judge_tag(&p, "judge-state-effort").as_deref(), Some("LLM 判定(工数)✓ 済み"));
+    assert_eq!(judge_tag(&p, "judge-state-effort").as_deref(), Some("LLM 判定(工数)済み"));
+    assert!(p.contains(&format!("<span class=\"k\">LLM 判定(工数)</span>{}済み", atlas_report::icons::CHECK)), "{p}");
+    assert!(!p.contains('✓'));
     assert_eq!(judge_tag(&p, "judge-state-turns").as_deref(), Some("LLM 判定(依頼ごと)1 / 2 件"));
     v.insert(atlas_core::tables::turn_key(2.0), verdict(2.0));
-    assert_eq!(judge_tag(&page(Some(&judged), Some(&v)), "judge-state-turns").as_deref(), Some("LLM 判定(依頼ごと)✓ 2 / 2 件"));
+    let all = page(Some(&judged), Some(&v));
+    assert_eq!(judge_tag(&all, "judge-state-turns").as_deref(), Some("LLM 判定(依頼ごと)2 / 2 件"));
+    assert!(all.contains(&format!("<span class=\"k\">LLM 判定(依頼ごと)</span>{}2 / 2 件", atlas_report::icons::CHECK)), "{all}");
     // 依頼の無いセッションには札を出さない(判定できないため)
     let empty = normalize("e", vec![ev("session.shutdown", json!({}), &t(1), json!({}))], None, &[], None);
     let p = html(&empty);

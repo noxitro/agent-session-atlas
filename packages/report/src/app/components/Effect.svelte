@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import type { Aggregate } from '../../lib/aggregate.ts';
   import { activeTotal, dateTime, dec, int, percent } from '../../lib/format.ts';
   import { backendLabel } from '../../lib/judgment-labels.ts';
@@ -159,7 +160,7 @@
             {/if}
           </ul>
           {/if}
-          <p class="more"><a href="#judgments">プロジェクトごとの内訳<span aria-hidden="true"> →</span></a></p>
+          <p class="more"><a href="#judgments">プロジェクトごとの内訳<Icon name="arrow-right" class="trail" /></a></p>
           </div>
         {/if}
         {#if ts}
@@ -206,20 +207,27 @@
   .effect {
     margin-top: 12px;
   }
-  /* 主役の枠: 1 枚の面。広い幅では左に主役の数字、右に対比の棒(4 : 8)。狭い幅は縦に並べる */
+  /* 主役の枠: 1 枚の面。広い幅では左に主役の数字、右に対比の棒(4 : 8。中くらいの幅は半分ずつ)。狭い幅は縦に並べる。
+     上下の余白は 16px(最初の 1 画面に、タスクの組があっても指標の 4 枚まで収める) */
   .card {
     container-type: inline-size;
     background: var(--surface);
     border: 1px solid var(--rule);
     border-radius: var(--r-card);
-    padding: 18px 24px;
+    padding: 16px 24px;
   }
   .main {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 20px 32px;
   }
+  /* 面の幅が中くらい(1024px の画面など)では左右を半分ずつにする。4 : 8 のままだと左の列が細く、限定の文が 5 行に折れて枠が縦に伸びる */
   @container (min-width: 700px) {
+    .main {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+  }
+  @container (min-width: 1000px) {
     .main {
       grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
     }
@@ -284,12 +292,12 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
 
   /* 対比の棒: 名前 | 棒 | 値 の 3 列。値は墨の字(系列の色を字に付けない)。
      列の幅は中身から決め(文字を大きくしても値がはみ出さない)、行どうしは subgrid で同じ列にそろえる(棒の根元を同じ位置にする)。
-     狭い幅では名前・棒・値を縦に並べる */
+     狭い幅では、名前と値を 1 行に並べ、その下に棒を幅いっぱいに置く(3 つを縦に積むと、棒の組が倍の高さになる) */
   .bars {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -297,17 +305,54 @@
   }
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px 12px;
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    grid-template-areas: 'name val' 'track track';
+    gap: 2px 12px;
+    align-items: baseline;
+  }
+  .row > .name {
+    grid-area: name;
+  }
+  .row > .track {
+    grid-area: track;
+  }
+  /* 値は太字の数を名前の行の右に、補足(幅・記録のある件数)を棒の下の行に置く(補足まで名前の行に並べると、名前が折れて行が伸びる) */
+  .row > .val {
+    display: contents;
+  }
+  .row > .val > strong {
+    grid-area: val;
+    text-align: right;
+  }
+  .row > .val > .sub {
+    grid-area: sub;
+  }
+  .row:has(> .val > .sub) {
+    grid-template-areas: 'name val' 'track track' 'sub sub';
   }
   @container (min-width: 640px) {
     .bars {
       grid-template-columns: minmax(8em, max-content) minmax(96px, 1fr) minmax(7em, max-content);
+      gap: 6px 12px;
     }
     .row {
       grid-column: 1 / -1;
       grid-template-columns: subgrid;
+      grid-template-areas: none;
+      align-items: center;
+    }
+    .row:has(> .val > .sub) {
+      grid-template-areas: none;
+    }
+    .row > :is(.name, .track, .val) {
+      grid-area: auto;
+    }
+    .row > .val {
+      display: flex;
+    }
+    .row > .val > :is(strong, .sub) {
+      grid-area: auto;
+      text-align: left;
     }
   }
   .name {
@@ -333,7 +378,7 @@
     left: 0;
     top: 0;
     bottom: 0;
-    border-radius: 0 4px 4px 0;
+    border-radius: 0 var(--r-bar) var(--r-bar) 0;
     transition: var(--bar-move);
   }
   .bar.rec {
@@ -358,8 +403,8 @@
     border-left: 1.5px solid var(--s2);
     border-right: 1.5px solid var(--s2);
     transition:
-      left 240ms cubic-bezier(0.16, 1, 0.3, 1),
-      width 240ms cubic-bezier(0.16, 1, 0.3, 1);
+      left var(--dur-bar) var(--ease-out),
+      width var(--dur-bar) var(--ease-out);
   }
   .whisker::before {
     content: '';
@@ -416,7 +461,7 @@
     flex: 0 1 200px;
     min-width: 80px;
     height: 8px;
-    border-radius: 4px;
+    border-radius: var(--r-bar);
     background: var(--rule);
     /* 地との境目(帯の地は淡いので、枠線で帯の長さを見せる) */
     border: 1px solid var(--rule-strong);
@@ -429,7 +474,7 @@
     bottom: 0;
     /* 覆う範囲は系列ではなく割合なので、系列の色(青・橙)を使わず墨で塗る(橙の濃い塗りは、人手の推定の値にも注意の色にも見える) */
     background: var(--ink-2);
-    border-radius: 4px;
+    border-radius: var(--r-bar);
     transition: var(--bar-move);
   }
   .cover-v strong {

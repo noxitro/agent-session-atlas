@@ -4,6 +4,7 @@
   import { aiu, effortFindings, keptShare, MIN_SESSIONS, mean, modelValue, ratio, type ValueRow } from '../../lib/model-value.ts';
   import { enoughMeasured, RETENTION_MIN_SESSIONS } from '../../lib/retention.ts';
   import type { SessionSummary } from '../../lib/types.ts';
+  import Explain from './Explain.svelte';
 
   let { sessions }: { sessions: readonly SessionSummary[] } = $props();
 
@@ -57,22 +58,33 @@
 </script>
 
 <section class="section" id="model-value" aria-labelledby="model-value-h">
-  <div class="section-head">
+  <!-- 説明は最初の 1 文だけを見せ、数え方は「読み方」に畳む。差や相関の読み違いを防ぐ但し書きは、表の下に畳まずに見せる -->
+  <div class="section-head explained">
     <h2 id="model-value-h">モデルと推論強度の効果</h2>
-    <div class="seg" role="group" aria-label="行の分け方">
-      <button type="button" aria-pressed={!split} onclick={() => (split = false)}>モデルごと</button>
-      <button type="button" aria-pressed={split} onclick={() => (split = true)}>推論強度で分ける</button>
+    <!-- 見出しの横の操作は 1 つのまとまりにする(格子の 2 列目に並べる。ばらばらに置くと次の行の右端に回る) -->
+    <div class="controls">
+      <div class="seg" role="group" aria-label="行の分け方">
+        <button type="button" aria-pressed={!split} onclick={() => (split = false)}>モデルごと</button>
+        <button type="button" aria-pressed={split} onclick={() => (split = true)}>推論強度で分ける</button>
+      </div>
+      {#if byPerson}
+        <label class="who">
+          <span>人</span>
+          <select value={pickValue} onchange={(e) => choose(e.currentTarget.value)} data-testid="model-value-person">
+            <option value="all">すべて({int(sessions.length)})</option>
+            {#each people.list as p, i (p.name)}<option value={`p${i}`}>{p.name}({int(p.sessions)})</option>{/each}
+            {#if people.none > 0}<option value="none">(人の記録なし)({int(people.none)})</option>{/if}
+          </select>
+        </label>
+      {/if}
     </div>
-    {#if byPerson}
-      <label class="who">
-        <span>人</span>
-        <select value={pickValue} onchange={(e) => choose(e.currentTarget.value)} data-testid="model-value-person">
-          <option value="all">すべて({int(sessions.length)})</option>
-          {#each people.list as p, i (p.name)}<option value={`p${i}`}>{p.name}({int(p.sessions)})</option>{/each}
-          {#if people.none > 0}<option value="none">(人の記録なし)({int(people.none)})</option>{/if}
-        </select>
-      </label>
-    {/if}
+    <p>推論強度はリクエストごとに決まりますが、効果の記録(セッションの判定・依頼の判定・AI の変更の残存・ツールの失敗)はセッションごとにしかありません。</p>
+    <Explain of="モデルと推論強度の効果" testid="model-value-explain">
+      <p>そこで、セッションの効果を、そのセッションのリクエストに占めるモデル{split ? ' × 推論強度' : ''}の割合で按分して数えています(1 セッションの重みの合計は 1)。コスト(リクエスト・AIU)は按分せず、そのモデル{split ? ' × 推論強度' : ''}のリクエストの実数です。{#if hasRetention}AI の変更の残存は、照合できたまとまり(照合不可を除く)のうち残っている(そのまま + 直されて)割合で、「比べる」と同じ数え方です。照合できたセッションが {RETENTION_MIN_SESSIONS} 件未満の行は割合を出しません。{/if}</p>
+      {#if byPerson}<p>人によって作業の中身や結果が似るので、人で絞ると人の違いの影響を減らして読めます(人で絞ると件数が減り、※ の行が増えます)。</p>{/if}
+      <p>表の上の読み取りは、セッションが {MIN_SESSIONS} 件以上の強度どうしで、効果はその記録があるセッションが按分して {MIN_SESSIONS} 件分以上あるものだけを並べます(「比べる」で割合と平均を出す件数と同じ)。「比べる」の推論強度(本体の推論強度が決まったセッションだけを並べます)で差の幅が出るのは、手戻りのないセッションの割合やテストの結果の割合など、セッションを単位にした割合と平均の行だけです(達成率・品質・依頼の採用率の行は無く、ツールの失敗率と AI の変更の残存の割合には幅を出しません)。</p>
+      {#if !hasJudged || !hasVerdicts}<p>{#if !hasJudged}セッションの判定(atlas judge)をすると、達成率・品質・手戻り・人手工数あたりのコストも出ます。{/if}{#if !hasVerdicts}依頼の判定をすると、依頼の採用率も出ます。{/if}</p>{/if}
+    </Explain>
   </div>
   {#if byPerson && pick.kind !== 'all'}
     <p class="note" data-testid="model-value-person-note">{pick.kind === 'none' ? '人の記録が無いセッション' : `${pick.name} のセッション`}({int(mine.length)} 件)だけで表と読み取りを作っています。</p>
@@ -119,9 +131,9 @@
         <tbody>
           {#each rows as r (r.key)}
             <tr class:thin={r.sessions < MIN_SESSIONS}>
-              <th scope="row" title={r.model}>{modelLabel(r.model)}</th>
+              <th scope="row" class="model" title={r.model}>{modelLabel(r.model)}</th>
               {#if split}<td>{effortName(r)}</td>{/if}
-              <td class="num" title="按分したセッション {w(r.weight)}{r.sessions < MIN_SESSIONS ? `。${MIN_SESSIONS} 件未満なので、ばらつきが大きい` : ''}">{int(r.sessions)}{#if r.sessions < MIN_SESSIONS}<span class="mark" aria-label="件数が少ない">※</span>{/if}</td>
+              <td class="num" title="按分したセッション {w(r.weight)}{r.sessions < MIN_SESSIONS ? `。${MIN_SESSIONS} 件未満なので、ばらつきが大きい` : ''}">{int(r.sessions)}{#if r.sessions < MIN_SESSIONS}<span class="mark" aria-hidden="true">※</span><span class="sr-only">(件数が少ない)</span>{/if}</td>
               <td class="num req">{int(r.requests)}</td>
               <td class="num">{dec(perRequest(r), '—')}</td>
               <td class="num">{dec(perSession(r), '—')}</td>
@@ -145,8 +157,9 @@
         </tbody>
       </table>
     </div>
-    <p class="note">
-      推論強度はリクエストごとに決まりますが、効果の記録(セッションの判定・依頼の判定・AI の変更の残存・ツールの失敗)はセッションごとにしかありません。そこで、セッションの効果を、そのセッションのリクエストに占めるモデル{split ? ' × 推論強度' : ''}の割合で按分して数えています(1 セッションの重みの合計は 1)。コスト(リクエスト・AIU)は按分せず、そのモデル{split ? ' × 推論強度' : ''}のリクエストの実数です。{#if hasRetention}AI の変更の残存は、照合できたまとまり(照合不可を除く)のうち残っている(そのまま + 直されて)割合で、「比べる」と同じ数え方です。照合できたセッションが {RETENTION_MIN_SESSIONS} 件未満の行は割合を出しません。{/if}{#if byPerson}人によって作業の中身や結果が似るので、人で絞ると人の違いの影響を減らして読めます(人で絞ると件数が減り、※ の行が増えます)。{/if}難しい作業ほど強い推論強度や上位のモデルを選びやすいので、差がそのまま強度やモデルの効果とは限りません。※ はセッションが {MIN_SESSIONS} 件未満の行です。表の上の読み取りは、セッションが {MIN_SESSIONS} 件以上の強度どうしで、効果はその記録があるセッションが按分して {MIN_SESSIONS} 件分以上あるものだけを並べます(「比べる」で割合と平均を出す件数と同じ)。按分した値は、セッションを単位にした差の幅(95%)を出せないので、読み取りは値を並べるだけで、差があるとは言えません。「比べる」の推論強度(本体の推論強度が決まったセッションだけを並べます)で差の幅が出るのは、手戻りのないセッションの割合やテストの結果の割合など、セッションを単位にした割合と平均の行だけです(達成率・品質・依頼の採用率の行は無く、ツールの失敗率と AI の変更の残存の割合には幅を出しません)。{#if !hasJudged}セッションの判定(atlas judge)をすると、達成率・品質・手戻り・人手工数あたりのコストも出ます。{/if}{#if !hasVerdicts}依頼の判定をすると、依頼の採用率も出ます。{/if}
+    <!-- 差や相関を読み違えないための但し書きと、表の印(※)の意味は畳まずに見せる -->
+    <p class="note" data-testid="model-value-caveat">
+      難しい作業ほど強い推論強度や上位のモデルを選びやすいので、差がそのまま強度やモデルの効果とは限りません。按分した値は、セッションを単位にした差の幅(95%)を出せないので、読み取りは値を並べるだけで、差があるとは言えません。※ はセッションが {MIN_SESSIONS} 件未満の行です。
     </p>
   {/if}
 </section>
@@ -173,8 +186,9 @@
   .who select:hover {
     border-color: var(--accent);
   }
-  th.grp {
-    text-align: center;
+  /* モデルの名前は短いので、ハイフンの所で折らない(折ると行の高さがそろわず、表を見渡しにくい) */
+  .model {
+    white-space: nowrap;
   }
   .thin td,
   .thin th {
@@ -184,9 +198,16 @@
     margin-left: 2px;
     font-size: 0.75rem;
   }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px 12px;
+  }
+  /* 読み取りの箇条書き(表の上。表との間を空ける) */
   .findings {
-    margin: 0;
-    margin-top: var(--gap-grid);
+    margin: 0 0 var(--gap-grid);
     padding: 14px 20px 14px 36px;
     background: var(--surface);
     border: 1px solid var(--rule);

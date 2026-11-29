@@ -115,8 +115,9 @@
 {/if}
 
 <style>
+  /* 表のすぐ下に続く小見出しは、上の表との間を広く取る(base.css の .sub-h と同じ間) */
   .sub {
-    margin: 16px 0 6px;
+    margin: 28px 0 8px;
     font-size: 0.875rem;
   }
   .part {
@@ -135,10 +136,6 @@
   }
   .strong {
     font-weight: 600;
-  }
-  .grp {
-    text-align: center;
-    font-size: 0.6875rem;
   }
   tfoot th,
   tfoot td {

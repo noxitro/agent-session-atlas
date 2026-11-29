@@ -5,6 +5,7 @@
   import type { JobInfo } from '../api.ts';
   import type { JobStore } from '../jobs.svelte.ts';
   import JobLog from './JobLog.svelte';
+  import Icon from './Icon.svelte';
 
   let { jobs, generatedAt }: { jobs: JobStore; generatedAt: string } = $props();
 
@@ -61,6 +62,8 @@
 <div class="job-band" class:show={!!shown || !!jobs.error} class:stick={!!shown && (shown.state === 'running' || shown.state === 'done')} class:warn={tone === 'warn' || (!shown && !!jobs.error)} data-testid="job-band" data-state={shown?.state ?? ''}>
   {#if shown}
     <div class="wrap band-in">
+      <!-- 失敗・中止は注意の地に三角の印(状態は文でも書くので、色と印だけに頼らない) -->
+      {#if tone === 'warn'}<Icon name="warn" class="band-mark" />{/if}
       <p class="msg">
         {#if shown.state === 'running'}
           <strong>{LABEL[shown.kind]}をしています</strong>(経過 {elapsed(shown, jobs.now)})。{#if shown.kind === 'refresh'}終わるまで詳細ページと記録は開けないことがあります。{:else if judging(shown.kind)}終わるまで M365 Copilot の画面に触らないでください(この画面を閉じても続きます)。{/if}
@@ -131,6 +134,11 @@
   /* 帯の中の余白。.content の中の .wrap は広い幅で左右の余白が 0 になるので、面の内側の余白をここで取る */
   .job-band .wrap {
     padding: 10px 16px;
+  }
+  .band-in > :global(.band-mark) {
+    align-self: flex-start;
+    margin-top: 0.2em;
+    color: var(--warn);
   }
   .msg {
     flex: 1 1 32em;

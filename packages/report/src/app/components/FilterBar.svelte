@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { categoryLabel } from '../../lib/judgment-labels.ts';
   import { NO_JUDGMENT, NO_TASK, UNKNOWN, type FilterState, type Option } from '../../lib/filter.ts';
   import { int, modelLabel, truncate } from '../../lib/format.ts';
@@ -130,22 +131,28 @@
           class="chip on"
           data-testid="tool-filter"
           aria-label="ツール {toolLabel(filter.tool)} の絞り込みを外す"
-          onclick={() => onchange({ tool: '' })}>{toolLabel(filter.tool)} を使った <span aria-hidden="true">×</span></button
+          onclick={() => onchange({ tool: '' })}>{toolLabel(filter.tool)} を使った<Icon name="close" /></button
         >
       </div>
     {/if}
 
-    <button
-      type="button"
-      class="chip more-toggle"
-      aria-expanded={showMore}
-      aria-controls="filter-more"
-      disabled={moreActive}
-      title={moreActive ? '効いている条件があるため閉じられません(解除で外せます)' : ''}
-      onclick={() => (moreOpen = !moreOpen)}
-    >
-      {showMore ? 'その他の条件を閉じる' : 'その他の条件'}{#if moreCount > 0}<span class="badge" aria-label="{moreCount} 件が有効">{moreCount}</span>{/if}
-    </button>
+    <!-- 効いている条件があるときは閉じられない。disabled にすると焦点が当たらず理由を読めないので、aria-disabled にして理由を見える文で添える -->
+    <div class="more-wrap">
+      <button
+        type="button"
+        class="chip more-toggle"
+        aria-expanded={showMore}
+        aria-controls="filter-more"
+        aria-disabled={moreActive ? 'true' : undefined}
+        aria-describedby={moreActive ? 'filter-more-why' : undefined}
+        onclick={() => {
+          if (!moreActive) moreOpen = !moreOpen;
+        }}
+      >
+        {showMore ? 'その他の条件を閉じる' : 'その他の条件'}{#if moreCount > 0}<span class="badge" aria-hidden="true">{moreCount}</span><span class="sr-only">({moreCount} 件が有効)</span>{/if}
+      </button>
+      {#if moreActive}<span class="why more-why" id="filter-more-why" data-testid="filter-more-why">効いている条件があるので閉じられません(解除で外せます)</span>{/if}
+    </div>
   </div>
 
   <div class="wrap row more" id="filter-more" hidden={!showMore}>
@@ -295,13 +302,28 @@
     color: var(--accent);
     font-weight: 600;
   }
-  .chip:disabled {
+  .chip:disabled,
+  .chip[aria-disabled='true'] {
     cursor: default;
     color: var(--ink-3);
     border-color: var(--rule);
   }
-  .chip:disabled:hover {
+  .chip:disabled:hover,
+  .chip[aria-disabled='true']:hover {
     background: var(--surface);
+  }
+  .more-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .more-why {
+    max-width: 18em;
+  }
+  /* 条件を外すツールの札の印(閉じるの印)。字の記号の × は使わない */
+  .chip.on > :global(.icon) {
+    font-size: 0.875rem;
   }
   /* 直近 30 / 90 日は、切り替え(base.css の .seg)と同じ形にする */
   .presets {
@@ -365,6 +387,9 @@
       flex: 1 1 40%;
       max-width: none;
       width: 100%;
+    }
+    .more-wrap {
+      flex: 1 1 100%;
     }
     .more-toggle {
       flex: 1 1 100%;

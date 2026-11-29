@@ -118,10 +118,7 @@
 </section>
 
 <style>
-  .sub-h {
-    margin: 16px 0 6px;
-    font-size: 0.9375rem;
-  }
+  /* 小見出し(.sub-h)の形は base.css(上の表との間を広く取る) */
   .proj {
     font-weight: normal;
     min-width: 11em;

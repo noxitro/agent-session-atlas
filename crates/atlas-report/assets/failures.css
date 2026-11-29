@@ -1,7 +1,10 @@
+
 .ins{margin-top:32px}.ins:first-child{margin-top:24px}
-.ins .section-head p{max-width:none}
+/* 説明文は 90 字ほどで折り返す(base.css の .section-head p と同じ) */
+.ins .section-head p{max-width:90ch}
+.ins .table-scroll{margin-top:12px}
 .weak{color:var(--ink-3)}
-.lead{font-size:.8125rem;color:var(--ink-2);margin:8px 0 0;max-width:80ch}
+.lead{font-size:.8125rem;color:var(--ink-2);margin:8px 0 0;max-width:90ch}
 /* 行の見出し(1 列目の名前)は太くせず、長い名前は折り返す */
 .ledger tbody th{font-weight:400;text-align:left}
 .ledger th.name{white-space:normal;overflow-wrap:anywhere;min-width:9em;max-width:20em}
@@ -9,4 +12,5 @@
 .ledger td.txt{white-space:normal;overflow-wrap:anywhere;min-width:9em;max-width:28em}
 /* そろえたエラー文は記号を落とした形なので、等幅で文と見分ける */
 .ledger .gl{display:block;font-family:var(--mono);font-size:.75rem}
-.ledger .ex{display:block;color:var(--ink-3)}
+.ledger .gl+.gl{margin-top:2px}
+.ledger .ex{display:block;margin-top:2px;color:var(--ink-3)}

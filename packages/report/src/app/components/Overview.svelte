@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import type { Aggregate, Bucket } from '../../lib/aggregate.ts';
   import { activeTotal, date, dec, duration, int, percent } from '../../lib/format.ts';
   import { wikiStateNote, type WikiState } from '../../lib/wiki.ts';
@@ -66,9 +67,11 @@
 <section class="section" id="overview" aria-labelledby="overview-h">
   <div class="section-head explained">
     <h2 id="overview-h">規模と推移</h2>
-    <a class="head-link" href="#monthly">月別推移<span aria-hidden="true"> →</span></a>
-    <p class="scope" data-testid="overview-scope"><span class="nw">{filtered ? '絞り込み後の値' : '全セッションの値'}</span><span class="sep" aria-hidden="true">・</span><span class="nw">期間(開始日){o.firstAt ? ` ${date(o.firstAt)} 〜 ${date(o.lastAt)}` : ' —'}</span>{#if !includeEmpty && emptyCount > 0}<span class="sep" aria-hidden="true">・</span><span data-testid="empty-excluded">{#if filtered}この条件の空のセッション {int(emptyInFilter)} 件を除外(全体では {int(emptyCount)} 件。{:else}空のセッション {int(emptyCount)} 件を除外({/if}依頼・ツール呼び出し・応答がどれも無いもの。絞り込みの「その他の条件」の「空のセッションを含める」で含められます)</span>{/if}</p>
+    <a class="head-link" href="#monthly">月別推移<Icon name="arrow-right" class="trail" /></a>
+    <p class="scope" data-testid="overview-scope"><span class="nw">{filtered ? '絞り込み後の値' : '全セッションの値'}</span><span class="sep" aria-hidden="true">・</span><span class="nw">期間(開始日){o.firstAt ? ` ${date(o.firstAt)} 〜 ${date(o.lastAt)}` : ' —'}</span>{#if !includeEmpty && emptyCount > 0}<span class="sep" aria-hidden="true">・</span><span data-testid="empty-excluded">{#if filtered}この条件の空のセッション {int(emptyInFilter)} 件を除外(全体では {int(emptyCount)} 件){:else}空のセッション {int(emptyCount)} 件を除外{/if}</span>{/if}</p>
     <Explain of="規模と推移" testid="overview-explain">
+      <!-- 空のセッションの説明は範囲の 1 行から畳む(1 行に収め、最初の 1 画面に指標の 4 枚を残す) -->
+      {#if !includeEmpty && emptyCount > 0}<p data-testid="empty-excluded-why">除外した空のセッションは、依頼・ツール呼び出し・応答がどれも無いものです。絞り込みの「その他の条件」の「空のセッションを含める」で含められます。</p>{/if}
       <p>セッション・実働時間・AI 使用量(AIU)・摩擦の 4 つです。各カードの小さな棒は、月ごとの値(直近 12 か月まで。最後の月だけ色を変えています)です。トークンやツールなどの明細は「集計明細」にあります。</p>
       {#if o.autopilotContinuations > 0}<p data-testid="autopilot-note">依頼の回数には、autopilot が自分で続けた {int(o.autopilotContinuations)} 回は含めません。</p>{/if}
       <p>AI 使用量(AIU)は記録が残っているセッションだけの合計です。摩擦は、ツールの失敗・拒否・エラー(session.error)・compaction・中断・権限確認・ask_user・サブエージェントの失敗の合計で、良し悪しの評価ではありません。</p>
@@ -97,14 +100,14 @@
     <div class="metric" data-testid="metric-friction">
       <span class="k">摩擦</span>
       <span class="v">{int(o.friction)}</span>
-      <span class="n">ツールの失敗率 {failureText}(失敗 {int(toolResults.failure)}・拒否 {int(toolResults.denied)})<a class="inline-link" href="#exec">内訳<span aria-hidden="true"> →</span></a></span>
+      <span class="n">ツールの失敗率 {failureText}(失敗 {int(toolResults.failure)}・拒否 {int(toolResults.denied)})<a class="inline-link" href="#exec">内訳<Icon name="arrow-right" class="trail" /></a></span>
       <MonthBars months={series((b) => b.friction)} what="摩擦" fmt={(v) => int(v)} />
     </div>
   </div>
   {#if tableMonths.length > 0}
     <!-- 月ごとの値は棒の title(ホバー)だけでは読めないので、同じ値を表でも出す -->
     <details class="tableview" data-testid="metrics-months">
-      <summary>月別の値を表で見る</summary>
+      <summary class="disc"><Icon name="chevron" />月別の値を表で見る</summary>
       <div class="table-scroll">
         <table class="ledger">
           <caption class="sr-only">月別の値(直近 {MONTHS_SHOWN} か月まで)</caption>
@@ -373,14 +376,14 @@
     height: 18px;
     margin-top: 12px;
     background: var(--surface);
-    border-radius: 4px;
+    border-radius: var(--r-bar);
     overflow: clip;
   }
   .piece {
     display: block;
     min-width: 3px;
     flex-basis: 0;
-    transition: opacity 150ms ease-out;
+    transition: opacity var(--dur-fast) var(--ease-out);
   }
   .piece.dim {
     opacity: 0.35;

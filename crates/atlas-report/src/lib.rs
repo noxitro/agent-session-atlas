@@ -24,6 +24,7 @@ pub mod glossary;
 pub mod glossary_page;
 pub mod highlights;
 pub mod html;
+pub mod icons;
 pub mod ids;
 pub mod insights;
 pub mod insights_page;

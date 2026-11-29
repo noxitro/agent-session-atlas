@@ -4,6 +4,7 @@
   import { date, dateTime, dec, duration, int, modelLabel, pathParts, sharedLeads, splitLead, truncate } from '../../lib/format.ts';
   import type { SessionSummary } from '../../lib/types.ts';
   import SortMark from './SortMark.svelte';
+  import Icon from './Icon.svelte';
   import { restoredView, saveView } from '../view-restore.ts';
   import { categoryLabel, confidenceLabel } from '../../lib/judgment-labels.ts';
   import { excerptAround, ID_PREFIX_MIN, looksLikeId, searchIndex, searchSessions, searchTerms } from '../../lib/session-search.ts';
@@ -264,7 +265,8 @@
   </div>
 
   {#if rows.length > 0}
-    <div class="table-scroll">
+    <!-- 行が多いので、見出しを枠の上に貼り付ける(枠の高さを画面までにして中で縦に流す。base.css の .sticky-head) -->
+    <div class="table-scroll sticky-head" data-testid="session-table-scroll">
       <table class="ledger">
         <thead>
           <tr>
@@ -309,7 +311,7 @@
               <td class="num when">{dateTime(s.createdAt ?? s.updatedAt)}</td>
               <td class="num when">{dateTime(s.updatedAt ?? s.createdAt)}</td>
               <td class="proj" title={s.project}>{#each pathParts(s.projectLabel) as seg, i (i)}{#if i}<wbr />{/if}{seg}{/each}{#if s.branch}<span class="sub">{s.branch}</span>{/if}</td>
-              <td class="name"><a href={s.href} title={title(s)}>{#if leads.get(s.id)?.lead}<span class="lead" title="ほかの行と同じ書き出し(縮めて表示)">{leads.get(s.id)?.lead}</span>{leads.get(s.id)?.rest}{:else}{title(s)}{/if}</a>{#if (leads.get(s.id)?.same ?? 1) > 1}<span class="tag" title="一覧の中に題名がまったく同じセッションが {leads.get(s.id)?.same} 件あります。開始時刻やプロジェクトで見分けてください">同じ題名 ×{leads.get(s.id)?.same}</span>{/if}{#if s.empty}<span class="tag" title="依頼・ツール呼び出し・応答がどれも無いセッション">空</span>{/if}{#if found?.byId.has(s.id)}<span class="sub sid" data-testid="session-id">ID {s.id}</span>{/if}{#if found?.viaFirst.has(s.id) && s.firstUserMessage}<span class="sub" data-testid="session-first-hit">最初の依頼: {excerptAround(s.firstUserMessage, found.viaFirst.get(s.id) ?? '')}</span>{/if}{#if s.memo}<span class="sub" data-testid="memo-excerpt">メモ: {s.memo.excerpt || '(本文なし)'}</span>{/if}</td>
+              <td class="name"><a href={s.href} title={title(s)}>{#if leads.get(s.id)?.lead}<span class="lead" title="ほかの行と同じ書き出し(縮めて表示)">{leads.get(s.id)?.lead}</span>{leads.get(s.id)?.rest}{:else}{title(s)}{/if}</a>{#if (leads.get(s.id)?.same ?? 1) > 1}<span class="tag" title="一覧の中に題名がまったく同じセッションが {leads.get(s.id)?.same} 件あります。開始時刻やプロジェクトで見分けてください">同じ題名 {leads.get(s.id)?.same} 件</span>{/if}{#if s.empty}<span class="tag" title="依頼・ツール呼び出し・応答がどれも無いセッション">空</span>{/if}{#if found?.byId.has(s.id)}<span class="sub sid" data-testid="session-id">ID {s.id}</span>{/if}{#if found?.viaFirst.has(s.id) && s.firstUserMessage}<span class="sub" data-testid="session-first-hit">最初の依頼: {excerptAround(s.firstUserMessage, found.viaFirst.get(s.id) ?? '')}</span>{/if}{#if s.memo}<span class="sub memo" data-testid="memo-excerpt">メモ: {s.memo.excerpt || '(本文なし)'}</span>{/if}</td>
               {#if tasks}
                 {@const tc = cellOf(s.id)}
                 <td class="task" title={tc?.title || undefined} data-testid="session-task">
@@ -325,7 +327,7 @@
               <td class="nowrap">{s.client ?? '不明'}</td>
               <td class="models" title={s.models.join('、')}>{s.models.length ? s.models.map(modelLabel).join('、') : '不明'}</td>
               <td class="num">
-                {int(s.turns)}{#if turnJudgeUsed}{@const tj = turnJudged(s)}{#if tj}<span class="sub" class:tj-done={tj.n > 0} title="依頼ごとの LLM 判定(採用): 判定済み {int(tj.n)} / {int(tj.m)} 依頼" data-testid="turn-judge-state">{tj.n === 0 ? '未判定' : tj.n === tj.m ? '✓ 判定済み' : `判定 ${int(tj.n)} / ${int(tj.m)}`}</span>{/if}{/if}
+                {int(s.turns)}{#if turnJudgeUsed}{@const tj = turnJudged(s)}{#if tj}<span class="sub" class:tj-done={tj.n > 0} title="依頼ごとの LLM 判定(採用): 判定済み {int(tj.n)} / {int(tj.m)} 依頼" data-testid="turn-judge-state">{#if tj.n === 0}未判定{:else if tj.n === tj.m}<Icon name="check" />判定済み{:else}判定 {int(tj.n)} / {int(tj.m)}{/if}</span>{/if}{/if}
               </td>
               <td class="num">
                 {#if s.tokens.input == null}<span class="missing-value">{s.coverage === 'output-only' ? '推計不可' : '記録なし'}</span>{:else}{int(s.tokens.input)}{/if}
@@ -447,6 +449,15 @@
   .sub.tj-done {
     color: var(--ink-2);
   }
+  /* 済みの印(字の ✓ の代わりの SVG)と言葉の間 */
+  .sub.tj-done > :global(.icon) {
+    margin-right: 0.25em;
+  }
+  /* メモの抜粋は自分で書いた言葉なので、記録の補足(淡墨)より 1 段濃くして見分ける(「メモ:」の字もある) */
+  .sub.memo {
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
   .sub.sid {
     font-family: var(--mono, ui-monospace, monospace);
     overflow-wrap: anywhere;
@@ -510,7 +521,8 @@
     flex-wrap: wrap;
   }
   .sel-count strong {
-    font-size: 1.0625rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
     color: var(--ink);
     font-variant-numeric: tabular-nums;
   }

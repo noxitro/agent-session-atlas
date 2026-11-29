@@ -56,8 +56,8 @@
     width: 100%;
     /* 過去の月は中立の灰(地に対して 3:1 以上。ライト 3.3:1・ダーク 3.9:1) */
     background: var(--control);
-    border-radius: 2px 2px 0 0;
-    transition: height 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    border-radius: var(--r-bar-sm) var(--r-bar-sm) 0 0;
+    transition: height var(--dur-bar) var(--ease-out);
   }
   .b.last {
     background: var(--s1);

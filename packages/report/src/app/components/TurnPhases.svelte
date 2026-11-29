@@ -1,6 +1,7 @@
 <script lang="ts">
   // 依頼(ターン)単位の分析の段階 1: 工程別の詰まりと、依頼の種類 × 工程。絞り込み後のセッションで集計し直す(lib/turns.ts)。
   // 工程はその依頼で使ったツール、依頼の種類は依頼文の語からの推定(LLM なし。規則は shared/turns.ts)。
+  import Icon from './Icon.svelte';
   import { PHASE_LABEL, PHASES, REQUEST_KIND_LABEL, REQUEST_KINDS, type Phase } from '../../shared/turns.ts';
   import type { TurnBucket } from '../../shared/turns.ts';
   import { dec, duration, int, percent } from '../../lib/format.ts';
@@ -111,7 +112,7 @@
       </table>
     </div>
     <details class="how" id="phases-how">
-      <summary>表の読み方と、工程・依頼の種類の決め方</summary>
+      <summary class="disc"><Icon name="chevron" />表の読み方と、工程・依頼の種類の決め方</summary>
       <ul>
         <li><strong>詰まりのあった依頼</strong>: その依頼の間に、ツールの失敗・拒否(権限の確認で断った操作)・中断・エラー・再編集・文脈圧縮のどれかがあったもの。<strong>再編集</strong>は、前の依頼で編集したファイルをこの依頼でもう一度編集した回数です(同じ依頼の中で重ねて編集するのは普通の進め方なので数えません)。エラーの括弧内は利用上限・速度制限によるものです。</li>
         <li><strong>次の依頼で直し・差し戻し</strong>: 次の依頼が「直して」「戻して」などだった依頼の数 / 次の依頼があった依頼の数。</li>
@@ -154,9 +155,14 @@
 </section>
 
 <style>
+  /* 表のすぐ下に続く小見出しは、上の表との間を広く取る(base.css の .sub-h と同じ間) */
   .sub {
-    margin: 16px 0 6px;
+    margin: 28px 0 8px;
     font-size: 0.875rem;
+  }
+  /* 節の見出しのすぐ下の最初の小見出しは、上に表が無いので詰める */
+  #phase-table-h {
+    margin-top: 0;
   }
   .name {
     display: block;

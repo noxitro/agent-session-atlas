@@ -7,6 +7,7 @@
   import type { JudgeTarget, JudgeVia } from '../api.ts';
   import type { JobStore } from '../jobs.svelte.ts';
   import ChatJudge from './ChatJudge.svelte';
+  import Icon from './Icon.svelte';
 
   let {
     jobs,
@@ -62,6 +63,7 @@
     remember(METHOD_KEY, m);
   }
   let dlg = $state<HTMLDialogElement | null>(null);
+  let body = $state<HTMLDivElement | null>(null);
   let opener = $state<HTMLButtonElement | null>(null);
   let open = $state(false);
   const off = $derived(disabled || jobs.running || jobs.busy);
@@ -70,9 +72,9 @@
     open = true;
     dlg?.showModal();
     await tick();
-    // 「閉じる」は手順の下にもあるので、フォーカスで送らずに表題から見せる
+    // 「閉じる」は下の操作の行にもあるので、フォーカスで送らずに本文の先頭から見せる
     dlg?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
-    if (dlg) dlg.scrollTop = 0;
+    if (body) body.scrollTop = 0;
   }
 </script>
 
@@ -81,9 +83,10 @@
   <button type="button" class="btn" disabled={off} bind:this={opener} data-testid="job-judge" aria-haspopup="dialog" onclick={openJudge}>判定する…</button>
 </div>
 
+<!-- 形は base.css の dialog.dlg(題と閉じるの行・中だけ縦に流れる本文・下の操作の行) -->
 <dialog
   bind:this={dlg}
-  class="judge-dialog"
+  class="dlg judge-dialog"
   aria-labelledby="judge-h"
   data-testid="judge-dialog"
   onclose={() => {
@@ -91,11 +94,12 @@
     opener?.focus();
   }}
 >
-  <div class="head">
+  <div class="dlg-head">
     <h2 id="judge-h">LLM で判定する</h2>
-    <!-- 手順の長いダイアログでは一番下の「閉じる」が画面の外になる(スマホには Esc が無い)ので、表題の横にも置く -->
-    <button type="button" class="btn close" data-autofocus data-testid="judge-close" onclick={() => dlg?.close()}>閉じる</button>
+    <!-- 題の行は本文を流しても残るので、閉じるはいつも見える(スマホには Esc が無い) -->
+    <button type="button" class="btn dlg-close" data-autofocus data-testid="judge-close" aria-label="閉じる" title="閉じる" onclick={() => dlg?.close()}><Icon name="close" /></button>
   </div>
+  <div class="dlg-body" bind:this={body} data-testid="judge-body">
   <p class="lead" data-testid="judge-lead">判定するのは、あなたが使っている外部の LLM です。このツールは LLM を呼ばず、渡すファイルを作って、返ってきた答えを取り込みます。</p>
   <fieldset class="fld method" aria-describedby="judge-target-note">
     <legend class="k">判定するもの</legend>
@@ -113,6 +117,10 @@
   </fieldset>
   <!-- 判定するものを変えたら作り直す。方法(チャット・ZIP)を変えても、この画面で取り込んだ件数は残す(同じ束を使うため) -->
   {#if open}{#key shownTarget}<ChatJudge {jobs} target={shownTarget} via={method} bind:reply={replies[shownTarget]} onclose={() => dlg?.close()} />{/key}{/if}
+  </div>
+  <div class="dlg-foot">
+    <button type="button" class="btn" data-testid="chat-close" onclick={() => dlg?.close()}>閉じる</button>
+  </div>
 </dialog>
 
 <style>
@@ -121,41 +129,15 @@
     gap: 6px;
     flex-wrap: wrap;
   }
+  /* ダイアログの面・題の行・本文・下の行の形は base.css の dialog.dlg。ここは幅だけ */
   .judge-dialog {
     width: min(42rem, calc(100vw - 32px));
-    max-height: calc(100vh - 32px);
-    overflow: auto;
-    /* 手順の長い方法では中を縦に流す。端まで流しても、後ろのページは動かさない */
-    overscroll-behavior: contain;
-    padding: 16px 20px 18px;
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--r-card);
   }
   .method {
-    margin-top: 10px;
-  }
-  .judge-dialog::backdrop {
-    background: rgba(14, 16, 20, 0.45);
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--rule);
-  }
-  .judge-dialog h2 {
-    font-size: 1rem;
-  }
-  .head .close {
-    flex: none;
-    min-height: 32px;
+    margin-top: 16px;
   }
   .lead {
-    margin: 10px 0 0;
+    margin: 0;
     font-size: 0.8125rem;
     color: var(--ink-2);
   }

@@ -152,6 +152,10 @@ describe('管理ツールのタスクの画面', () => {
     await page.goto(server.url);
     const cover = page.getByTestId('cover-tasks');
     await cover.waitFor({ state: 'visible' });
+    // タスクの組があっても、1440×900 の最初の 1 画面に指標の 4 枚が 24px 以上の余裕を持って入る
+    // (判定を取り込んだときの長い上の帯と、serve の画面の操作のボタンがある状態で)
+    const metrics = (await page.locator('#overview .metrics').boundingBox())!;
+    expect(metrics.y + metrics.height).toBeLessThanOrEqual(900 - 24);
     // タスクの節の欄と同じ値(数え直さない)
     expect(await page.getByTestId('cover-tasks-included').innerText()).toBe(await page.getByTestId('tasks-included').innerText());
     expect(await page.getByTestId('cover-tasks-work').innerText()).toBe('57 時間');

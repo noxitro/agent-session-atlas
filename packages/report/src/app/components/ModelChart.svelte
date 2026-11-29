@@ -1,7 +1,9 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import type { ModelRow } from '../../lib/aggregate.ts';
   import { effortLabel } from '../../lib/exec-labels.ts';
   import { compact, int, modelLabel } from '../../lib/format.ts';
+  import Explain from './Explain.svelte';
 
   let { rows }: { rows: ModelRow[] } = $props();
 
@@ -50,19 +52,25 @@
 </script>
 
 <section class="section" id="models" aria-labelledby="models-h">
-  <div class="section-head">
+  <!-- 説明は最初の 1 文だけを見せ、数え方は「読み方」に畳む -->
+  <div class="section-head explained">
     <h2 id="models-h">モデル別</h2>
     <div class="controls">
-    <div class="seg" role="group" aria-label="表示する値">
-      {#each metrics as x}
-        <button type="button" aria-pressed={metric === x.key} onclick={() => (metric = x.key)}>{x.label}</button>
-      {/each}
+      <div class="seg" role="group" aria-label="表示する値">
+        {#each metrics as x}
+          <button type="button" aria-pressed={metric === x.key} onclick={() => (metric = x.key)}>{x.label}</button>
+        {/each}
+      </div>
+      <div class="seg" role="group" aria-label="行の分け方">
+        <button type="button" aria-pressed={!split} onclick={() => (split = false)}>モデルごと</button>
+        <button type="button" aria-pressed={split} onclick={() => (split = true)}>推論強度で分ける</button>
+      </div>
     </div>
-    <div class="seg" role="group" aria-label="行の分け方">
-      <button type="button" aria-pressed={!split} onclick={() => (split = false)}>モデルごと</button>
-      <button type="button" aria-pressed={split} onclick={() => (split = true)}>推論強度で分ける</button>
-    </div>
-    </div>
+    <p>トークンはモデル別の記録があるセッションだけの合計です。</p>
+    <Explain of="モデル別" testid="models-explain">
+      <p>セッション数はそのモデルにトークンが記録されたセッションの数で、モデルの絞り込み(使ったモデルで数える)の件数とは一致しません。モデル別の内訳が無いトークン(出力だけの記録など)は「不明」に入ります。1 セッションで複数のモデルを使うことがあるため、合計は全体のセッション数と一致しません。</p>
+      {#if split}<p>推論強度は、リクエストの記録にある強度、無ければその時点の設定です。どちらも無いものは「不明」、強度の記録を持たない古い集計から作ったセッションは「強度の記録なし」に入ります。1 セッションで強度を変えることがあるため、強度別のセッション数の合計はモデルのセッション数と一致しません。キャッシュ読取は強度別には数えていません。</p>{/if}
+    </Explain>
   </div>
   {#if shown.length === 0}
     <p class="note">この値の記録があるモデルはありません。</p>
@@ -82,11 +90,9 @@
         </li>
       {/each}
     </ol>
-    <p class="note">
-      トークンはモデル別の記録があるセッションだけの合計です。セッション数はそのモデルにトークンが記録されたセッションの数で、モデルの絞り込み(使ったモデルで数える)の件数とは一致しません。モデル別の内訳が無いトークン(出力だけの記録など)は「不明」に入ります。1 セッションで複数のモデルを使うことがあるため、合計は全体のセッション数と一致しません。{#if split}推論強度は、リクエストの記録にある強度、無ければその時点の設定です。どちらも無いものは「不明」、強度の記録を持たない古い集計から作ったセッションは「強度の記録なし」に入ります。1 セッションで強度を変えることがあるため、強度別のセッション数の合計はモデルのセッション数と一致しません。キャッシュ読取は強度別には数えていません。{/if}{#if ranked.length > TOP_N}上位 {TOP_N} {split ? '行' : 'モデル'}を表示(全 {ranked.length} {split ? '行' : 'モデル'}は表を参照)。{/if}
-    </p>
+    {#if ranked.length > TOP_N}<p class="note">上位 {TOP_N} {split ? '行' : 'モデル'}を表示(全 {ranked.length} {split ? '行' : 'モデル'}は表を参照)。</p>{/if}
     <details class="tableview">
-      <summary>表で見る</summary>
+      <summary class="disc"><Icon name="chevron" />表で見る</summary>
       <div class="table-scroll">
         <table class="ledger">
           <thead>
@@ -151,16 +157,18 @@
     gap: 6px;
     min-width: 0;
   }
+  /* 棒の根元は直角、値の側の端だけ角 4px(記録の値なので濃い塗り) */
   .bar {
     display: block;
     height: 14px;
     min-width: 2px;
     background: var(--s1);
-    border-radius: 0 3px 3px 0;
+    border-radius: 0 var(--r-bar) var(--r-bar) 0;
   }
   .controls {
     display: flex;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 8px;
   }
   .efforts {
@@ -169,7 +177,7 @@
   }
   .val {
     font-size: 0.75rem;
-    color: var(--ink-2);
+    color: var(--ink);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -177,6 +185,13 @@
     .bars li {
       grid-template-columns: minmax(0, 1fr);
       gap: 2px;
+    }
+  }
+  /* ハイコントラスト(forced-colors): 塗りが消えるので、棒は文字の色で塗る */
+  @media (forced-colors: active) {
+    .bar {
+      forced-color-adjust: none;
+      background: CanvasText;
     }
   }
 </style>

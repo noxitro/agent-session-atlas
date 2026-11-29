@@ -1,11 +1,12 @@
 <script lang="ts">
   // 画面から動かした処理のログ(末尾)。本文の上の帯(JobBand)と、判定ダイアログの「チャットに貼る」(ChatJudge)が使う。
   // 見出しの色は、置く側が --job-log-summary で決める(既定はまわりの文字の色)。
+  import Icon from './Icon.svelte';
   let { log }: { log: string[] } = $props();
 </script>
 
 <details class="log">
-  <summary>ログ(末尾 {log.length} 行)</summary>
+  <summary class="disc"><Icon name="chevron" />ログ(末尾 {log.length} 行)</summary>
   <!-- 縦に流れる枠はキーボードでも送れるようにする(Tab で止まって矢印で送る) -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <pre tabindex="0" aria-label="処理のログ">{log.join('\n')}</pre>

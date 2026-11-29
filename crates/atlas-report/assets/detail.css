@@ -1,11 +1,63 @@
 
-/* 依頼ごとの経過: 詰まりのあった行に左の印、0 は薄く、依頼文は折り返して読ませる */
-.ledger.turns tr.stuck > :first-child{box-shadow:inset 3px 0 0 var(--warn)}
+/* 表題の下の 1 行(開始・所要・モデル)。項目の途中では折り返さず、項目の間で折り返す(モデルの並びだけは長いので折り返す) */
+.when{display:flex;flex-wrap:wrap;gap:2px 16px;margin:6px 0 0;font-size:.8125rem;color:var(--ink-2)}
+.when>span{white-space:nowrap}
+.when>span:last-child{white-space:normal;overflow-wrap:anywhere}
+/* 出所・状態の札の並び */
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tag.id{font-family:var(--mono);border-color:var(--rule);color:var(--ink-3)}
+/* LLM 判定の札: 項目名(薄墨の太字)と、済み・未判定の文字。済みの印は良いの色(言葉「済み」を必ず添える) */
+.tag.judge{color:var(--ink)}
+.tag.judge .k{color:var(--ink-2);font-weight:600;margin-right:.5em}
+.tag.judge .icon{color:var(--good)}
+
+/* 概要の指標カード(atlas.html の概況の指標カードと同じ作法)。面の幅で 3 列・2 列・1 列に切り替える */
+.metrics-wrap{container-type:inline-size}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap-grid)}
+@container (min-width:600px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (max-width:280px){.metrics{grid-template-columns:minmax(0,1fr)}}
+.metric{min-width:0;display:flex;flex-direction:column;padding:14px 18px 12px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-card)}
+.metric>.k{font-size:var(--fs-note);color:var(--ink-2)}
+/* 指標の値。等幅数字にしない */
+.metric>.v{margin-top:2px;font-size:var(--fs-metric);font-weight:600;line-height:1.2;letter-spacing:-.01em;overflow-wrap:anywhere}
+/* 記録なし・未判定は淡墨(0 や値と見分ける) */
+.metric>.v.off{color:var(--ink-3);letter-spacing:0}
+.metric>.n{margin-top:4px;font-size:var(--fs-note);color:var(--ink-3)}
+@container (max-width:479px){.metric{padding:12px 14px}.metric>.v{font-size:var(--fs-field)}}
+
+/* 人手の推定と AI の実働の対比(概況の「AI の効果(推定)」と同じ描き分け)。名前 | 棒 | 値 の 3 列、狭い面では縦に並べる */
+.cmp-card{container-type:inline-size;margin-bottom:var(--gap-grid);padding:var(--pad-card);background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-card)}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr);gap:10px 12px}
+.cmp-row{display:grid;grid-template-columns:minmax(0,1fr);gap:4px 12px;align-items:center}
+@container (min-width:560px){.cmp{grid-template-columns:minmax(8em,max-content) minmax(96px,1fr) minmax(7em,max-content)}.cmp-row{grid-column:1/-1;grid-template-columns:subgrid}}
+.cmp .name{min-width:0;font-size:.8125rem;color:var(--ink)}
+.cmp .track{position:relative;display:block;height:20px}
+/* 棒の根元は直角、値の側の端だけ角 4px。0 より大きい値は小さくても 2px は描く */
+.cmp .bar{position:absolute;left:0;top:0;bottom:0;min-width:2px;border-radius:0 4px 4px 0}
+.cmp .bar.rec{background:var(--s1)}
+/* 推定: 淡い塗りと、推定の色の細い線(淡い塗りだけでは地との差が小さいため) */
+.cmp .bar.est{background:var(--est-wash);border:1px solid var(--s2);border-left:0}
+/* 推定の幅(下端〜上端)のひげ: 細い横線と両端の短い縦線 */
+.cmp .whisker{position:absolute;top:50%;height:12px;transform:translateY(-50%);border-left:1.5px solid var(--s2);border-right:1.5px solid var(--s2)}
+.cmp .whisker::before{content:'';position:absolute;left:0;right:0;top:50%;border-top:1.5px solid var(--s2);transform:translateY(-50%)}
+.cmp .val{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-width:0;font-variant-numeric:tabular-nums}
+.cmp .val strong{font-size:.9375rem;font-weight:600}
+.cmp .sub{font-size:var(--fs-note);color:var(--ink-3)}
+/* 1 セッションの比は小さな字の 1 文(主役の大きさにしない)。限定の文と同じ行に置く */
+.cmp-ratio{margin:14px 0 0;font-size:.8125rem;color:var(--ink-2);max-width:75ch}
+@media (forced-colors:active){.cmp .bar{forced-color-adjust:none;background:CanvasText}.cmp .bar.est{background:Canvas;border:1px dashed CanvasText}.cmp .whisker,.cmp .whisker::before{border-color:CanvasText}}
+
+/* 依頼ごとの経過: 0 は薄く、依頼文は折り返して読ませる。詰まりは工程の欄の注意の札(印と言葉)で示す */
 .ledger.turns .zero{color:var(--ink-3)}
 .ledger.turns td.req{min-width:16em;max-width:32em;white-space:normal;overflow-wrap:anywhere}
 .ledger.turns .why{display:block;font-size:.6875rem;color:var(--ink-2);white-space:normal;min-width:12em}
 .ledger.turns .fb{display:block;white-space:normal;min-width:12em}
 .ledger.turns td.st{white-space:nowrap;min-width:9em}
+/* 時刻(日付が変わった行は「月-日 時:分」)は途中で折り返さない */
+.ledger td.tm{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ledger.turns td.kd{white-space:nowrap}
+.ledger.turns td.ph{min-width:6em}
+.stuck-tag{white-space:nowrap;margin-top:2px}
 /* 失敗と拒否(1 件ごと): エラー文と引数は折り返して読ませる(引数は等幅で控えめに) */
 .ledger.fails td.msg{min-width:16em;max-width:32em;white-space:normal;overflow-wrap:anywhere}
 .ledger.fails td.fkind{white-space:nowrap}
@@ -13,35 +65,34 @@
 .ledger.fails td.args{min-width:12em;max-width:24em;white-space:normal;overflow-wrap:anywhere;font-family:var(--mono);font-size:.75rem;color:var(--ink-2)}
 /* このセッションの skill の表: 呼んだ行の名前を太く(使えただけの行と見分ける) */
 .ledger tr.called td:first-child{font-weight:600}
-.meta{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:8px}
-section h3{margin:14px 0 6px}
-h3.gap{margin-top:16px}
+/* 節の中の小見出しは、上を広く・下を狭く(次の中身に付いて見えるように) */
+section h3{margin:20px 0 8px}
+h3.gap{margin-top:24px}
 .field .small{font-size:.875rem;font-weight:600;line-height:1.4}
-.tag.id{font-family:var(--mono);border-color:var(--rule);color:var(--ink-3)}
-/* LLM 判定の札: 見出し(墨の太字)と、済み・未判定の文字 */
-.tag.judge{color:var(--ink)}
-.tag.judge .k{color:var(--ink-2);font-weight:600;margin-right:.5em}
+/* 表の中の割合の棒(記録の値なので濃い塗り。根元は直角、値の側だけ丸める) */
 .barcol{width:40%;min-width:80px}
-.bar{display:block;height:10px;background:var(--s1);min-width:2px;border-radius:0 3px 3px 0}
-.kind{font-size:.75rem;font-weight:600;color:var(--ink-2);white-space:nowrap}
-/* 利用者の依頼の行は 1 段沈んだ地(種類の字があるので色だけに頼らない) */
+.tbar{display:block;height:8px;margin-top:6px;background:var(--s1);min-width:2px;border-radius:0 4px 4px 0}
+@media (forced-colors:active){.tbar{forced-color-adjust:none;background:CanvasText}}
+.kind{display:inline-flex;align-items:center;gap:4px;font-size:.75rem;font-weight:600;color:var(--ink-2);white-space:nowrap}
+.kind .icon{color:var(--warn)}
+/* 利用者の依頼の行は 1 段沈んだ地、エラー・中断の行は注意の地(種類の字と印があるので色だけに頼らない) */
 tr.k-user td{background:var(--surface-2)}
 tr.k-error td,tr.k-abort td{background:var(--warn-wash)}
-blockquote.msg{margin:8px 0 0;padding:10px 12px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-ctl);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8125rem;max-height:24em;overflow:auto}
+blockquote.msg{margin:0;padding:10px 12px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-ctl);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8125rem;max-height:24em;overflow:auto}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.two>div>h3:first-child,.three>div>h3:first-child{margin-top:0}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
 .three ul{overflow-wrap:anywhere}
 @media (max-width:720px){.two,.three{grid-template-columns:minmax(0,1fr)}}
-/* 管理ツールのタスクの行(表題の下)。角の丸い面で、項目名は墨の太字、紐づけの出所と理由は薄墨。atlas serve では session-tools.js が変える操作を足す */
-.task-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-top:10px;padding:10px 14px;border:1px solid var(--rule);border-radius:var(--r-card);background:var(--surface);font-size:.8125rem}
-.task-row>.k{color:var(--ink-2);font-weight:600;font-size:.75rem}
-.task-row .task-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;min-width:0}
+/* 管理ツールのタスクの行(表題の下)。1 枚の面で、項目名は薄墨の小さな字、紐づけの出所と理由は薄墨。atlas serve では session-tools.js が変える操作を足す */
+.task-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:12px;padding:12px 16px;border:1px solid var(--rule);border-radius:var(--r-card);background:var(--surface);font-size:.8125rem}
+.task-row>.k{font-size:var(--fs-note);color:var(--ink-2)}
+.task-row .task-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
 /* 紐づいたタスクの並び(いくつかあれば 1 件ずつ行を分ける) */
-.task-row .task-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none;min-width:0}
+.task-row .task-list{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none;min-width:0}
 .task-row .task-item{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;min-width:0}
 .task-row .task-v{font-weight:600;overflow-wrap:anywhere}
 .task-row .task-v .id{font-family:var(--mono);font-weight:400;color:var(--ink-3);margin-left:.25em}
 .task-row .task-st,.task-row .task-src,.task-row .task-split{color:var(--ink-2);overflow-wrap:anywhere}
 .task-row .task-split{flex-basis:100%}
-.task-row .task-skip{color:var(--ink);background:var(--warn-wash);border:1px solid var(--warn);border-radius:var(--r-tag);padding:0 6px;font-size:.75rem}
-.task-row .term{margin-left:auto;font-size:.75rem}
+.task-row .term{display:inline-flex;align-items:center;min-height:24px;margin-left:auto;font-size:.75rem}

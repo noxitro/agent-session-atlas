@@ -1,15 +1,20 @@
 
 .ins{margin-top:32px}.ins:first-child{margin-top:24px}
-.ins .section-head p{max-width:none}
-.cand{margin-top:12px;border:1px solid var(--rule);border-radius:var(--r-card);background:var(--surface)}
-.cand>summary{padding:10px 16px;font-size:.8125rem;color:var(--accent);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
-.cand>summary b{color:var(--ink)}
-.cand .body{margin:0;padding:8px 16px;border-top:1px solid var(--rule);font:.75rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
+/* 説明文は 90 字ほどで折り返す(base.css の .section-head p と同じ) */
+.ins .section-head p{max-width:90ch}
+/* スキル化の候補(1 件ごとに開いて読む面。面と見出しの行は static.css の details.fold) */
+.cand>summary .cand-head{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.cand>summary>span{white-space:nowrap}
+.cand .body{margin:0;padding:8px 16px 12px;font:.75rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
 .cand .body:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.cand .cap{margin:0;padding:8px 16px 0;border-top:1px solid var(--rule);font-size:.75rem;font-weight:600;color:var(--ink-2)}
-.cand .uses{padding:8px 16px;border-top:1px solid var(--rule);font-size:.75rem;color:var(--ink-2)}
+.cand .cap{margin:0;padding:10px 16px 0;border-top:1px solid var(--rule);font-size:.75rem;color:var(--ink-2)}
+.cand .uses{padding:10px 16px;border-top:1px solid var(--rule);font-size:.75rem;color:var(--ink-2)}
 .cand .uses ul{display:inline;margin:0;padding:0;list-style:none}.cand .uses li{display:inline}.cand .uses li+li::before{content:' · ';color:var(--ink-3)}
-.seq{font-family:var(--mono);font-size:.75rem}
-.ins h3.gap{margin:16px 0 4px;font-size:.875rem}
-.weak{color:var(--ink-3)}
-.lead{font-size:.8125rem;color:var(--ink-2);margin:8px 0 0;max-width:80ch}
+.seq{font-family:var(--mono);font-size:.75rem;font-weight:400}
+.ins h3.gap{margin:24px 0 8px;font-size:.875rem}
+.weak{color:var(--ink-3);font-weight:400}
+.lead{font-size:.8125rem;color:var(--ink-2);margin:8px 0 0;max-width:90ch}
+/* 指摘の並び(長いのに注入が少ない・悪化)。表の上の短い箇条 */
+.ins ul.note{padding-left:1.4em}
+.ins ul.note li+li{margin-top:2px}
+.ins .table-scroll{margin-top:12px}

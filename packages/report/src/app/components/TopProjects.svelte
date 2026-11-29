@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import type { Bucket } from '../../lib/aggregate.ts';
   import { duration, int, pathParts } from '../../lib/format.ts';
   import { hoursText } from '../../lib/effort-ratio.ts';
@@ -63,8 +64,8 @@
         {/each}
       </ol>
       <details class="tableview">
-        <summary>表で見る</summary>
-        <div class="table-scroll">
+        <summary class="disc"><Icon name="chevron" />表で見る</summary>
+        <div class="table-scroll bare">
           <table class="ledger">
             <caption class="sr-only">プロジェクト上位 {TOP}({mode === 'effort' ? '推定人手工数の多い順' : '実働時間の多い順'})</caption>
             <thead>
@@ -85,7 +86,7 @@
         </div>
       </details>
     {/if}
-    <p class="more"><a href="#projects">すべてのプロジェクトを見る<span aria-hidden="true"> →</span></a></p>
+    <p class="more"><a href="#projects">すべてのプロジェクトを見る<Icon name="arrow-right" class="trail" /></a></p>
   </div>
 </section>
 
@@ -171,7 +172,7 @@
     left: 0;
     top: 0;
     bottom: 0;
-    border-radius: 0 4px 4px 0;
+    border-radius: 0 var(--r-bar) var(--r-bar) 0;
     transition: var(--bar-move);
   }
   .bar.rec {
@@ -198,8 +199,8 @@
     border-left: 1.5px solid var(--s2);
     border-right: 1.5px solid var(--s2);
     transition:
-      left 240ms cubic-bezier(0.16, 1, 0.3, 1),
-      width 240ms cubic-bezier(0.16, 1, 0.3, 1);
+      left var(--dur-bar) var(--ease-out),
+      width var(--dur-bar) var(--ease-out);
   }
   .whisker::before {
     content: '';

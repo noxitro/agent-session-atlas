@@ -1,0 +1,18 @@
+
+/* 静的ページ(詳細・用語・改善点・指示文・失敗の台帳・記録の表示)に共通の小さな決まり。base.css の部品は上書きせず、静的ページにだけある物を足す */
+/* 戻るリンクの矢印(icons.rs の svg.icon)と字の間 */
+.crumb .icon{margin-right:6px}
+/* 札の中の印(注意の札の三角・済みの印)と字の間 */
+.tag .icon{margin-right:4px}
+/* 注意の枠(base.css の .callout.warn)は、隠すときに hidden を効かせる(.callout は display:flex なので、そのままでは hidden で消えない) */
+.callout[hidden]{display:none}
+/* 開いて読む面(指示文の版・スキル化の候補)。1 枚の面で、見出しの行(summary)を押して開く */
+details.fold{margin-top:12px;border:1px solid var(--rule);border-radius:var(--r-card);background:var(--surface)}
+details.fold>summary{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;min-height:40px;padding:10px 16px;border-radius:calc(var(--r-card) - 1px);font-size:.8125rem;color:var(--ink-2);list-style:none}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary:hover{background:var(--surface-2)}
+details.fold[open]>summary{border-radius:calc(var(--r-card) - 1px) calc(var(--r-card) - 1px) 0 0}
+details.fold>summary b{color:var(--ink)}
+/* 開閉の山形はアクセントの色(押せることの印)。atlas.html の summary.disc と同じ向き: 閉じているときは右、開くと下 */
+details.fold>summary>.chev{align-self:center;color:var(--accent);transform:rotate(-90deg);transition:transform var(--dur-fast,150ms) var(--ease-out,ease-out)}
+details.fold[open]>summary>.chev{transform:none}
