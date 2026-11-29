@@ -24,8 +24,11 @@ export const PACKET_SECTIONS: readonly string[] = [...constOf(PACKET_RS, /pub co
 /** 1 パケットの文字数の上限の既定(packet.rs の DEFAULT_LIMITS.max_chars) */
 export const DEFAULT_MAX_CHARS = Number(constOf(PACKET_RS, /pub const DEFAULT_LIMITS: PacketLimits = PacketLimits \{ max_chars: ([\d_]+)/, 'DEFAULT_LIMITS').replaceAll('_', ''));
 
-/** 1 つの分割ファイル(parts/)に入れるパケットの数の既定(bundle.rs の DEFAULT_PER_PART) */
-export const DEFAULT_PER_PART = Number(constOf(rustSource('bundle.rs'), /pub const DEFAULT_PER_PART: usize = (\d+);/, 'DEFAULT_PER_PART'));
+/** 1 つの分割ファイル(parts/)に入れるパケットの数の既定(judge_bundle.rs の DEFAULT_PER_PART) */
+export const DEFAULT_PER_PART = Number(constOf(rustSource('judge_bundle.rs'), /pub const DEFAULT_PER_PART: usize = (\d+);/, 'DEFAULT_PER_PART'));
+
+/** 1 パケット(工数の部分と依頼ごとの材料を合わせて)の上限の既定(judge_bundle.rs の DEFAULT_JUDGE_LIMITS.packet_chars) */
+export const DEFAULT_PACKET_CHARS = Number(constOf(rustSource('judge_bundle.rs'), /pub const DEFAULT_JUDGE_LIMITS: JudgeLimits = JudgeLimits \{ packet_chars: ([\d_]+)/, 'DEFAULT_JUDGE_LIMITS').replaceAll('_', ''));
 
 /** パケットに無い必須の見出し */
 export function missingSections(md: string): string[] {
@@ -44,20 +47,27 @@ export function packetFileName(id: string): string {
   return `${id.replace(/[^A-Za-z0-9._-]/g, '_')}.md`;
 }
 
-/** bundle/manifest.json(テストが見るところだけ) */
+/** bundle/manifest.json(判定の束。工数と依頼ごとの採用。テストが見るところだけ) */
 export interface BundleManifest {
   version: number;
   generatedAt: string;
+  rubricVersion: number;
+  phases: string[];
   scope: Record<string, string | null>;
+  unjudgedOnly: boolean;
+  /** セッションの数・パケットの数・依頼ごとの材料を入れた依頼の数 */
   count: number;
-  totalBytes: number;
-  maxBytes: number;
-  limits: { maxChars: number; [key: string]: number };
-  files: { instructions: string; schema: string };
-  sessions: { id: string; path: string; project: string; client: string | null; turns: number; chars: number; bytes: number; textSource: string; truncated: number }[];
+  packetCount: number;
+  turnCount: number;
+  reasons: Record<string, number>;
+  notIncluded: Record<string, number>;
+  limits: { packetChars: number; effort: { maxChars: number; [key: string]: number }; [key: string]: unknown };
+  files: { instructions: string; schema: string; agent: string; packets: string; results: string };
+  packets: { name: string; path: string; result: string; sessionId: string; effort: boolean; turns: number[]; index: number; of: number; chars: number; bytes: number }[];
+  sessions: { id: string; project: string; client: string | null; turns: number; basis: { updatedAt?: string; turns: number; bundledTurns: number }; reason: string; packets: string[]; textSource: string; truncated: number }[];
   skipped: { id: string; reason: string }[];
-  perPart?: number;
-  parts?: { path: string; sessions: string[]; bytes: number }[];
+  perPart: number;
+  parts: { path: string; packets: string[]; sessions: string[]; bytes: number }[];
 }
 
 export interface JudgmentItem {

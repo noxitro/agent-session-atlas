@@ -284,6 +284,7 @@ pub fn summarize(r: &SessionRecord, judgment: Option<&JudgmentSummary>, pages: &
             JudgmentSummary { rationale: None, wiki_page_verdicts: None, wiki_pages: marks, ..j }
         }),
         turn_verdicts: None,
+        judge_state: None,
         retention: None,
         memo: None,
     }

@@ -68,12 +68,13 @@ describe('概況の 4 つの問い', () => {
     // メモ・タスクの置き場はいつも作業用の場所を指す(指さないとリポジトリ直下の atlas-notes/ に書く)
     atlas(['judge', 'import', join(WORK, 'judgments-many.json'), '--out', out, '--notes-dir', join(WORK, 'notes')]);
     await copyFile(html.main, html.noVerdicts);
-    atlas(['turns', 'bundle', '--unjudged', '--out', out, '--notes-dir', join(WORK, 'notes')]);
-    const m = JSON.parse(await readFile(join(out, 'turn-bundle', 'manifest.json'), 'utf8')) as { phases: string[]; chunks: { sessionId: string; turns: number[] }[] };
+    // 判定の束(工数と依頼ごと)から、依頼ごとの項目だけを返した形(工数は上で取り込んだもののまま)
+    atlas(['bundle', '--unjudged', '--out', out, '--notes-dir', join(WORK, 'notes')]);
+    const m = JSON.parse(await readFile(join(out, 'bundle', 'manifest.json'), 'utf8')) as { phases: string[]; packets: { sessionId: string; turns: number[] }[] };
     const outcomes = ['as_is', 'fix_content', 'as_is', 'rejected', 'as_is'] as const;
-    const items = m.chunks.flatMap((c) => c.turns.map((turn, i) => ({ sessionId: c.sessionId, turn, kind: 'task', outcome: outcomes[(turn + i) % outcomes.length], mismatch: outcomes[(turn + i) % outcomes.length] === 'as_is' ? null : 'requirement', phase: m.phases[turn % 2], confidence: 0.6, note: '検査用の架空の判定' })));
+    const items = m.packets.flatMap((c) => c.turns.map((turn, i) => ({ sessionId: c.sessionId, turn, kind: 'task', outcome: outcomes[(turn + i) % outcomes.length], mismatch: outcomes[(turn + i) % outcomes.length] === 'as_is' ? null : 'requirement', phase: m.phases[turn % 2], confidence: 0.6, note: '検査用の架空の判定' })));
     await writeFile(join(WORK, 'turn-judgments.json'), JSON.stringify({ schemaVersion: 1, judge: { model: null }, items }));
-    atlas(['turns', 'import', join(WORK, 'turn-judgments.json'), '--out', out, '--notes-dir', join(WORK, 'notes')]);
+    atlas(['judge', 'import', join(WORK, 'turn-judgments.json'), '--out', out, '--notes-dir', join(WORK, 'notes')]);
 
     // 2) wiki を数えていない集計(vault を指定しない設定)
     const noWikiCfg = join(WORK, 'atlas.config.nowiki.json');

@@ -241,7 +241,7 @@ bin\atlas.exe snapshot --snapshot-all  # rewind-snapshots / 一覧に無いフ�
 
 ## LLM の判定(judgments.json)
 
-`out/judgments.json` は、セッションごとの LLM の判定(推定人手工数など。作り方は [judge.md](judge.md))です。設定のフォルダ(共有の `AtlasSettings`。[README の「本番の置き方」](../README.md#本番の置き方sessionlog-と-atlassettings))を使うときは、`out/` ではなく `AtlasSettings/judgments.json`(依頼ごとの判定は `AtlasSettings/turn-judgments.json`)に置き、集計する人のあいだで共有します。取り込みはどちらの置き場でも、ファイルのロック(`judgments.json.lock`)の中で読み直してセッションごとに混ぜて書きます。判定するのは外部の LLM で、利用者が返答を取り込んだときだけ増えます(集計もこのツールも LLM を呼びません)。スキーマの版(`schemaVersion`)は 2 で、版 1(下の `wikiPages` の無い版)の `judgments.json` と返答もそのまま読めます(書くときの版は下の注のとおり、`wikiPages` を持つ項目があるときだけ 2 にします)。
+`out/judgments.json` は、セッションごとの LLM の判定(推定人手工数など。作り方は [judge.md](judge.md))です。依頼ごとの採用の判定は `out/turn-judgments.json` で、どちらも同じ 1 回の判定(判定の束 `out/bundle/` への返答)から書きます。設定のフォルダ(共有の `AtlasSettings`。[README の「本番の置き方」](../README.md#本番の置き方sessionlog-と-atlassettings))を使うときは、`out/` ではなく `AtlasSettings/judgments.json`(依頼ごとの判定は `AtlasSettings/turn-judgments.json`)に置き、集計する人のあいだで共有します。取り込みはどちらの置き場でも、ファイルのロック(`judgments.json.lock`)の中で読み直してセッションごとに混ぜて書きます。判定するのは外部の LLM で、利用者が返答を取り込んだときだけ増えます(集計もこのツールも LLM を呼びません)。スキーマの版(`schemaVersion`)は 2 で、版 1(下の `wikiPages` の無い版)の `judgments.json` と返答もそのまま読めます(書くときの版は下の注のとおり、`wikiPages` を持つ項目があるときだけ 2 にします)。
 
 | 項目 | 中身 |
 |---|---|
@@ -251,11 +251,13 @@ bin\atlas.exe snapshot --snapshot-all  # rewind-snapshots / 一覧に無いフ�
 | `instructionsEffect` / `wikiEffect` / `skillsAgentsEffect` | 指示ファイル・llm-wiki・skill と agent のセッション全体への効果(−2〜+2 と根拠) |
 | `wikiPages`(版 2 から。任意) | llm-wiki のページごとの判定 `{ page, helpful, reason }` の並び。`helpful` は `yes`(中身が後の作業に使われ、作業を進めた)/ `no`(使われなかった・誤った方向に導いた)/ `unknown`(記録から判断できない)。判定のパケットに載せたページ(1 セッション 10 ページまで)が対象 |
 | `notes` / `judge` | 判定上の注意と、判定した出所(バックエンド・モデル・時刻。取り込んだものは `external`。前の版がこのツールの中で判定したものは `copilot-cli`・`anthropic` で、そのまま読む) |
+| `rubricVersion` / `basis`(任意) | 判定の指示の版と、束を作ったときのセッションの状態(`updatedAt`・`turns`・`bundledTurns`)。取り込むときに束の `manifest.json` から付ける(LLM の返答からは取らない)。無い項目は「版の記録なし」。`turn-judgments.json` の項目にも同じ欄を付ける。次の「未判定で作る」で、版が古い・判定の後に続いたセッションを入れるのに使う([judge.md の「判定の版と、判定し直し」](judge.md#判定の版と判定し直し)) |
 
-- `wikiPages` が無い項目も取り込み、そのセッションのページを未判定にします(知らせません)。壊れている(配列でない・要素の形が違う)ときは、ほかの判定は取り込み、そのセッション(要素が壊れていたときはそのページ)を未判定にして、ログに知らせます(`judge import`・M365 Copilot の自動操作のログ)。パケットに無いページの名前の判定は、レポートを作るときに捨てます(`judgments.json` には返答のまま残ります)。
+- `wikiPages` が無い項目も取り込み、そのセッションのページを未判定にします(知らせません)。壊れている(配列でない・要素の形が違う)ときは、ほかの判定は取り込み、そのセッション(要素が壊れていたときはそのページ)を未判定にして、ログに知らせます(`judge import` のログ)。パケットに無いページの名前の判定は、レポートを作るときに捨てます(`judgments.json` には返答のまま残ります)。
 - 判定の出所(`judge`)は、項目ごとに記録したものをレポートの「効いているか」(セッション単位のとき)・「信じてよいか」と「AI 投入量 vs 推定人手工数」で出所ごとの件数にして出します。項目に `judge` が無い古い判定は、ファイル全体の `judge`(最後に書き込んだ回)を「最後の判定:」として出し、出所ごとの件数には入れません。
 - 「推定人手工数 ÷ AI の実働」は、確信度が 30% 以下の推定を除いた `humanEffort` のうち、セッションの実働の記録もあるものだけで、分子(推定人手工数・幅の下端と上端)と分母(実働)を数えます(画面の集計の `ratioBase`)。実働の記録が無いセッションの推定は、推定人手工数の合計には入りますが、比には入りません。
-- 書くときの版は、どの項目も `wikiPages` を持たない間は 1、持つ項目ができたら 2 です。版 2 の `judgments.json` は、この機能より前の atlas.exe では読めず、`build` が止まります。
+- 書くときの版は、どの項目も `wikiPages` を持たない間は 1、持つ項目ができたら 2 です。版 2 の `judgments.json` は、この機能より前の atlas.exe では読めず、`build` が止まります。`rubricVersion`・`basis` は任意の欄なので、版は変えていません(前の版の atlas.exe は読み飛ばします)。
+- レポート(`atlas.html`)への埋め込み: セッションの要約の `judgeState`(版 22 から)に、工数と依頼ごとをまとめた LLM の判定の状態(`state`: `done` / `partial` / `none` / `old`)、判定の版の区分(`version`: `current` / `old` / `none`)、判定の後にセッションが続いたか(`continued`)を入れます。一覧と詳細ページの「LLM の判定」の印と、「信じてよいか」の「LLM の判定の版」の行に使います。
 - レポート(`atlas.html`)への埋め込み: 読んだページの名前は、データの上の辞書 `wikiPageNames` に 1 回だけ置き(本文は入れません)、セッションの要約の `wiki.pages`(重複を除いて読んだ順)はその番号です。判定は `judgment.wikiPages` に `[ページの番号, yes | no | unknown]` で入れます(理由は埋め込まず、詳細ページの「LLM による判定(推定)」にだけ出します)。大きな vault を何度も読む使い方でも、名前の分は増えないようにするためで、件数での切り捨てはしていません。埋め込みの版(`atlas.html` のデータの `version`)はこれらを足して 18 にしました。版 17 以前の `atlas.html` にはページの名前が無いので、改善点のページごとの表は出さずに理由を出します。
 
 ## 改善点(規則による分析)

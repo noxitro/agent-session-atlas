@@ -12,7 +12,9 @@ pub const TURNS_ACTIONS: &[&str] = &["bundle", "import", "m365"];
 pub const MEMO_ACTIONS: &[&str] = &["list", "show", "set", "remove"];
 pub const TASKS_ACTIONS: &[&str] = &["sync", "list", "link", "bundle", "import", "m365"];
 /// 判定はこのツールの中では回さない(2026-11-23 に、外部の LLM に頼む形だけにした)。前の操作を指定したときの知らせ
-pub const NO_IN_TOOL_JUDGING: &str = "このツールが LLM を呼んで判定する操作は無くなりました。判定は、添付ファイルをチャットに貼るか、ZIP にまとめてエージェントに渡して、外部の LLM に頼みます(画面の「判定する…」、または bundle / turns bundle / tasks bundle で作って judge import / turns import / tasks import で取り込む。docs/judge.md)";
+/// 工数と依頼ごとの採用を 1 回の判定にまとめた(2026-11-30)。前の turns bundle を指定したときの知らせ
+pub const TURNS_BUNDLE_MERGED: &str = "turns bundle は無くなりました。工数と依頼ごとの採用は 1 回の判定にまとめたので、bundle で束を作り(--unjudged・--zip・--session などもそのまま使えます)、返答は judge import で取り込みます。前の版の turns bundle で作った束への返答は、turns import で取り込めます(docs/judge.md)";
+pub const NO_IN_TOOL_JUDGING: &str = "このツールが LLM を呼んで判定する操作は無くなりました。判定は、添付ファイルをチャットに貼るか、ZIP にまとめてエージェントに渡して、外部の LLM に頼みます(画面の「判定する…」、または bundle / tasks bundle で作って judge import / tasks import で取り込む。docs/judge.md)";
 /// --task(タスクで絞る)を使えるコマンド
 pub const TASK_FILTER_COMMANDS: &[&str] = &["metrics", "build", "export", "all", "bundle", "turns", "judge"];
 
@@ -426,6 +428,9 @@ pub fn parse_cli(argv: &[String]) -> Result<CliOptions, UsageError> {
         if action == "run" {
             return err(format!("turns run は無くなりました。{NO_IN_TOOL_JUDGING}"));
         }
+        if action == "bundle" {
+            return err(TURNS_BUNDLE_MERGED);
+        }
         if !TURNS_ACTIONS.contains(&action.as_str()) {
             return err(format!("turns の不明な操作です: {action}(bundle / import / m365)"));
         }
@@ -445,10 +450,10 @@ pub fn parse_cli(argv: &[String]) -> Result<CliOptions, UsageError> {
             }
         }
         if values.b("unjudged", false) && action != "bundle" {
-            return err("--unjudged は bundle・turns bundle・tasks bundle でだけ使えます");
+            return err("--unjudged は bundle・tasks bundle でだけ使えます");
         }
         if values.b("zip", false) && action != "bundle" {
-            return err("--zip は bundle・turns bundle・tasks bundle でだけ使えます");
+            return err("--zip は bundle・tasks bundle でだけ使えます");
         }
         // import・m365 では、judge と同じく絞り込みを断る(bundle では絞り込みに使う)
         let ignored_filters = if action == "bundle" { vec![] } else { ignored_filters_of(&values, &action) };
@@ -509,7 +514,7 @@ pub fn parse_cli(argv: &[String]) -> Result<CliOptions, UsageError> {
         }
         for k in ["unjudged", "zip"] {
             if values.b(k, false) && action != "bundle" {
-                return err(format!("--{k} は bundle・turns bundle・tasks bundle でだけ使えます"));
+                return err(format!("--{k} は bundle・tasks bundle でだけ使えます"));
             }
         }
         if action != "m365" {
@@ -596,10 +601,10 @@ pub fn parse_cli(argv: &[String]) -> Result<CliOptions, UsageError> {
         return err("--per-part は bundle と tasks bundle でだけ使えます");
     }
     if values.b("unjudged", false) && !matches!(cmd.as_str(), "bundle" | "turns" | "tasks") {
-        return err("--unjudged は bundle・turns bundle・tasks bundle でだけ使えます");
+        return err("--unjudged は bundle・tasks bundle でだけ使えます");
     }
     if values.b("zip", false) && !matches!(cmd.as_str(), "bundle" | "turns" | "tasks") {
-        return err("--zip は bundle・turns bundle・tasks bundle でだけ使えます");
+        return err("--zip は bundle・tasks bundle でだけ使えます");
     }
     let full = values.b("full", false);
     if full && cmd != "export" {
@@ -744,7 +749,7 @@ mod tests {
             (vec!["judge", "m365", "--backend", "copilot-cli"], "--backend は skill-draft でだけ使えます"),
             (vec!["build", "--limit", "1"], "--limit は judge m365・turns m365・tasks m365 でだけ使えます"),
             (vec!["judge", "import", "r.md", "--limit", "1"], "--limit は judge m365 でだけ使えます"),
-            (vec!["turns", "bundle", "--timeout", "1"], "--timeout は turns m365 でだけ使えます"),
+            (vec!["turns", "import", "x.json", "--timeout", "1"], "--timeout は turns m365 でだけ使えます"),
             (vec!["skill-draft", "1", "--limit", "1"], "--limit は judge m365・turns m365・tasks m365 でだけ使えます"),
         ] {
             assert!(p(&args).unwrap_err().0.starts_with(want), "{args:?}");
@@ -764,10 +769,14 @@ mod tests {
         assert!(p(&["build", "--bogus"]).unwrap_err().0.starts_with("Unknown option '--bogus'"));
         assert_eq!(p(&["build", "--since", "yesterday"]).unwrap_err().0, "--since の日時を解釈できません: yesterday");
         assert!(p(&["-h"]).unwrap().help);
-        // turns bundle と tasks bundle にも ZIP がある
-        assert!(p(&["turns", "bundle", "--unjudged", "--zip"]).unwrap().zip);
-        assert_eq!(p(&["turns", "import", "x.json", "--zip"]).unwrap_err().0, "--zip は bundle・turns bundle・tasks bundle でだけ使えます");
-        assert_eq!(p(&["export", "--zip"]).unwrap_err().0, "--zip は bundle・turns bundle・tasks bundle でだけ使えます");
+        // turns bundle は bundle にまとめた(前の版の判定のコマンドと同じく、代わりの手順を出して止める。終了コード 2)
+        for args in [vec!["turns", "bundle"], vec!["turns", "bundle", "--unjudged", "--zip"]] {
+            let e = p(&args).unwrap_err().0;
+            assert!(e.starts_with("turns bundle は無くなりました。") && e.contains("bundle で束を作り") && e.contains("judge import") && e.contains("turns import"), "{e}");
+        }
+        assert!(p(&["tasks", "bundle", "--zip"]).unwrap().zip);
+        assert_eq!(p(&["turns", "import", "x.json", "--zip"]).unwrap_err().0, "--zip は bundle・tasks bundle でだけ使えます");
+        assert_eq!(p(&["export", "--zip"]).unwrap_err().0, "--zip は bundle・tasks bundle でだけ使えます");
     }
 
     #[test]
@@ -791,7 +800,7 @@ mod tests {
         assert_eq!(p(&["tasks"]).unwrap_err().0, "tasks の後に sync / list / link / bundle / import / m365 を指定してください");
         assert!(p(&["tasks", "nope"]).unwrap_err().0.starts_with("tasks の不明な操作です"));
         assert_eq!(p(&["tasks", "list", "--session", "a"]).unwrap_err().0, "--session は tasks bundle でだけ使えます");
-        assert_eq!(p(&["tasks", "link", "--zip"]).unwrap_err().0, "--zip は bundle・turns bundle・tasks bundle でだけ使えます");
+        assert_eq!(p(&["tasks", "link", "--zip"]).unwrap_err().0, "--zip は bundle・tasks bundle でだけ使えます");
         assert_eq!(p(&["tasks", "link", "--per-part", "2"]).unwrap_err().0, "--per-part は bundle と tasks bundle でだけ使えます");
         assert!(p(&["tasks", "link", "--llm"]).unwrap_err().0.starts_with("--llm は無くなりました。"));
         assert_eq!(p(&["tasks", "link", "--limit", "1"]).unwrap_err().0, "--limit は tasks m365 でだけ使えます");

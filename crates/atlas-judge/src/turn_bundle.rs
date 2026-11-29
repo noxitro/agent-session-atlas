@@ -1,4 +1,6 @@
-//! 依頼(ターン)ごとの判定を外部の LLM に頼むファイル(<out>/turn-bundle/)。LLM は呼ばない(packages/judge/src/turn-bundle.ts の移植)。
+//! 前の版の、依頼(ターン)ごとの判定だけを外部の LLM に頼むファイル(<out>/turn-bundle/)。今の束(judge_bundle.rs)は工数と依頼ごとの採用を
+//! 1 つのパケットにまとめるので、atlas turns bundle はもう作らない(前の版の束の manifest を読むのと、依頼ごとの材料の部品・評価軸を judge_bundle が使う)。
+//! 以下は前の版の説明。依頼(ターン)ごとの判定を外部の LLM に頼むファイル(<out>/turn-bundle/)。LLM は呼ばない(packages/judge/src/turn-bundle.ts の移植)。
 //!   chunks/<番号>.md: 1 セッションの続いた依頼を数件ずつ(塊)。次の依頼の文は、成果の扱いを決める材料として必ず添える
 //!   parts/part-<番号>.md: 判定の指示・JSON Schema と、塊を数個まとめたもの(M365 Copilot などに 1 ファイルずつ添付する)
 //!   INSTRUCTIONS.md・schema.json: フォルダ(ZIP。turns bundle --zip)ごとエージェントに渡すときの指示と JSON Schema
@@ -26,7 +28,7 @@ use std::path::{Path, PathBuf};
 
 pub const TURN_BUNDLE_VERSION: i64 = 1;
 /// 本体の依頼として数える上限(core の normalize の ANALYSIS_TURNS と同じ)
-const MAX_TURNS: usize = 200;
+pub const MAX_TURNS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TurnTexts {
@@ -96,7 +98,7 @@ pub struct TurnChunk {
     pub markdown: String,
 }
 
-fn counts(t: &TurnRow<'_>) -> String {
+pub(crate) fn counts(t: &TurnRow<'_>) -> String {
     let s = t.stats;
     let kinds = s.kinds.js_entries().into_iter().filter(|(_, n)| **n != 0).map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join("、");
     format!(
@@ -312,7 +314,7 @@ pub fn turn_rubric(phases: &[String]) -> String {
     )
 }
 
-fn item_example(phases: &[String]) -> String {
+pub(crate) fn item_example(phases: &[String]) -> String {
     let mut v = json!({ "sessionId": "<パケットのセッション ID>", "turn": 3, "kind": "task", "outcome": "fix_content", "mismatch": "requirement" });
     if let Some(p) = phases.get(2).or(phases.first()) {
         v["phase"] = json!(p);

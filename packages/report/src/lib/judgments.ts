@@ -4,7 +4,29 @@
 // 形が合わない項目は捨てずにエラーにする(黙って欠損させない)。
 // ただし llm-wiki のページごとの判定(wikiPages)だけは、壊れていても項目を捨てずに、そのページを未判定として読む(docs/judge.md)。
 // Rust の同じ読み取りは crates/atlas-report/src/judgments.rs(並びをそろえる)。
-import type { JudgmentSummary, WikiHelpful, WikiPageVerdict } from './types.ts';
+import type { JudgmentSummary, SessionSummary, WikiHelpful, WikiPageVerdict } from './types.ts';
+
+/** 判定の版ごとのセッションの数と、判定の後に続いたセッションの数(信じてよいかの表。判定が 1 つでもあるセッションだけ数える) */
+export interface JudgeVersionCounts {
+  judged: number;
+  current: number;
+  old: number;
+  none: number;
+  continued: number;
+}
+
+/** 埋め込みの judgeState から数える(版 21 以前の埋め込みでは、どれも 0) */
+export function judgeVersionCounts(sessions: readonly SessionSummary[]): JudgeVersionCounts {
+  const c: JudgeVersionCounts = { judged: 0, current: 0, old: 0, none: 0, continued: 0 };
+  for (const s of sessions) {
+    const v = s.judgeState?.version;
+    if (!v) continue;
+    c.judged++;
+    c[v]++;
+    if (s.judgeState?.continued) c.continued++;
+  }
+  return c;
+}
 
 /** 読める judgments.json のスキーマの版(1: wikiPages の無い版。2: llm-wiki のページごとの判定を足した版) */
 export const JUDGMENTS_SCHEMA_VERSIONS: readonly number[] = [1, 2];

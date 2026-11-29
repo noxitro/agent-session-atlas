@@ -1525,6 +1525,8 @@ pub struct DetailOptions<'a> {
     pub judgment: Option<&'a JudgmentSummary>,
     /// 段階 2: このセッションの依頼ごとの LLM 判定(依頼番号 → 判定)
     pub verdicts: Option<&'a TurnVerdicts>,
+    /// LLM の判定の状態(build が判定の版と基準から決める。無ければ判定があるかだけで札を決める)
+    pub judge_state: Option<atlas_core::judge_basis::JudgeState>,
     pub generated_at: &'a str,
     /// セッション記録(Markdown)のファイル名(同じフォルダ)。atlas export で作ったときだけ
     pub transcript_href: Option<&'a str>,
@@ -1693,30 +1695,39 @@ fn opt_str<'a>(v: &'a Option<String>) -> Option<&'a str> {
     v.as_deref().filter(|s| !s.is_empty())
 }
 
-/// LLM 判定をしたかの札(工数と、依頼ごと)。済みかどうかを文字で出す(色だけに頼らない)。
-/// 判定できるものが無ければ出さない(工数は依頼があるセッション、依頼ごとは依頼ごとの記録がある依頼。atlas serve の判定の件数と同じ数え方)
-fn judge_tags(r: &SessionRecord, judgment: Option<&JudgmentSummary>, verdicts: Option<&TurnVerdicts>) -> String {
-    let mut s = String::new();
-    let tag = |testid: &str, title: &str, label: &str, value: &str| {
-        format!("<span class=\"tag judge\" data-testid=\"{testid}\" title=\"{}\"><span class=\"k\">{}</span>{value}</span>", esc(title), esc(label))
-    };
-    // 済みの印は字の ✓ ではなく svg(言葉「済み」を必ず添える)
-    if judgment.is_some() {
-        s.push_str(&tag("judge-state-effort", "推定人手工数・成果の質・手戻りの LLM 判定(judgments.json)", "LLM 判定(工数)", &format!("{CHECK}済み")));
-    } else if r.turns > 0 || opt_str(&r.first_user_message).is_some() {
-        s.push_str(&tag("judge-state-effort", "推定人手工数・成果の質・手戻りの LLM 判定(judgments.json)はまだありません", "LLM 判定(工数)", &missing("未判定")));
+/// LLM の判定の札(工数と依頼ごとの採用をまとめて 1 つ。済み / 一部 / 未判定 / 古い)。状態は文字で出す(色だけに頼らない)。
+/// 判定できるものが無い(依頼の無い)セッションには出さない。state は build が判定の版と基準から決めたもの(atlas_core::judge_basis::judge_state)。
+/// 無ければ(版と基準を見ない呼び方)、判定があるかだけで決める
+fn judge_tags(r: &SessionRecord, judgment: Option<&JudgmentSummary>, verdicts: Option<&TurnVerdicts>, state: Option<atlas_core::judge_basis::JudgeState>) -> String {
+    use atlas_core::judge_basis::{JudgeMark, JudgeStateKind, SessionNow, VersionKind};
+    if !(r.turns > 0 || opt_str(&r.first_user_message).is_some()) {
+        return String::new();
     }
     let m = r.analysis.turn_stats.as_ref().map_or(0, Vec::len);
-    if m > 0 {
-        let done = verdicts.map_or(0, |v| (1..=m).filter(|i| v.contains_key(&atlas_core::tables::turn_key(*i as f64))).count());
-        let value = match done {
-            0 => format!("{} / {} 件", missing("未判定"), int_i(m as i64)),
-            d if d == m => format!("{CHECK}{} / {} 件", int_i(d as i64), int_i(m as i64)),
-            d => format!("{} / {} 件", int_i(d as i64), int_i(m as i64)),
-        };
-        s.push_str(&tag("judge-state-turns", "依頼ごとの採用・合わなかった点の LLM 判定(turn-judgments.json)。判定した依頼の数 / 依頼ごとの記録がある依頼の数", "LLM 判定(依頼ごと)", &value));
-    }
-    s
+    let has = |i: usize| verdicts.is_some_and(|v| v.contains_key(&atlas_core::tables::turn_key(i as f64)));
+    let done = (1..=m).filter(|i| has(*i)).count();
+    let st = state.unwrap_or_else(|| {
+        let now = SessionNow { updated_at: None, turns: r.turns, main_turns: m };
+        let legacy = JudgeMark::default();
+        atlas_core::judge_basis::judge_state(&now, judgment.map(|_| &legacy), &|t| has(t).then(JudgeMark::default))
+    });
+    let detail = if m > 0 { format!("工数 {}・依頼 {} / {} 件", if judgment.is_some() { "済み" } else { "未判定" }, int_i(done as i64), int_i(m as i64)) } else { format!("工数 {}", if judgment.is_some() { "済み" } else { "未判定" }) };
+    let value = match st.state {
+        JudgeStateKind::Done => format!("{CHECK}済み"),
+        JudgeStateKind::Partial => format!("一部({})", esc(&detail)),
+        JudgeStateKind::None => missing("未判定"),
+        JudgeStateKind::Old => {
+            let why = if st.version == Some(VersionKind::Old) { "判定の指示の版が古い" } else { "判定の後にセッションが続いた" };
+            format!("古い({why})")
+        }
+    };
+    let title = format!("推定人手工数・成果の質(judgments.json)と依頼ごとの採用(turn-judgments.json)の LLM の判定。{detail}");
+    format!("<span class=\"tag judge\" data-testid=\"judge-state\" data-state=\"{}\" title=\"{}\"><span class=\"k\">LLM の判定</span>{value}</span>", match st.state {
+        JudgeStateKind::Done => "done",
+        JudgeStateKind::Partial => "partial",
+        JudgeStateKind::None => "none",
+        JudgeStateKind::Old => "old",
+    }, esc(&title))
 }
 
 pub fn render_detail_html(r: &SessionRecord, o: &DetailOptions<'_>) -> String {
@@ -1750,7 +1761,7 @@ pub fn render_detail_html(r: &SessionRecord, o: &DetailOptions<'_>) -> String {
         ),
         if t.input.is_none() { format!("<span class=\"tag warn\">{WARN}入力トークン記録なし</span>") } else { String::new() },
         if r.empty { "<span class=\"tag\">空のセッション(依頼・ツール・応答なし)</span>".into() } else { String::new() },
-        judge_tags(r, o.judgment, o.verdicts),
+        judge_tags(r, o.judgment, o.verdicts, o.judge_state),
         format!("<span class=\"tag id\"><span class=\"sr-only\">セッション ID </span>{}</span>", esc(&r.id)),
     ]
     .join("");

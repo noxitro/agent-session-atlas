@@ -1,15 +1,14 @@
-//! atlas bundle(packages/cli/src/commands.ts の runBundle の移植)。ログの文言は TS 版と同じ。
+//! atlas bundle: 判定の束(工数と依頼ごとの採用を 1 つのパケットに。atlas_judge::judge_bundle)を作る。
 
 use super::metrics::{select_sessions, SessionFilter};
 use super::{mb, ms, Log};
 use crate::paths::Paths;
 use anyhow::Result;
 use atlas_core::jsnum::to_fixed;
-use atlas_judge::bundle::{build_bundle, BundleManifest, BundleOptions};
-use atlas_judge::judgments_io::read_judgments;
+use atlas_core::judge_basis::SessionNow;
+use atlas_judge::judge_bundle::{build_judge_bundle, judge_zip_names, need_for, read_marks, reasons_line, JudgeBundleOptions, JudgeManifest, JudgeTarget};
 use atlas_judge::zip::{write_zip, DosTime, ZipSummary};
 use indexmap::IndexMap;
-use std::collections::HashSet;
 use std::time::Instant;
 
 /// 容量(TS 版の kb())
@@ -90,16 +89,28 @@ fn wiki_specs(config: Option<&str>, log: Log<'_>) -> Vec<atlas_core::wiki::WikiS
     }
 }
 
-pub fn run_bundle(p: &Paths, f: &SessionFilter, o: &BundleCliOptions, log: Log<'_>) -> Result<BundleManifest> {
+/// 判定の束(工数と依頼ごとの採用。atlas_judge::judge_bundle)を作る。--unjudged なら、未判定・版が古い・判定の後に続いたセッションだけ
+pub fn run_bundle(p: &Paths, f: &SessionFilter, o: &BundleCliOptions, log: Log<'_>) -> Result<JudgeManifest> {
     let sel = select_sessions(p, f, "bundle", "先に atlas extract(または atlas all)を実行してください。", log)?;
     drop_old_judge_work(&p.out, "bundle", log);
-    let mut sessions = sel.sessions();
-    if o.unjudged {
-        let judged: HashSet<String> = read_judgments(&p.judgments)?.map(|j| j.items.into_iter().map(|i| i.session_id).collect()).unwrap_or_default();
-        let before = sessions.len();
-        sessions.retain(|s| !judged.contains(&s.id));
-        log(&format!("bundle: 判定済みの {} 件を除きました(--unjudged)", before - sessions.len()));
-    }
+    let phases = crate::config::phase_names_in(p.settings.as_deref())?;
+    let sessions = sel.sessions();
+    let mut not_included: IndexMap<String, i64> = IndexMap::new();
+    let targets: Vec<JudgeTarget<'_>> = if o.unjudged {
+        let marks = read_marks(&p.judgments, &p.turn_judgments)?;
+        let mut out = Vec::new();
+        for s in &sessions {
+            let need = need_for(&session_now(s), &s.id, &marks);
+            if need.included() {
+                out.push(JudgeTarget { record: s, reason: need.key() });
+            } else {
+                *not_included.entry(need.key().to_string()).or_insert(0) += 1;
+            }
+        }
+        out
+    } else {
+        sessions.iter().map(|s| JudgeTarget { record: s, reason: "all" }).collect()
+    };
     let t = Instant::now();
     let nz = |v: &Option<String>| v.clone();
     let mut scope: IndexMap<String, Option<String>> = IndexMap::new();
@@ -110,9 +121,9 @@ pub fn run_bundle(p: &Paths, f: &SessionFilter, o: &BundleCliOptions, log: Log<'
     scope.insert("branch".into(), nz(&f.branch));
     scope.insert("session".into(), f.sessions.as_ref().filter(|s| !s.is_empty()).map(|s| s.join(",")));
     scope.insert("unjudged".into(), if o.unjudged { Some("yes".into()) } else { None });
-    let m = build_bundle(
-        &sessions,
-        &BundleOptions {
+    let m = build_judge_bundle(
+        &targets,
+        &JudgeBundleOptions {
             bundle_dir: p.bundle.clone(),
             snapshot_dir: Some(p.snapshot.clone()),
             limits: None,
@@ -125,37 +136,50 @@ pub fn run_bundle(p: &Paths, f: &SessionFilter, o: &BundleCliOptions, log: Log<'
             // 選んだセッションだけでなく集計の全セッションで決める(書き込みだけのセッションが選ばれていなくても、vault を指定していたと分かる)
             wiki_state: atlas_core::wiki::wiki_state(sel.file.sessions.iter().map(|r| &r.wiki), sel.file.source.wikis),
             wiki_specs: wiki_specs(o.config.as_deref(), log),
+            phases: phases.clone(),
+            unjudged_only: o.unjudged,
+            not_included,
         },
     )?;
+    if o.unjudged {
+        log(&format!("bundle: {}", reasons_line(&m.reasons, &m.not_included)));
+    }
     let excerpt = m.sessions.iter().filter(|e| e.text_source == atlas_judge::packet::TextSource::Excerpt).count();
     let truncated = m.sessions.iter().filter(|e| e.truncated > 0).count();
+    let total: i64 = m.packets.iter().map(|x| x.bytes).sum();
+    let max = m.packets.iter().map(|x| x.bytes).max().unwrap_or(0);
     log(&format!(
-        "bundle: パケット {} 件(依頼の記録が無く対象外 {} 件)、合計 {}、最大 {}、本文を中略したもの {truncated} 件{} → {}、{}",
+        "bundle: {} セッション・依頼 {} 件をパケット {} 個にしました(続きのパケット {} 個。依頼の記録が無く対象外 {} 件)、合計 {}、最大 {}、工数の本文を中略したもの {truncated} 件{} → {}、{}",
         m.count,
+        m.turn_count,
+        m.packet_count,
+        m.packets.iter().filter(|x| !x.effort).count(),
         m.skipped.len(),
-        mb(m.total_bytes.max(0) as u64),
-        kb(m.max_bytes),
+        mb(total.max(0) as u64),
+        kb(max),
         if excerpt > 0 { format!("、抜粋のみ {excerpt} 件") } else { String::new() },
         p.bundle.display(),
         ms(t.elapsed())
     ));
-    let mut names: Vec<String> = vec![m.files.instructions.clone(), "manifest.json".into(), m.files.schema.clone()];
-    names.extend(m.sessions.iter().map(|e| e.path.clone()));
-    match zip_or_drop(&p.bundle, &p.out.join("bundle"), o.zip, &names, "bundle", atlas_judge::zip::BUNDLE_NARROW, log)? {
+    if let Some(ol) = &m.over_limit {
+        log(&format!("bundle: 注意 {}", atlas_judge::turn_bundle::over_limit_note(ol)));
+    }
+    log(&format!("bundle: 工程名 {}(atlas.config.json の phases で変えられます)", phases.join(" / ")));
+    match zip_or_drop(&p.bundle, &p.out.join("bundle"), o.zip, &judge_zip_names(&m), "bundle", atlas_judge::zip::BUNDLE_NARROW, log)? {
         Some((zip, z)) => {
             log(&format!("bundle: ZIP にまとめました({} ファイル、{}、無圧縮。parts/ は入れていません)→ {}", z.files, mb(z.bytes), zip.display()));
-            log("bundle: フォルダやファイルを読めるエージェントに渡し、INSTRUCTIONS.md を最初に読ませてください。返ってきた JSON は atlas judge import <ファイル> で取り込みます");
+            log("bundle: フォルダやファイルを読めるエージェントに渡し、INSTRUCTIONS.md を最初に読ませてください。結果は results/ にパケットごとに書かれます。atlas judge import <results のフォルダ> でまとめて取り込みます");
         }
         None => log("bundle: 外部の LLM に渡すときは --zip を付けて作った ZIP(またはフォルダごと)を渡し、INSTRUCTIONS.md を最初に読ませてください"),
     }
-    if let Some(parts) = m.parts.as_ref().filter(|x| !x.is_empty()) {
-        let max_part = parts.iter().map(|x| x.bytes).max().unwrap_or(0);
-        log(&format!(
-            "bundle: ZIP を渡せないときは parts/ の {} ファイル({} 件ずつ、最大 {})を 1 つずつ添付してください(指示と JSON Schema も中に入っています)",
-            parts.len(),
-            m.per_part.unwrap_or(0),
-            kb(max_part)
-        ));
+    if !m.parts.is_empty() {
+        let max_part = m.parts.iter().map(|x| x.bytes).max().unwrap_or(0);
+        log(&format!("bundle: ZIP を渡せないときは parts/ の {} ファイル({} パケットまで、最大 {})を 1 つずつ添付してください(指示と JSON Schema も中に入っています)", m.parts.len(), m.per_part, kb(max_part)));
     }
     Ok(m)
+}
+
+/// セッションの今の状態(判定し直すかを決める。atlas_core::judge_basis)
+pub(crate) fn session_now(s: &atlas_core::types::SessionRecord) -> SessionNow<'_> {
+    SessionNow { updated_at: s.updated_at.as_deref().filter(|x| !x.is_empty()), turns: s.turns, main_turns: s.analysis.turn_stats.as_ref().map_or(0, Vec::len).min(atlas_judge::turn_bundle::MAX_TURNS) }
 }

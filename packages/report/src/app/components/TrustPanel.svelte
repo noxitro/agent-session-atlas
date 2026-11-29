@@ -10,6 +10,7 @@
   import { COST_PARTIAL_TEXT, costPartial, perHourText } from '../../lib/cost.ts';
   import { gatedEffortRatio, hoursRangeText, hoursShareText, hoursText, ratioScopeText } from '../../lib/effort-ratio.ts';
   import { judgmentOrigins, judgmentOriginText } from '../../lib/judgment-labels.ts';
+  import { judgeVersionCounts } from '../../lib/judgments.ts';
   import { doneAtSourceText, LINK_SOURCE_LABEL, linkTaskIds } from '../../lib/tasks.ts';
   import { taskSessionsFewText, type EffectCost, type TaskEffectState } from '../../lib/task-effect.ts';
   import type { TurnAggregate } from '../../lib/turns.ts';
@@ -72,6 +73,8 @@
   /** 比の母集団(推定と実働の記録の両方がある)が、合計に入れた推定より少ないか(少なければ、合計に入れた推定全体の合計を補足に) */
   const partialBase = $derived(o.ratioBase.sessions < o.humanSessions);
   const provenance = $derived(judgmentOriginText(judgmentOrigins(sessions), meta));
+  /** 判定の版ごとのセッションの数と、判定の後に続いたセッションの数(表示中のセッションのうち、判定が 1 つでもあるもの) */
+  const versions = $derived(judgeVersionCounts(sessions));
   /** タスクの紐づけ: 集計対象のうちタスクに紐づいたセッションと、紐づけの出所ごとの数(どのタスクでもない、も手動の紐づけとして数える) */
   const link = $derived.by(() => {
     if (!tasks) return null;
@@ -165,6 +168,13 @@
           <td>
             {#if verdicts}採用率の分母(判定できた作業の依頼)は {int(vWork)} 件。{/if}
             {#if verdictWarn}<span class="warn-mark"><Icon name="warn" /><span class="sr-only">注意: </span>{verdictWarn}</span>{/if}
+          </td>
+        </tr>
+        <tr data-testid="trust-judge-version">
+          <th scope="row">LLM の判定の版</th>
+          <td class="v">{#if versions.judged > 0}今の版 <span data-testid="trust-version-current">{int(versions.current)}</span>・古い版 <span data-testid="trust-version-old">{int(versions.old)}</span>・版の記録なし <span data-testid="trust-version-none">{int(versions.none)}</span> セッション{:else}<span class="missing-value">未判定</span>{/if}</td>
+          <td>
+            {#if versions.judged > 0}判定の後にセッションが続いたもの <span data-testid="trust-continued">{int(versions.continued)}</span> セッション。古い版と、判定の後に続いたものは、次に「判定する…」で作る束に入ります。版の記録なしは前の版の atlas で取り込んだ判定で、自動では判定し直しません。{/if}
           </td>
         </tr>
         <tr data-testid="trust-aiu">

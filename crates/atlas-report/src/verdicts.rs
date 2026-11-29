@@ -15,6 +15,8 @@ pub struct VerdictIndex {
     pub ran_at: Option<String>,
     /// セッション ID → 依頼番号 → 判定
     pub by_session: VerdictMap,
+    /// セッション ID → 依頼番号 → 判定の版と基準(atlas_core::judge_basis。LLM の判定の印に使う)
+    pub marks: std::collections::HashMap<String, std::collections::HashMap<i64, atlas_core::judge_basis::JudgeMark>>,
 }
 
 fn pick(list: &[&'static str], v: Option<&Value>) -> Option<&'static str> {
@@ -29,6 +31,7 @@ pub fn parse_verdicts(raw: &Value) -> Option<VerdictIndex> {
     let items = obj.get("items")?.as_array()?;
     let phases: Vec<String> = phases.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
     let mut by_session = VerdictMap::new();
+    let mut marks: std::collections::HashMap<String, std::collections::HashMap<i64, atlas_core::judge_basis::JudgeMark>> = Default::default();
     for it in items {
         let Some(it) = it.as_object() else { continue };
         let (Some(sid), Some(turn)) = (it.get("sessionId").and_then(Value::as_str), it.get("turn").filter(|t| t.is_number()).and_then(Value::as_f64)) else {
@@ -46,11 +49,14 @@ pub fn parse_verdicts(raw: &Value) -> Option<VerdictIndex> {
             confidence: it.get("confidence").filter(|c| c.is_number()).and_then(Value::as_f64).unwrap_or(0.0),
             note: it.get("note").and_then(Value::as_str).unwrap_or("").to_string(),
         };
+        if turn.fract() == 0.0 && turn >= 1.0 {
+            marks.entry(sid.to_string()).or_default().insert(turn as i64, atlas_core::judge_basis::JudgeMark::of(&Value::Object(it.clone())));
+        }
         by_session.entry(sid.to_string()).or_default().insert(turn_key(turn), v);
     }
     let judge = obj.get("judge").and_then(Value::as_object);
     let s = |k: &str| judge.and_then(|j| j.get(k)).and_then(Value::as_str).map(str::to_string);
-    Some(VerdictIndex { phases, model: s("model"), ran_at: s("ranAt"), by_session })
+    Some(VerdictIndex { phases, model: s("model"), ran_at: s("ranAt"), by_session, marks })
 }
 
 /// [依頼番号, 種類, 扱い, 合わなかった点(無ければ null), 普段の工程(phases の番号。無ければ -1), 確信度(0〜100)]

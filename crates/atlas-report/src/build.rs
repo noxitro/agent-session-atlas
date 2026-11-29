@@ -417,6 +417,7 @@ pub fn build_report(input: BuildInput<'_>) -> Result<BuildResult> {
             if let Some(rt) = retention_by_id.get(r.id.as_str()) {
                 s.retention = Some(retention_item(rt, &turn_starts(r)));
             }
+            s.judge_state = crate::judgments::judge_state_of(r, j, vx);
             if let Some(m) = memos.get(&r.id) {
                 s.memo = Some(memo_summary(&m.text, Some(&m.updated_at)));
             }
@@ -720,6 +721,7 @@ pub fn build_report(input: BuildInput<'_>) -> Result<BuildResult> {
                     code,
                     judgment,
                     verdicts: vx.and_then(|v| v.by_session.get(&r.id)),
+                    judge_state: crate::judgments::judge_state_of(r, j, vx),
                     generated_at: &generated_at,
                     transcript_href: transcript_href.as_deref(),
                     library_href: library_href.as_deref(),

@@ -1,6 +1,6 @@
 <script lang="ts">
   // マストヘッドの操作「集計し直す」「判定する…」(atlas serve から開いたときだけ)。
-  // 判定はこのツールの中では回さない。判定するのは外部の LLM で、ダイアログでは判定するもの(工数 = セッションごと / 依頼ごとの採用 /
+  // 判定はこのツールの中では回さない。判定するのは外部の LLM で、ダイアログでは判定するもの(判定 = 工数と依頼ごとの採用を 1 回で /
   // 管理ツールのタスクへの紐づけ)と、渡し方(チャットに貼る / ZIP にまとめてエージェントに渡す)を選ぶ(ChatJudge)。
   // タスクへの紐づけは、タスクの設定か記録があって、読むだけの画面でないときだけ選べる。選んだものはこのブラウザに覚える。
   import { tick } from 'svelte';
@@ -28,8 +28,8 @@
   let target = $state<JudgeTarget>(readTarget());
   function readTarget(): JudgeTarget {
     try {
-      const t = localStorage.getItem(TARGET_KEY);
-      return t === 'turns' || t === 'tasks' ? t : 'effort';
+      // 前の版で覚えた「依頼ごとの採用」(turns)は、工数とまとめた判定にする
+      return localStorage.getItem(TARGET_KEY) === 'tasks' ? 'tasks' : 'effort';
     } catch {
       return 'effort';
     }
@@ -46,7 +46,7 @@
     }
   }
   /** 判定するものごとの、貼りかけの返答(切り替えても失わない) */
-  let replies = $state<Record<JudgeTarget, string>>({ effort: '', turns: '', tasks: '' });
+  let replies = $state<Record<JudgeTarget, string>>({ effort: '', tasks: '' });
   function remember(key: string, v: string): void {
     try {
       localStorage.setItem(key, v);
@@ -103,16 +103,15 @@
   <p class="lead" data-testid="judge-lead">判定するのは、あなたが使っている外部の LLM です。このツールは LLM を呼ばず、渡すファイルを作って、返ってきた答えを取り込みます。</p>
   <fieldset class="fld method" aria-describedby="judge-target-note">
     <legend class="k">判定するもの</legend>
-    <label class="opt"><input type="radio" name="judge-target" value="effort" checked={shownTarget === 'effort'} onchange={() => setTarget('effort')} data-testid="judge-target-effort" />工数(セッションごとの推定人手工数と、成果の質・手戻り)</label>
-    <label class="opt"><input type="radio" name="judge-target" value="turns" checked={shownTarget === 'turns'} onchange={() => setTarget('turns')} data-testid="judge-target-turns" />依頼ごとの採用(任意。どの依頼が直されたか・合わなかった点・工程まで見たいとき)</label>
+    <label class="opt"><input type="radio" name="judge-target" value="effort" checked={shownTarget === 'effort'} onchange={() => setTarget('effort')} data-testid="judge-target-effort" />判定(工数と依頼ごとの採用)</label>
     {#if tasksOn}
       <label class="opt"><input type="radio" name="judge-target" value="tasks" checked={shownTarget === 'tasks'} onchange={() => setTarget('tasks')} data-testid="judge-target-tasks" />タスクの紐づけ(機械で決まらなかったセッションが、管理ツールのどのタスクの作業か)</label>
     {/if}
-    <p class="both" id="judge-target-note" data-testid="judge-target-note">どれも別の判定で、1 つだけでも使えます。迷ったら工数だけで足ります。</p>
+    <p class="both" id="judge-target-note" data-testid="judge-target-note">判定は、セッションごとの工数(推定人手工数・成果の質・手戻り)と依頼ごとの採用(どの依頼が直されたか・合わなかった点・工程)を、1 回で返してもらいます。{#if tasksOn}タスクの紐づけは別の判定で、タスクの設定があるときだけ使います。{/if}</p>
   </fieldset>
   <fieldset class="fld method">
     <legend class="k">判定の方法</legend>
-    <label class="opt"><input type="radio" name="judge-method" value="chat" checked={method === 'chat'} onchange={() => setMethod('chat')} data-testid="judge-method-chat" />チャットに貼って判定する(M365 Copilot など。ファイルの添付か貼り付けができる LLM なら使える)</label>
+    <label class="opt"><input type="radio" name="judge-method" value="chat" checked={method === 'chat'} onchange={() => setMethod('chat')} data-testid="judge-method-chat" />チャットに貼って判定する(ファイルの添付か貼り付けができる LLM なら使える)</label>
     <label class="opt"><input type="radio" name="judge-method" value="zip" checked={method === 'zip'} onchange={() => setMethod('zip')} data-testid="judge-method-zip" />ZIP にまとめてエージェントに渡す(フォルダを読める LLM 向け)</label>
   </fieldset>
   <!-- 判定するものを変えたら作り直す。方法(チャット・ZIP)を変えても、この画面で取り込んだ件数は残す(同じ束を使うため) -->

@@ -5,11 +5,12 @@ export interface HintContext {
   editable: boolean;
 }
 
+/** 案内する判定の値(工数と依頼ごとの採用は、1 回の判定にまとめた。どちらも同じ「判定」を選ぶ) */
 export type JudgeTarget = '工数' | '依頼ごとの採用';
 
 /** 判定の案内(文末の「。」まで) */
-export function judgeHint(target: JudgeTarget, c: HintContext): string {
-  if (c.editable) return `右上の「判定する…」で「${target}」を選ぶと実行できます。`;
+export function judgeHint(_target: JudgeTarget, c: HintContext): string {
+  if (c.editable) return '右上の「判定する…」で「判定(工数と依頼ごとの採用)」を選ぶと実行できます。';
   return `atlas.bat で開いた画面の「判定する…」から実行できます(この共有用のファイルからは実行できません)。`;
 }
 

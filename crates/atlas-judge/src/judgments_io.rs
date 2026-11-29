@@ -157,6 +157,9 @@ pub fn import_judgments_text(input: &str, judgments_path: &Path, o: ImportOption
             duplicates += 1;
         }
         v.judge = Some(JudgeMeta { backend: "external".into(), model: model.clone(), ran_at: ran_at.clone() });
+        // 版と基準は返答からは取らない(束の manifest.json から付けるのは reply_import。ここは版の記録なしで取り込む)
+        v.rubric_version = None;
+        v.basis = None;
         by.insert(v.session_id.clone(), v);
     }
     let items: Vec<JudgmentItem> = by.into_values().collect();

@@ -71,10 +71,9 @@ fn refresh_args_follow_the_opened_folder() {
     assert_eq!(job_args(&JobRequest::Refresh, &h), Some(v(&["all", "--home", "/srv/logs/person-a", "--out", "o", "--notes-dir", "n"])));
     // 集計し直す以外は、出力先にあるものだけを使う
     assert_eq!(job_args(&JobRequest::Export, &h), Some(v(&["export", "--out", "o", "--notes-dir", "n"])));
-    assert_eq!(job_args(&JobRequest::TurnBundle, &h), Some(v(&["turns", "bundle", "--unjudged", "--out", "o", "--notes-dir", "n"])));
-    // ZIP は束と同じ回に作る(--zip を付けた bundle・turns bundle・tasks bundle)
+    assert_eq!(job_args(&JobRequest::Bundle, &h), Some(v(&["bundle", "--unjudged", "--out", "o", "--notes-dir", "n"])));
+    // ZIP は束と同じ回に作る(--zip を付けた bundle・tasks bundle)
     assert_eq!(job_args(&JobRequest::BundleZip, &h), Some(v(&["bundle", "--unjudged", "--zip", "--out", "o", "--notes-dir", "n"])));
-    assert_eq!(job_args(&JobRequest::TurnBundleZip, &h), Some(v(&["turns", "bundle", "--unjudged", "--zip", "--out", "o", "--notes-dir", "n"])));
     assert_eq!(job_args(&JobRequest::TaskBundle, &h), Some(v(&["tasks", "bundle", "--out", "o", "--notes-dir", "n"])));
     assert_eq!(job_args(&JobRequest::TaskBundleZip, &h), Some(v(&["tasks", "bundle", "--zip", "--out", "o", "--notes-dir", "n"])));
     assert_eq!(job_args(&JobRequest::M365, &h), Some(v(&["judge", "m365", "--out", "o", "--notes-dir", "n"])));
@@ -85,7 +84,7 @@ fn refresh_args_follow_the_opened_folder() {
     let st = JobArgsInput { settings: Some("S"), ..h };
     assert_eq!(job_args(&JobRequest::TaskBundle, &st), Some(v(&["tasks", "bundle", "--out", "o", "--notes-dir", "n", "--settings", "S"])));
     assert_eq!(job_args(&JobRequest::M365, &st), Some(v(&["judge", "m365", "--out", "o", "--notes-dir", "n", "--settings", "S"])));
-    for r in [JobRequest::Refresh, JobRequest::Bundle, JobRequest::BundleZip, JobRequest::Export, JobRequest::TurnBundle, JobRequest::TurnBundleZip, JobRequest::TaskBundleZip, JobRequest::TurnM365, JobRequest::TaskM365] {
+    for r in [JobRequest::Refresh, JobRequest::Bundle, JobRequest::BundleZip, JobRequest::Export, JobRequest::TaskBundleZip, JobRequest::TurnM365, JobRequest::TaskM365] {
         let a = job_args(&r, &st).unwrap();
         crate::args::parse_cli(&a).unwrap_or_else(|e| panic!("{a:?}: {e}"));
     }
@@ -93,7 +92,7 @@ fn refresh_args_follow_the_opened_folder() {
     let j = JobArgsInput { judgments: Some("J"), ..st };
     assert_eq!(job_args(&JobRequest::BundleZip, &j), Some(v(&["bundle", "--unjudged", "--zip", "--out", "o", "--notes-dir", "n", "--settings", "S", "--judgments", "J"])));
     assert_eq!(job_args(&JobRequest::Export, &j), Some(v(&["export", "--out", "o", "--notes-dir", "n", "--settings", "S", "--judgments", "J"])));
-    for r in [JobRequest::Refresh, JobRequest::Bundle, JobRequest::BundleZip, JobRequest::Export, JobRequest::TurnBundle, JobRequest::TurnBundleZip, JobRequest::TaskBundle, JobRequest::TaskBundleZip, JobRequest::M365, JobRequest::TurnM365, JobRequest::TaskM365] {
+    for r in [JobRequest::Refresh, JobRequest::Bundle, JobRequest::BundleZip, JobRequest::Export, JobRequest::TaskBundle, JobRequest::TaskBundleZip, JobRequest::M365, JobRequest::TurnM365, JobRequest::TaskM365] {
         let a = job_args(&r, &j).unwrap();
         let o = crate::args::parse_cli(&a).unwrap_or_else(|e| panic!("{a:?}: {e}"));
         assert_eq!(o.judgments.as_deref(), Some("J"), "{a:?}");
@@ -267,11 +266,10 @@ fn turns_rejects_filters_on_import_and_m365() {
     let e = run(&cli(&["turns", "import", "r.md", "--session", "ab", "--model", "m", "--out", &o, "--notes-dir", &n]), &quiet).unwrap_err().to_string();
     assert!(e.starts_with("--session --model は turns import では使えません"), "{e}");
     let e = run(&cli(&["turns", "m365", "--since", "2026-11-01", "--task", "T", "--out", &o, "--notes-dir", &n]), &quiet).unwrap_err().to_string();
-    assert!(e.starts_with("--since --task は turns m365 では効きません。送るのは、作ってある添付(out/turn-bundle)のファイルです。"), "{e}");
-    assert!(e.contains("bin\\atlas.exe turns bundle --since --task --unjudged で添付を作ってから turns m365"), "{e}");
-    // m365 の --model は M365 Copilot のモデルの選択なので断らない。bundle の絞り込みも断らない
+    assert!(e.starts_with("--since --task は turns m365 では効きません。送るのは、前の版の turns bundle で作ってある添付(out/turn-bundle)のファイルです。"), "{e}");
+    assert!(e.contains("bin\\atlas.exe bundle --since --task --unjudged で束を作って渡します"), "{e}");
+    // m365 の --model は M365 Copilot のモデルの選択なので断らない
     assert!(cli(&["turns", "m365", "--model", "Auto"]).turns.unwrap().ignored_filters.is_empty());
-    assert!(cli(&["turns", "bundle", "--project", "p", "--session", "ab"]).turns.unwrap().ignored_filters.is_empty());
 }
 
 /// tasks の import・m365 も、judge・turns と同じく効かない絞り込みを断る(何も取り込まず、送らない)
@@ -367,10 +365,11 @@ fn write_home_session_without_request(home: &std::path::Path, id: &str) {
 ")).collect::<String>()).unwrap();
 }
 
-/// turns bundle --zip: 束と同じ回に ZIP(INSTRUCTIONS.md・manifest.json・schema.json・chunks/)を作る。--zip なしで作り直すと、前の ZIP は消す。
-/// 前の版のこのツールが判定に使った作業用の場所(out/judge-work)は、束を作るときに消す(前の版も、判定を始めるたびに消していた)
+/// bundle --zip: 判定の束(工数と依頼ごと)と ZIP(INSTRUCTIONS.md・manifest.json・schema.json・エージェントの定義・packets/)を同じ回に作る。
+/// --zip なしで作り直すと、前の ZIP は消す。前の版のこのツールが判定に使った作業用の場所(out/judge-work)は、束を作るときに消す。
+/// 結果のフォルダ(results/)を judge import で取り込むと、工数と依頼ごとの両方に、束の版と基準を付けて書く。次の --unjudged には入らない
 #[test]
-fn turns_bundle_zip_and_stale_zip() {
+fn judge_bundle_zip_folder_import_and_unjudged() {
     let d = tempfile::tempdir().unwrap();
     let (home, out, notes) = (d.path().join("home"), d.path().join("out"), d.path().join("notes"));
     write_home_sessions(&home, &["aaaa1111", "bbbb2222"]);
@@ -380,23 +379,119 @@ fn turns_bundle_zip_and_stale_zip() {
     fs::create_dir_all(out.join(super::bundle::OLD_JUDGE_WORK_DIR).join("bundle")).unwrap();
     let logs: Mutex<Vec<String>> = Mutex::new(vec![]);
     let log = |m: &str| logs.lock().unwrap().push(m.to_string());
-    run(&cli(&["turns", "bundle", "--unjudged", "--zip", "--out", &o, "--notes-dir", &n]), &log).unwrap();
+    run(&cli(&["bundle", "--unjudged", "--zip", "--out", &o, "--notes-dir", &n]), &log).unwrap();
     assert!(!out.join(super::bundle::OLD_JUDGE_WORK_DIR).exists());
-    let zip = out.join("turn-bundle.zip");
-    let bytes = fs::read(&zip).unwrap();
-    let text = String::from_utf8_lossy(&bytes);
-    for name in ["turn-bundle/INSTRUCTIONS.md", "turn-bundle/manifest.json", "turn-bundle/schema.json", "turn-bundle/chunks/0001.md", "turn-bundle/chunks/0002.md"] {
+    let zip = out.join("bundle.zip");
+    let text = String::from_utf8_lossy(&fs::read(&zip).unwrap()).into_owned();
+    for name in ["bundle/INSTRUCTIONS.md", "bundle/manifest.json", "bundle/schema.json", "bundle/.github/agents/atlas-judge.agent.md", "bundle/packets/aaaa1111.md", "bundle/packets/bbbb2222.md"] {
         assert!(text.contains(name), "{name}");
     }
-    assert!(!text.contains("turn-bundle/parts/"));
-    assert!(logs.lock().unwrap().iter().any(|l| l.starts_with("turns bundle: ZIP にまとめました(5 ファイル")), "{:?}", logs.lock().unwrap());
-    // 画面の一覧にも、今の束の ZIP として出る
+    assert!(!text.contains("bundle/parts/") && !text.contains("bundle/sessions/"));
+    let all = logs.lock().unwrap().join("\n");
+    assert!(all.contains("bundle: 未判定 2 件・版が古い 0 件・判定の後に続いた 0 件を入れました"), "{all}");
+    assert!(all.contains("bundle: ZIP にまとめました(6 ファイル"), "{all}");
+    // 画面の一覧にも、今の束の ZIP として出る(数はパケット)
     let files = crate::chat_parts::JudgedFiles { judgments: &out.join("judgments.json"), turn_judgments: &out.join("turn-judgments.json"), tasks_dir: &notes };
-    let parts = crate::chat_parts::list_chat_parts(&out, &files, crate::chat_parts::ChatTarget::Turns).unwrap();
-    assert_eq!(parts.zip.as_ref().map(|z| z.path.as_str()), Some("turn-bundle.zip"));
-    run(&cli(&["turns", "bundle", "--unjudged", "--out", &o, "--notes-dir", &n]), &log).unwrap();
-    assert!(!zip.exists());
-    assert!(logs.lock().unwrap().iter().any(|l| l.starts_with("turns bundle: 前に作った ZIP は中身が古くなったので消しました")));
+    let parts = crate::chat_parts::list_chat_parts(&out, &files, crate::chat_parts::ChatTarget::Effort).unwrap();
+    assert_eq!((parts.zip.as_ref().map(|z| z.path.as_str()), parts.count, parts.sessions, parts.judged), (Some("bundle.zip"), Some(2), Some(2), Some(0)));
+    // 結果のフォルダ: 1 パケット分だけ(途中までの結果)
+    let m = atlas_judge::judge_bundle::read_judge_manifest(&out.join("bundle")).unwrap();
+    let p = m.packets.iter().find(|p| p.session_id == "aaaa1111").unwrap();
+    assert_eq!((p.effort, p.turns.clone()), (true, vec![1]));
+    let results = out.join("bundle").join("results");
+    fs::create_dir_all(&results).unwrap();
+    let effort = json!({
+        "sessionId": "aaaa1111", "taskCategory": "bugfix", "taskSummary": "要約",
+        "humanEffort": { "hours": 2, "low": 1, "high": 4, "confidence": 0.5, "rationale": "根拠" },
+        "aiOutcome": { "completed": true, "quality": 4, "rework": 1, "rationale": "成果" },
+        "instructionsEffect": { "score": 0, "evidence": "参照なし" }, "wikiEffect": { "score": 0, "evidence": "参照なし" }, "skillsAgentsEffect": { "score": 0, "evidence": "参照なし" },
+        // 返答に版と基準が書いてあっても使わない(manifest.json の値を付ける)
+        "rubricVersion": 99, "basis": { "turns": 999, "bundledTurns": 999 }
+    });
+    let turn = json!({ "sessionId": "aaaa1111", "turn": 1, "kind": "task", "outcome": "unknown", "mismatch": null, "phase": "実装", "confidence": 0.3, "note": "最後の依頼" });
+    fs::write(results.join(format!("{}.json", p.name)), json!({ "judge": { "model": "m" }, "sessions": [effort], "turns": [turn] }).to_string()).unwrap();
+    logs.lock().unwrap().clear();
+    run(&cli(&["judge", "import", &results.to_string_lossy(), "--out", &o, "--notes-dir", &n]), &log).unwrap();
+    let all = logs.lock().unwrap().join("\n");
+    assert!(all.contains("judge import: 工数 1 件・依頼 1 件を取り込みました"), "{all}");
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("judgments.json")).unwrap()).unwrap();
+    let basis = serde_json::to_value(&m.session("aaaa1111").unwrap().basis).unwrap();
+    assert_eq!((saved["items"][0]["rubricVersion"].clone(), saved["items"][0]["basis"].clone()), (json!(atlas_core::judge_basis::RUBRIC_VERSION), basis.clone()));
+    let tj: serde_json::Value = serde_json::from_str(&fs::read_to_string(out.join("turn-judgments.json")).unwrap()).unwrap();
+    assert_eq!((tj["items"][0]["turn"].clone(), tj["items"][0]["basis"].clone()), (json!(1), basis));
+    let parts = crate::chat_parts::list_chat_parts(&out, &files, crate::chat_parts::ChatTarget::Effort).unwrap();
+    assert_eq!(parts.judged, Some(1));
+    // 次の --unjudged には、判定したセッションは入らない(--zip なしで作り直すと、前の ZIP は消す)
+    logs.lock().unwrap().clear();
+    run(&cli(&["bundle", "--unjudged", "--out", &o, "--notes-dir", &n]), &log).unwrap();
+    let all = logs.lock().unwrap().join("\n");
+    assert!(all.contains("未判定 1 件・版が古い 0 件・判定の後に続いた 0 件を入れました(版の記録なし 0 件と、今の版で判定済みの 1 件は入れていません)"), "{all}");
+    assert!(!zip.exists() && all.contains("bundle: 前に作った ZIP は中身が古くなったので消しました"), "{all}");
+    let m = atlas_judge::judge_bundle::read_judge_manifest(&out.join("bundle")).unwrap();
+    assert_eq!(m.sessions.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bbbb2222"]);
+    assert!(!out.join("bundle").join("results").exists(), "前の束への結果は残さない");
+    // 判定の後にセッションが続いた(基準より依頼が増えた)ものは入れる。版の記録が無い前からの判定は入れない
+    let mut v = saved.clone();
+    v["items"][0]["basis"]["turns"] = json!(0);
+    let mut legacy = v["items"][0].clone();
+    legacy["sessionId"] = json!("bbbb2222");
+    legacy.as_object_mut().unwrap().remove("rubricVersion");
+    legacy.as_object_mut().unwrap().remove("basis");
+    v["items"] = json!([v["items"][0].clone(), legacy]);
+    fs::write(out.join("judgments.json"), v.to_string()).unwrap();
+    let mut t = tj.clone();
+    let mut t2 = t["items"][0].clone();
+    t2["sessionId"] = json!("bbbb2222");
+    t2.as_object_mut().unwrap().remove("basis");
+    t["items"] = json!([t["items"][0].clone(), t2]);
+    fs::write(out.join("turn-judgments.json"), t.to_string()).unwrap();
+    logs.lock().unwrap().clear();
+    run(&cli(&["bundle", "--unjudged", "--out", &o, "--notes-dir", &n]), &log).unwrap();
+    let all = logs.lock().unwrap().join("\n");
+    assert!(all.contains("未判定 0 件・版が古い 0 件・判定の後に続いた 1 件を入れました(版の記録なし 1 件と、今の版で判定済みの 0 件は入れていません)"), "{all}");
+}
+
+/// 依頼が多いセッションは、1 つ目のパケット(工数と先頭の依頼)と、残りの依頼だけの続きのパケットに分ける
+#[test]
+fn long_sessions_get_continuation_packets() {
+    let d = tempfile::tempdir().unwrap();
+    let (home, out, notes) = (d.path().join("home"), d.path().join("out"), d.path().join("notes"));
+    let sd = home.join("session-state").join("dddd4444");
+    fs::create_dir_all(&sd).unwrap();
+    let mut ev = vec![json!({ "type": "session.start", "id": "s", "parentId": null, "timestamp": "2026-07-01T09:00:00.000Z", "data": { "sessionId": "dddd4444", "version": 1, "copilotVersion": "1.0.50", "selectedModel": "gpt-5.5-mini", "context": { "cwd": "X:/p" } } })];
+    for i in 0..40 {
+        ev.push(json!({ "type": "user.message", "id": format!("u{i}"), "parentId": null, "timestamp": format!("2026-07-01T09:{:02}:00.000Z", i + 1), "data": { "content": format!("依頼 {i} {}", "あ".repeat(1400)) } }));
+        ev.push(json!({ "type": "assistant.message", "id": format!("m{i}"), "parentId": null, "timestamp": format!("2026-07-01T09:{:02}:30.000Z", i + 1), "data": { "messageId": format!("mm{i}"), "content": format!("応答 {i} {}", "い".repeat(800)), "toolRequests": [], "outputTokens": 5 } }));
+    }
+    fs::write(sd.join("events.jsonl"), ev.iter().map(|e| format!("{e}\n")).collect::<String>()).unwrap();
+    let (h, o, n) = (home.to_string_lossy().into_owned(), out.to_string_lossy().into_owned(), notes.to_string_lossy().into_owned());
+    run(&cli(&["all", "--home", &h, "--out", &o, "--notes-dir", &n]), &quiet).unwrap();
+    run(&cli(&["bundle", "--out", &o, "--notes-dir", &n]), &quiet).unwrap();
+    let m = atlas_judge::judge_bundle::read_judge_manifest(&out.join("bundle")).unwrap();
+    assert!(m.packets.len() >= 2, "{:?}", m.packets);
+    let (first, rest) = (&m.packets[0], &m.packets[1..]);
+    assert!(first.effort && first.turns[0] == 1);
+    assert!(rest.iter().all(|p| !p.effort && p.of == m.packets.len() as i64));
+    // 依頼は 1〜40 がちょうど 1 回ずつ、どこかのパケットに入る
+    let all: Vec<i64> = m.packets.iter().flat_map(|p| p.turns.clone()).collect();
+    assert_eq!(all, (1..=40).collect::<Vec<i64>>());
+    for p in &m.packets {
+        assert!(p.chars <= m.limits.packet_chars, "{} {}", p.name, p.chars);
+        let md = fs::read_to_string(out.join("bundle").join(&p.path)).unwrap();
+        assert_eq!(atlas_judge::packet::packet_session_id(&md).as_deref(), Some("dddd4444"));
+        if !p.effort {
+            assert!(md.starts_with(&format!("# 評価パケット(続き {} / {}): セッション dddd4444", p.index, p.of)), "{md}");
+            // 続きのパケットの先頭の依頼には、前の依頼の文を参考に添える
+            assert!(md.contains(&format!("### 依頼 {}(判定しない。依頼 {} が何への反応かを読むための参考)", p.turns[0] - 1, p.turns[0])), "{md}");
+        }
+        let last = *p.turns.last().unwrap();
+        if last < 40 {
+            assert!(md.contains(&format!("### 依頼 {}(このパケットでは判定しない。依頼 {last} の成果の扱いを読むための参考)", last + 1)));
+        } else {
+            assert!(md.contains("次の依頼はありません(セッションの最後)。依頼 40 の outcome は unknown"));
+        }
+    }
+    assert_eq!(m.session("dddd4444").unwrap().basis.bundled_turns, 40);
 }
 
 /// 前の版の作業用の場所を消すとき(fs_retry::remove_tree = std の remove_dir_all)に、中の junction を辿らない(リンクの先の中身は消えない)

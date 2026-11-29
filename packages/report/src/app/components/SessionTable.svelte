@@ -54,14 +54,11 @@
     return src && why ? `${src}(${why})` : src || why;
   }
 
-  /** 依頼ごとの判定をどこかで使っているか(使っていなければ、依頼の欄に判定の済み・未判定を出さない) */
-  const turnJudgeUsed = $derived((allSessions ?? sessions).some((s) => s.turnVerdicts?.length));
-  /** 依頼ごとの判定の済んだ数(依頼ごとの記録がある依頼のうち。記録が無ければ null。詳細ページの「LLM 判定(依頼)」と同じ数え方) */
-  function turnJudged(s: SessionSummary): { n: number; m: number } | null {
-    const m = s.turnRows?.length ?? 0;
-    if (!m) return null;
-    const turns = new Set((s.turnVerdicts ?? []).map((v) => v[0]).filter((t) => t >= 1 && t <= m));
-    return { n: turns.size, m };
+  /** LLM の判定の印(工数と依頼ごとをまとめて 1 つ。詳細ページの札と同じ決め方。build が judgeState に入れる) */
+  const JUDGE_STATE_LABEL: Record<NonNullable<SessionSummary['judgeState']>['state'], string> = { done: '済み', partial: '一部', none: '未判定', old: '古い' };
+  function judgeStateTitle(j: NonNullable<SessionSummary['judgeState']>): string {
+    const why = j.state === 'old' ? (j.version === 'old' ? '(判定の指示の版が古い)' : '(判定の後にセッションが続いた)') : j.state === 'partial' ? '(工数か依頼ごとの判定の一部がまだ)' : '';
+    return `工数と依頼ごとの採用の LLM の判定: ${JUDGE_STATE_LABEL[j.state]}${why}`;
   }
 
   /** 'task' は文字の並べ替え(最初のタスクの名前、同じなら ID)。ほかは数 */
@@ -327,7 +324,7 @@
               <td class="nowrap">{s.client ?? '不明'}</td>
               <td class="models" title={s.models.join('、')}>{s.models.length ? s.models.map(modelLabel).join('、') : '不明'}</td>
               <td class="num">
-                {int(s.turns)}{#if turnJudgeUsed}{@const tj = turnJudged(s)}{#if tj}<span class="sub" class:tj-done={tj.n > 0} title="依頼ごとの LLM 判定(採用): 判定済み {int(tj.n)} / {int(tj.m)} 依頼" data-testid="turn-judge-state">{#if tj.n === 0}未判定{:else if tj.n === tj.m}<Icon name="check" />判定済み{:else}判定 {int(tj.n)} / {int(tj.m)}{/if}</span>{/if}{/if}
+                {int(s.turns)}
               </td>
               <td class="num">
                 {#if s.tokens.input == null}<span class="missing-value">{s.coverage === 'output-only' ? '推計不可' : '記録なし'}</span>{:else}{int(s.tokens.input)}{/if}
@@ -341,7 +338,8 @@
               <td class="num">{int(frictionTotal(s.friction))}</td>
               <td class="num">{duration(s.activeMs, '—')}</td>
               <td class="num">
-                {#if s.judgment?.hours != null}<span title={judgmentTitle(s.judgment)}>{dec(s.judgment.hours)} 時間</span><span class="sub">{categoryLabel(s.judgment.taskCategory)}・{confidenceLabel(s.judgment.confidence)}</span>{#if s.judgment.ranAt}<span class="sub" data-testid="judged-at">判定 {date(s.judgment.ranAt)}</span>{/if}{:else}<span class="missing-value">未判定</span>{/if}
+                {#if s.judgment?.hours != null}<span title={judgmentTitle(s.judgment)}>{dec(s.judgment.hours)} 時間</span><span class="sub">{categoryLabel(s.judgment.taskCategory)}・{confidenceLabel(s.judgment.confidence)}</span>{#if s.judgment.ranAt}<span class="sub" data-testid="judged-at">判定 {date(s.judgment.ranAt)}</span>{/if}{:else if !s.judgeState || s.judgeState.state === 'none'}<span class="missing-value">未判定</span>{/if}
+                {#if s.judgeState && (s.judgeState.state !== 'none' || s.judgment?.hours != null)}<span class="sub" class:tj-done={s.judgeState.state === 'done'} title={judgeStateTitle(s.judgeState)} data-testid="judge-state" data-state={s.judgeState.state}>{#if s.judgeState.state === 'done'}<Icon name="check" />{/if}LLM の判定 {JUDGE_STATE_LABEL[s.judgeState.state]}</span>{/if}
               </td>
             </tr>
           {/each}
@@ -445,7 +443,7 @@
     color: var(--ink-3);
   }
   /* ID は長い 16 進の並びなので、欄の幅で折り返す */
-  /* 依頼ごとの判定が済んだ(一部でも)ものは、未判定(淡墨)より 1 段濃くする。済み・未判定は文字でも分かる */
+  /* LLM の判定が済んだものは、ほかの状態(淡墨)より 1 段濃くする。状態は文字でも分かる */
   .sub.tj-done {
     color: var(--ink-2);
   }
