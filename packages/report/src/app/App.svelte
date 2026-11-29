@@ -30,6 +30,7 @@
   import SettingValue from './components/SettingValue.svelte';
   import TrustPanel from './components/TrustPanel.svelte';
   import { effectCost, taskEffectState } from '../lib/task-effect.ts';
+  import { costTally } from '../lib/cost.ts';
   import type { ComparePreset } from '../lib/setting-groups.ts';
   import { applyTheme, loadTheme, type ThemeChoice } from './theme.ts';
   import { watchScrollFocus } from './scroll-focus.ts';
@@ -100,8 +101,12 @@
   const turnAgg = $derived(turnAggregate(filtered));
   const verdictAgg = $derived(data?.turnJudgments?.available ? verdictAggregate(filtered, data.turnJudgments.phases) : null);
   const all = $derived(aggregate(sessions));
+  /** 主役をタスク単位で出すか(Effect の中と同じ関数・同じ入力) */
+  const taskState = $derived(taskEffectState(tasks, sessions));
   /** 主役の枠の費用(「信じてよいか」の AIU の記録の割合も同じ母集団で出す。Effect の中と同じ関数・同じ入力) */
-  const cost = $derived(effectCost(taskEffectState(tasks), filtered, sessions, tasks));
+  const cost = $derived(effectCost(taskState, filtered, sessions, tasks));
+  /** 表示中のセッション全体の費用(「どこで効くか」の依頼に割り振れた分と並べる) */
+  const shownCost = $derived(costTally(filtered));
   /** 「何が効くか」の群から「比べる」を開くときの条件(押すたびに seq を進めて当て直す) */
   let compareRequest = $state<(NonNullable<ComparePreset> & { seq: number }) | null>(null);
   let compareSeq = 0;
@@ -800,10 +805,10 @@
 
         <div class="tab-panel" data-tab-panel="overview" hidden={tab !== 'overview'}>
           <!-- 概況の順: 上長の 4 つの問い(効いているか(主役)→ どこで効くか → 何が効くか → 信じてよいか)→ 規模と推移(指標の 4 枚)→ プロジェクト上位と要点 → 根拠の節 -->
-          <Effect {agg} sessions={filtered} allSessions={sessions} {judged} meta={data.judgments} {editable} {tasks} retention={!!data.retention} />
-          <PhaseValue sessions={filtered} verdicts={verdictAgg} {editable} />
+          <Effect {agg} sessions={filtered} allSessions={sessions} {judged} meta={data.judgments} {editable} {tasks} retention={!!data.retention} personFiltered={!!filter.person} />
+          <PhaseValue sessions={filtered} verdicts={verdictAgg} {editable} sessionCost={shownCost} sameAsEffect={cost.mode === 'sessions'} />
           <SettingValue sessions={filtered} {wiki} wikiPageNames={data.wikiPageNames ?? []} verdicts={!!data.turnJudgments?.available} retention={!!data.retention} oncompare={openCompare} />
-          <TrustPanel {agg} sessions={filtered} {scoped} {judged} meta={data.judgments} turns={turnAgg} verdicts={verdictAgg} {cost} {tasks} />
+          <TrustPanel {agg} sessions={filtered} {scoped} {judged} meta={data.judgments} turns={turnAgg} verdicts={verdictAgg} {cost} {tasks} {taskState} />
           <Overview part="cover" {agg} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} periodEnd={all.overall.lastAt} />
           <div class="pair">
             <TopProjects rows={agg.byProject} {judged} current={filter.project} onpick={(p) => setFilter({ project: p })} />

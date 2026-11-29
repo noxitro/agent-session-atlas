@@ -1,11 +1,12 @@
 <script lang="ts">
-  // 概況の「どこで効くか」: 工程(使ったツールから決めるもの)ごとに、依頼・実働・AI の費用・詰まり・次の依頼で直しを並べる。
-  // 依頼ごとの LLM の判定があれば、その下に「普段の工程」ごとの採用。絞り込み後のセッションで集計し直す(lib/phase-value.ts)。
+  // 概況の「どこで効くか」: 依頼ごとの LLM の判定があれば、先に「普段の工程」ごとの採用(効果の信号)。
+  // 続けて「どこで動き、どこで詰まるか」の小見出しで、工程(使ったツールから決めるもの)ごとに、依頼・実働・AI の費用・詰まり・次の依頼で直しを並べる。
+  // 判定が無ければ、その旨と判定の案内を先頭に 1 文。絞り込み後のセッションで集計し直す(lib/phase-value.ts)。
   // 詳しい表(詰まりの内訳・依頼の種類)は「工程と詰まり」の節にある
   import Icon from './Icon.svelte';
   import Explain from './Explain.svelte';
   import { activeTotal, int, percent } from '../../lib/format.ts';
-  import { usdText } from '../../lib/cost.ts';
+  import { usdText, type CostTally } from '../../lib/cost.ts';
   import { phaseValue, usualPhaseRows } from '../../lib/phase-value.ts';
   import type { TurnTuple } from '../../lib/turns.ts';
   import { VERDICT_RATE_MIN_TURNS, type VerdictAggregate } from '../../lib/verdicts.ts';
@@ -16,10 +17,16 @@
     sessions,
     verdicts = null,
     editable = false,
+    sessionCost = null,
+    sameAsEffect = false,
   }: {
     sessions: readonly { turns: number; turnRows?: TurnTuple[] }[];
     verdicts?: VerdictAggregate | null;
     editable?: boolean;
+    /** 表示中のセッション全体の費用(セッションの AIU の合計。依頼に割り振れた分との違いを書くため) */
+    sessionCost?: CostTally | null;
+    /** 「効いているか」の費用の主の額が、この表示中のセッション全体の額と同じ数え方か(セッション単位のとき) */
+    sameAsEffect?: boolean;
   } = $props();
 
   const pv = $derived(phaseValue(sessions));
@@ -31,9 +38,9 @@
 <section class="section" id="where" aria-labelledby="where-h" data-testid="where">
   <div class="section-head explained">
     <h2 id="where-h">どこで効くか</h2>
-    <p>工程ごとに、AI がどれだけ動き、どれだけ費用が掛かり、どこで詰まったかを並べます。</p>
+    <p>工程ごとに、AI の成果がどう扱われ、AI がどれだけ動き、どれだけ費用が掛かり、どこで詰まったかを並べます。</p>
     <Explain of="どこで効くか" testid="where-explain">
-      <p>工程は、その依頼で AI が使ったツールから決めたものです(編集があれば実装、テスト・ビルドの実行があれば検証など。LLM は使っていません)。{int(pv.total.turns)} 依頼・{int(pv.sessions)} セッション。</p>
+      <p>「普段の工程」は、設定した工程名に LLM が当てはめたもので、依頼ごとの採用(LLM の判定)と一緒に判定します。「どこで動き、どこで詰まるか」の工程は、その依頼で AI が使ったツールから決めたものです(編集があれば実装、テスト・ビルドの実行があれば検証など。LLM は使っていません)。{int(pv.total.turns)} 依頼・{int(pv.sessions)} セッション。{#if pv.dropped > 0}工程の番号が分からない依頼 {int(pv.dropped)} 件は、どの工程にも合計にも入れていません。{/if}</p>
       <p>AI の費用は、AIU の記録がある依頼の AIU を 1 AIU = $0.01 とみなした定価換算の目安です(請求額ではありません)。割合は、分母の依頼が {int(pv.min)} 件に届かない工程では「—」です。</p>
       <p>推定人手工数はセッション単位の値で、依頼に割り振れないので、この表には出していません。工程ごとの効果は、「何が効くか」で主な工程を選ぶとセッションの単位で読めます。</p>
     </Explain>
@@ -41,8 +48,40 @@
   {#if pv.total.turns === 0}
     <p class="note" data-testid="where-empty">依頼ごとの記録がありません。</p>
   {:else}
+    {#if !verdicts}
+      <p class="note lead" data-testid="where-no-verdicts">依頼ごとの採用(LLM の判定)はまだありません。{judgeHint('依頼ごとの採用', { editable })}</p>
+    {:else if usual.length > 0}
+      <h3 class="sub-h" id="where-usual-h">普段の工程ごとの採用(LLM の判定)</h3>
+      <p class="note">「普段の工程」は、設定した工程名に LLM が当てはめたもので、下の表の工程とは別です。割合は分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かなければ「—」です。</p>
+      <div class="table-scroll">
+        <table class="ledger" data-testid="where-usual-table" aria-labelledby="where-usual-h">
+          <thead>
+            <tr>
+              <th scope="col">工程(普段)</th>
+              <th scope="col" class="num">判定した依頼</th>
+              <th scope="col" class="num" title="そのまま採用 ÷ 判定できた作業の依頼">採用率(そのまま採用)</th>
+              <th scope="col" class="num" title="役に立った ÷ 判定できた質問">役に立った率</th>
+              <th scope="col">いちばん多い合わなかった点</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each usual as r (r.name)}
+              <tr>
+                <th scope="row">{r.name}</th>
+                <td class="num">{int(r.judged)}</td>
+                <td class="num">{rateText(r.adoptRate)}<span class="part"><span class="sr-only">、</span>判定できた作業 {int(r.workDecided)}</span></td>
+                <td class="num">{rateText(r.helpfulRate)}<span class="part"><span class="sr-only">、</span>判定できた質問 {int(r.questionDecided)}</span></td>
+                <td>{#if r.topMismatch}{MISMATCH_LABEL[r.topMismatch.key]}<span class="part">{int(r.topMismatch.count)} 件</span>{:else}—{/if}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
+
+    <h3 class="sub-h" id="where-flow-h">どこで動き、どこで詰まるか</h3>
     <div class="table-scroll">
-      <table class="ledger" data-testid="where-table" aria-labelledby="where-h">
+      <table class="ledger" data-testid="where-table" aria-labelledby="where-flow-h">
         <thead>
           <tr>
             <th scope="col">工程</th>
@@ -73,44 +112,17 @@
             <th scope="row">合計</th>
             <td class="num">{int(pv.total.turns)}</td>
             <td class="num share-col">{activeTotal(pv.total.activeMs)}</td>
-            <td class="num">{#if pv.total.usd == null}<span class="missing-value">記録なし</span>{:else}{usdText(pv.total.usd)}<span class="part"><span class="sr-only">、</span>記録あり {int(pv.total.aiuTurns)} / {int(pv.total.turns)} 依頼</span>{/if}</td>
+            <td class="num" data-testid="where-total-cost">{#if pv.total.usd == null}<span class="missing-value">記録なし</span>{:else}{usdText(pv.total.usd)}<span class="part"><span class="sr-only">、</span>依頼に割り振れた分(記録のある {int(pv.total.aiuTurns)} / {int(pv.total.turns)} 依頼)</span>{/if}</td>
             <td class="num">{rateText(pv.total.stuckRate)}<span class="part"><span class="sr-only">、</span>{int(pv.total.stuck)} / {int(pv.total.turns)}</span></td>
             <td class="num">{rateText(pv.total.fixRate)}<span class="part"><span class="sr-only">、</span>{int(pv.total.followedByFix)} / {int(pv.total.withNext)}</span></td>
           </tr>
         </tfoot>
       </table>
     </div>
-
-    {#if verdicts && usual.length > 0}
-      <h3 class="sub-h" id="where-usual-h">普段の工程ごとの採用(LLM の判定)</h3>
-      <p class="note">「普段の工程」は、設定した工程名に LLM が当てはめたもので、上の表の工程とは別です。割合は分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かなければ「—」です。</p>
-      <div class="table-scroll">
-        <table class="ledger" data-testid="where-usual-table" aria-labelledby="where-usual-h">
-          <thead>
-            <tr>
-              <th scope="col">工程(普段)</th>
-              <th scope="col" class="num">判定した依頼</th>
-              <th scope="col" class="num" title="そのまま採用 ÷ 判定できた作業の依頼">採用率(そのまま採用)</th>
-              <th scope="col" class="num" title="役に立った ÷ 判定できた質問">役に立った率</th>
-              <th scope="col">いちばん多い合わなかった点</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each usual as r (r.name)}
-              <tr>
-                <th scope="row">{r.name}</th>
-                <td class="num">{int(r.judged)}</td>
-                <td class="num">{rateText(r.adoptRate)}<span class="part"><span class="sr-only">、</span>判定できた作業 {int(r.workDecided)}</span></td>
-                <td class="num">{rateText(r.helpfulRate)}<span class="part"><span class="sr-only">、</span>判定できた質問 {int(r.questionDecided)}</span></td>
-                <td>{#if r.topMismatch}{MISMATCH_LABEL[r.topMismatch.key]}<span class="part">{int(r.topMismatch.count)} 件</span>{:else}—{/if}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {:else if !verdicts}
-      <p class="note" data-testid="where-no-verdicts">依頼ごとの採用(LLM の判定)はまだありません。{judgeHint('依頼ごとの採用', { editable })}</p>
-    {/if}
+    <!-- 依頼ごとの費用の合計は、セッション全体の費用と違う(母集団と数え方の違いを 1 文で) -->
+    <p class="note" data-testid="where-cost-note">
+      費用の合計は依頼に割り振れた分 {pv.total.usd == null ? '記録なし' : usdText(pv.total.usd)}(記録のある {int(pv.total.aiuTurns)} / {int(pv.total.turns)} 依頼)です。{#if sessionCost}表示中のセッション全体の費用は {sessionCost.usd == null ? '記録なし' : usdText(sessionCost.usd)}(AIU の記録がある {int(sessionCost.withAiu)} / {int(sessionCost.sessions)} セッション分){#if sameAsEffect}で、<a href="#effect">効いているか</a>の費用と同じです{/if}。{/if}依頼ごとの AIU は、その依頼の間に記録されたリクエストの分だけで、最初の依頼より前と 201 依頼目以降の分、依頼ごとの記録が無いセッションの分を含まないので、セッション全体より少なく出ます。
+    </p>
   {/if}
   <p class="more"><a href="#phases" data-testid="where-more">詳しくは 工程と詰まり<Icon name="arrow-right" class="trail" /></a></p>
 </section>
@@ -158,6 +170,10 @@
     margin-top: 8px;
   }
   .sub-h + .note {
+    margin-top: 0;
+  }
+  /* 判定が無いときの先頭の 1 文(節の説明のすぐ下) */
+  .note.lead {
     margin-top: 0;
   }
   .more {

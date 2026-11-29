@@ -17,7 +17,7 @@ import {
   ratioText,
   ratioWhyText,
 } from '../src/lib/effort-ratio.ts';
-import { activeTotal, dateTime, duration } from '../src/lib/format.ts';
+import { activeTotal, dateTime, duration, percent } from '../src/lib/format.ts';
 import { backendLabel, judgmentOrigins, judgmentOriginText } from '../src/lib/judgment-labels.ts';
 import type { SessionSummary } from '../src/lib/types.ts';
 
@@ -61,7 +61,7 @@ describe('推定人手工数 ÷ AI の実働', () => {
     expect(gatedEffortRatio(b)).toEqual({ ratio: expect.closeTo(10), why: null });
     expect(effortRatioRange(b)).toEqual({ low: expect.closeTo(5), high: expect.closeTo(20) });
     expect(ratioText(gatedEffortRatio(b).ratio)).toBe(`約${NB}10${NB}倍`);
-    expect(ratioScopeText(b)).toBe(`実働の記録がある ${min} 件で比べています(合計に入れた推定 ${min + 2} 件のうち)。`);
+    expect(ratioScopeText(b)).toBe(`表示中 ${min + 2} セッションのうち、実働の記録がある ${min} 件(${percent(min, min + 2)})で比べています(合計に入れた推定 ${min + 2} 件のうち)。`);
     // 推定人手工数の合計は、合計に入れた全件のまま
     expect(b.humanHours).toBeGreaterThan(b.ratioBase.hours);
   });
@@ -96,11 +96,14 @@ describe('推定人手工数 ÷ AI の実働', () => {
     expect(gatedEffortRatio(b).why).toBe('few');
     const ok = all([...xs, session(100, 10, H)]);
     expect(gatedEffortRatio(ok).ratio).toBeCloseTo(10);
-    expect(ratioScopeText(ok)).toBe(`合計に入れた推定 ${min} 件で比べています(判定済み ${min + 1} 件のうち。確信度の低い 1 件は除外)。`);
-    expect(ratioScopeText(all(times(min, (i) => session(i, 10, H))))).toBe(`合計に入れた推定 ${min} 件で比べています。`);
+    expect(ratioScopeText(ok)).toBe(`表示中 ${min + 1} セッションのうち、合計に入れた推定 ${min} 件(${percent(min, min + 1)})で比べています(判定済み ${min + 1} 件のうち。確信度の低い 1 件は除外)。`);
+    expect(ratioScopeText(all(times(min, (i) => session(i, 10, H))))).toBe(`表示中 ${min} セッションのうち、合計に入れた推定 ${min} 件(100%)で比べています。`);
     // 実働の欠測と確信度の低い推定の両方: 1 つの文で
     const both = all([...xs, session(100, 10, H), session(101, 10, null)]);
-    expect(ratioScopeText(both)).toBe(`実働の記録がある ${min} 件で比べています(合計に入れた推定 ${min + 1} 件のうち。判定済み ${min + 2} 件から確信度の低い 1 件を除いた数)。`);
+    expect(ratioScopeText(both)).toBe(`表示中 ${min + 2} セッションのうち、実働の記録がある ${min} 件(${percent(min, min + 2)})で比べています(合計に入れた推定 ${min + 1} 件のうち。判定済み ${min + 2} 件から確信度の低い 1 件を除いた数)。`);
+    // 未判定のセッションが多いと、表示中のうちどれだけで比べたかが割合で読める(割合は件数で)
+    const wide = all([...times(min, (i) => session(i, 10, H)), ...times(min * 19, (i) => plain(1000 + i, H))]);
+    expect(ratioScopeText(wide)).toBe(`表示中 ${min * 20} セッションのうち、合計に入れた推定 ${min} 件(5%)で比べています。`);
   });
 
   it('推定が覆う範囲を実働でも見る: 判定済み(確信度の低い推定も含む)の実働 ÷ 表示中の実働。実働の記録が無いセッションはどちらにも入れない', () => {

@@ -4,6 +4,7 @@
 import { MISMATCHES, PHASE_LABEL, PHASES, type Mismatch, type Phase } from '../shared/turns.ts';
 import { COMPARE_MIN_TURNS } from './compare.ts';
 import { aiuOfNano, usdOfAiu } from './cost.ts';
+import { inPhaseRange } from './main-phase.ts';
 import { turnAggregate, type TurnTuple } from './turns.ts';
 import { questionDecided, VERDICT_RATE_MIN_TURNS, verdictRate, workDecided, type VerdictAggregate } from './verdicts.ts';
 
@@ -36,18 +37,27 @@ export interface PhaseValue {
   sessions: number;
   /** 依頼があるのに依頼ごとの記録が無いセッション */
   sessionsWithoutTurns: number;
+  /** 工程の番号が範囲外で数えなかった依頼(主な工程と同じく捨てる) */
+  dropped: number;
   /** 割合を出す下限(COMPARE_MIN_TURNS) */
   min: number;
 }
 
 const rate = (part: number, whole: number): number | null => (whole >= COMPARE_MIN_TURNS && whole > 0 ? part / whole : null);
 
-/** 工程ごとの行(依頼のある工程だけ、PHASES の順) */
-export function phaseValue(sessions: readonly { turns: number; turnRows?: TurnTuple[] }[]): PhaseValue {
+/** 工程ごとの行(依頼のある工程だけ、PHASES の順)。工程の番号が範囲外の依頼は、どの工程にも合計にも入れない */
+export function phaseValue(input: readonly { turns: number; turnRows?: TurnTuple[] }[]): PhaseValue {
+  let dropped = 0;
+  const sessions = input.map((s) => {
+    const rows = s.turnRows ?? [];
+    const kept = rows.filter(inPhaseRange);
+    dropped += rows.length - kept.length;
+    return kept.length === rows.length ? s : { ...s, turnRows: kept };
+  });
   const agg = turnAggregate(sessions);
   // AIU の記録がある依頼の数(TurnBucket は記録の無い依頼の AIU を 0 として足すので、記録の有無を別に数える)
   const aiuTurns = Object.fromEntries(PHASES.map((p) => [p, 0])) as Record<Phase, number>;
-  for (const s of sessions) for (const x of s.turnRows ?? []) if (x[12] != null) aiuTurns[PHASES[x[0]] ?? 'research']++;
+  for (const s of sessions) for (const x of s.turnRows ?? []) if (x[12] != null) aiuTurns[PHASES[x[0]]]++;
   const usdOf = (nano: number, n: number): number | null => (n > 0 ? usdOfAiu(aiuOfNano(nano)) : null);
   const totalActive = agg.total.activeMs;
   const rows = PHASES.filter((p) => agg.byPhase[p].turns > 0).map((p): PhaseValueRow => {
@@ -75,6 +85,7 @@ export function phaseValue(sessions: readonly { turns: number; turnRows?: TurnTu
     total: { turns: t.turns, activeMs: t.activeMs, aiuTurns: allAiu, usd: usdOf(t.nanoAiu, allAiu), stuck: t.stuck, stuckRate: rate(t.stuck, t.turns), followedByFix: t.followedByFix, withNext: t.withNext, fixRate: rate(t.followedByFix, t.withNext) },
     sessions: agg.sessions,
     sessionsWithoutTurns: agg.sessionsWithoutTurns,
+    dropped,
     min: COMPARE_MIN_TURNS,
   };
 }

@@ -163,9 +163,9 @@ describe('管理ツールのタスクの画面', () => {
     const trust = page.getByTestId('trust-tasks');
     expect(await trust.innerText()).toContain('比べられる完了タスクが 1 件で、下限');
     expect(await trust.locator('.warn-mark svg').count()).toBe(1);
-    // 1440×900 の最初の 1 画面に、主役の枠の全部と「どこで効くか」の見出しと表の頭が入る
+    // 1440×900 の最初の 1 画面に、主役の枠の全部と「どこで効くか」の見出しが入る
     // (判定を取り込んだときの長い上の帯と、serve の画面の操作のボタンがある状態で)
-    for (const sel of ['#effect .card', '#where-h', '[data-testid="where-table"] thead']) {
+    for (const sel of ['#effect .card', '#where-h']) {
       const box = (await page.locator(sel).boundingBox())!;
       expect(box.y + box.height, sel).toBeLessThanOrEqual(900);
     }

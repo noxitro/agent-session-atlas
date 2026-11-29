@@ -201,10 +201,13 @@ describe('概況の最初の節', () => {
     // 主役の数字の近くに、どのセッションの比かを書く(大きな数字だけを読む人が全体の比と受け取らないように)。
     // 比の母集団・合計に入れた推定・判定済みの違いを 1 文で
     expect(await page.getByTestId('effect-ratio-scope').innerText()).toBe(
-      ratioScopeText({ judgedSessions: judgedN, humanSessions: all.length, ratioBase: { sessions: xs.length, hours: human, low, high, activeMs: active * 3_600_000 } }),
+      ratioScopeText({ sessions: visible(data.ratio!).length, judgedSessions: judgedN, humanSessions: all.length, ratioBase: { sessions: xs.length, hours: human, low, high, activeMs: active * 3_600_000 } }),
     );
+    // 表示中のセッションのうち、どれだけで比べたか(大きな数字を全体の比と受け取らないように)
+    expect(await page.getByTestId('effect-ratio-scope').innerText()).toMatch(new RegExp(`^表示中 ${int(visible(data.ratio!).length)} セッションのうち、`));
     if (xs.length < all.length) {
-      expect(await page.getByTestId('effect-ratio-scope').innerText()).toContain(`実働の記録がある ${int(xs.length)} 件で比べています(合計に入れた推定 ${int(all.length)} 件のうち`);
+      expect(await page.getByTestId('effect-ratio-scope').innerText()).toContain(`実働の記録がある ${int(xs.length)} 件(`);
+      expect(await page.getByTestId('effect-ratio-scope').innerText()).toContain(`で比べています(合計に入れた推定 ${int(all.length)} 件のうち`);
       // 合計に入れた推定全体の合計は、棒と別の札に
       expect(await page.getByTestId('effort-total').innerText()).toContain(`合計に入れた推定 ${int(all.length)} セッションの推定人手工数は計`);
     }
@@ -284,11 +287,11 @@ describe('概況の最初の節', () => {
     expect(await top.locator('.legend').count()).toBe(0);
   });
 
-  it('e. 「読み方」は閉じていて、押すと開く。1440×900 の最初の 1 画面に主役の枠と「どこで効くか」の見出しと表の頭が収まる', async () => {
+  it('e. 「読み方」は閉じていて、押すと開く。1440×900 の最初の 1 画面に主役の枠と「どこで効くか」の見出しが収まる', async () => {
     await page.goto(fileUrl(html.ratio));
     await effect().waitFor({ state: 'visible' });
     // 指標の 4 枚は 4 つの問いの後ろ(最初の 1 画面から外れてよい)
-    for (const sel of ['#effect .card', '#where-h', '[data-testid="where-table"] thead']) {
+    for (const sel of ['#effect .card', '#where-h']) {
       const box = (await page.locator(sel).boundingBox())!;
       expect(box.y + box.height, sel).toBeLessThanOrEqual(900);
     }

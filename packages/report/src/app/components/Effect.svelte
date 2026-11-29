@@ -5,18 +5,20 @@
   import { judgmentOrigins, judgmentOriginText } from '../../lib/judgment-labels.ts';
   import { judgeHint } from '../../lib/hints.ts';
   import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, hoursPairText, hoursRangeText, hoursShareText, hoursText, ratioRangeText, ratioScopeText, ratioText, ratioWhyText } from '../../lib/effort-ratio.ts';
-  import { costRecordText, usdText } from '../../lib/cost.ts';
+  import { COST_PARTIAL_TEXT, costPartial, costRecordText, perHourText, usdText } from '../../lib/cost.ts';
   import { REASON_LABEL, RETENTION_MIN_SESSIONS } from '../../lib/retention.ts';
   import { doneAtSourceText, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
-  import { effectCost, taskEffectState, taskQuality, taskRetention } from '../../lib/task-effect.ts';
+  import { effectCost, taskEffectState, taskQuality, taskRangeWhyText, taskRatioScopeText, taskRetention } from '../../lib/task-effect.ts';
   import type { ReportData, SessionSummary, TasksReport } from '../../lib/types.ts';
   import Explain from './Explain.svelte';
 
   // 概況の最初の節「効いているか」。上長が投資を続けるかを決める主役の枠。
-  // 管理ツールのタスクの記録があり、比べられる完了タスクが下限以上なら、タスク単位(AI を使わなかった場合 ÷ AI を使った場合)を主役にする。
-  // そうでなければ、セッション単位(推定人手工数 ÷ AI の実働。比と棒は、合計に入れた推定と実働の記録の両方があるセッション(集計の ratioBase)だけで数える)。
-  // タスクの値は集計したときのもの(tasks.summary)で絞り込みに従わず、セッションの値は絞り込み後の集計(agg)から。
-  // 枠の下段に費用(定価換算の目安)と、タスク単位のときは品質(LLM の判定と AI の変更の残存。別の欄で、1 つの点数にしない)を置く
+  // 主役の比はどちらの単位でも同じ物差しの「推定人手工数 ÷ AI の実働」。
+  // 管理ツールのタスクの記録があり、比べられる完了タスク(と、そのうち実働の記録があるタスク)が下限以上なら、タスク単位(比べられる完了タスクの合計どうし)。
+  // そうでなければ、セッション単位(比と棒は、合計に入れた推定と実働の記録の両方があるセッション(集計の ratioBase)だけで数える)。
+  // タスクの所要(開始〜完了の経過)は待ち・並行を含み工数ではないので、比に入れず参考の行に出す。
+  // タスクの値は集計したときのもの(tasks.items)で絞り込みに従わず、セッションの値は絞り込み後の集計(agg)から。
+  // 枠の下段に費用(定価換算の目安)と、タスク単位のときは成果の扱い(LLM の判定)と AI の変更の残存(VCS の記録)を別々の欄に置く(1 つの点数にしない)
   let {
     agg,
     sessions = [],
@@ -26,11 +28,12 @@
     editable = false,
     tasks = null,
     retention = false,
+    personFiltered = false,
   }: {
     agg: Aggregate;
     /** 絞り込み後のセッション(判定の出所・費用の母集団) */
     sessions?: readonly SessionSummary[];
-    /** 全セッション(タスク単位の費用と残存。タスクの値と同じく絞り込みに従わない) */
+    /** 全セッション(タスク単位の比の幅・費用・残存。タスクの値と同じく絞り込みに従わない) */
     allSessions?: readonly SessionSummary[];
     judged: boolean;
     meta: ReportData['judgments'];
@@ -39,11 +42,13 @@
     tasks?: TasksReport | null;
     /** AI の変更の残存を照合してあるか */
     retention?: boolean;
+    /** 絞り込みの「人」が効いているか(人の評価に使わない旨の 1 文を出す) */
+    personFiltered?: boolean;
   } = $props();
 
   const o = $derived(agg.overall);
   const H = 3_600_000;
-  const tm = $derived(taskEffectState(tasks));
+  const tm = $derived(taskEffectState(tasks, allSessions));
   /** セッション単位のときの形: 比まで出す / 推定はあるが比は下限などで出さない / 未判定 / この絞り込みに判定済みが無い / どれも確信度の低い推定 */
   const mode = $derived.by((): 'estimate' | 'unjudged' | 'none-in-filter' | 'uncertain' => {
     if (!judged) return 'unjudged';
@@ -83,43 +88,42 @@
       (gated.ratio != null ? `推定人手工数 ÷ AI の実働は ${ratioText(gated.ratio)}(${ratioRangeText(range)})。` : ratioWhyText(gated, o)),
   );
 
-  // タスク単位(比べられる完了タスクの 3 つの時間と比。値は集計したときの tasks.summary)
+  // タスク単位(比べられる完了タスクのうち実働の記録があるタスクの、推定人手工数と AI の実働。値はタスクごとの集計 tasks.items を足したもの)
   const ts = $derived(tasks?.summary ?? null);
   const taskWh = $derived(tasks ? workHoursText(tasks.workHours) : '');
   const taskBars = $derived.by(() => {
-    if (!ts || !ts.included) return null;
-    const work = ts.workMs / H;
-    const human = ts.humanHours;
-    const ai = ts.aiActiveMs / H;
-    return { work, human, ai, max: Math.max(work, human, ai) || 1 };
+    if (tm.mode !== 'tasks') return null;
+    const human = tm.hours;
+    const ai = tm.activeMs / H;
+    const low = tm.low ?? human;
+    const high = tm.high ?? human;
+    return { human, ai, low, high, max: Math.max(human, ai, high) || 1 };
   });
-  /** タスクの組の 3 つの値(同じ物差しの棒の横。1 時間未満は分・秒に時間を添える) */
-  const taskText = $derived(taskBars ? { work: hoursPairText(taskBars.work, [taskBars.human, taskBars.ai]), human: hoursPairText(taskBars.human, [taskBars.work, taskBars.ai]), ai: hoursPairText(taskBars.ai, [taskBars.work, taskBars.human]) } : null);
+  /** タスクの組の値(同じ物差しの棒の横。1 時間未満は分・秒に時間を添える) */
+  const taskText = $derived(taskBars ? { human: hoursPairText(taskBars.human, [taskBars.ai]), ai: hoursPairText(taskBars.ai, [taskBars.human]) } : null);
+  const taskAiScope = $derived(tm.mode === 'tasks' ? `2 本とも、実働の記録がある比べられる完了タスク ${int(tm.base)} 件の合計` : '');
   const taskLabel = $derived(
-    ts && taskText && tm.mode === 'tasks'
-      ? `タスクの所要 ${taskText.work}、推定人手工数 ${taskText.human}(幅の記録なし)、AI の実働 ${taskText.ai}(比べられる完了タスク ${ts.included} 件の合計)。AI を使わなかった場合 ÷ AI を使った場合は ${ratioText(tm.ratio)}。`
+    tm.mode === 'tasks' && taskText && taskBars
+      ? `推定人手工数 ${taskText.human}(${tm.low != null && tm.high != null ? `幅 ${hoursRangeText(tm.low, tm.high)}` : '幅は出していません'})、AI の実働 ${taskText.ai}(${taskAiScope})。推定人手工数 ÷ AI の実働は ${ratioText(tm.ratio)}${tm.range ? `(${ratioRangeText(tm.range)})` : ''}。`
       : '',
   );
   /** タスク単位にしなかった理由(タスクの記録があるとき)。件数と下限 */
-  const taskWhy = $derived(
-    tm.mode === 'sessions' && tm.why !== 'none' && ts
-      ? tm.why === 'few'
-        ? `管理ツールのタスクは、比べられる完了タスクが ${int(tm.included)} 件で下限 ${int(tm.min)} 件に届かないので、セッションの単位で出しています(${taskIncludedNote(ts)})。`
-        : `管理ツールのタスクは、比べられる完了タスク ${int(tm.included)} 件の AI を使った場合の工数が 0 なので、セッションの単位で出しています。`
-      : '',
-  );
+  const taskWhy = $derived.by(() => {
+    if (tm.mode !== 'sessions' || tm.why === 'none' || !ts) return '';
+    if (tm.why === 'few') return `管理ツールのタスクは、比べられる完了タスクが ${int(tm.included)} 件で下限 ${int(tm.min)} 件に届かないので、セッションの単位で出しています(${taskIncludedNote(ts)})。`;
+    if (tm.why === 'fewActive') return `管理ツールのタスクは、比べられる完了タスク ${int(tm.included)} 件のうち、紐づいたセッションのすべてに実働の記録があるものが ${int(tm.base)} 件で下限 ${int(tm.min)} 件に届かないので、セッションの単位で出しています。`;
+    return `管理ツールのタスクは、比べられる完了タスク ${int(tm.included)} 件の AI の実働の合計が 0 なので、セッションの単位で出しています。`;
+  });
 
-  // 費用(定価換算の目安)と品質(タスク単位のときだけ)
+  // 費用(定価換算の目安)。主の額は記録のある全体(セッション単位なら表示中のセッション全体)、1 時間あたりは比の母集団で
   const cost = $derived(effectCost(tm, sessions, allSessions, tasks));
-  const costScope = $derived(cost.mode === 'tasks' ? `比べられる完了タスクに紐づいたセッション(タスクの数で等分)` : `比と同じ、推定と実働の記録がある ${int(cost.tally.sessions)} セッション`);
-  const perHourWhy = $derived(
-    cost.perHour.why === 'few'
-      ? `推定人手工数と AIU の記録の両方があるセッションが ${int(cost.perHour.sessions)} 件で、下限 ${int(cost.perHour.min)} 件に届かないので出していません`
-      : cost.perHour.why === 'none'
-        ? '推定人手工数と AIU の記録の両方があるセッションが無いので出していません'
-        : `推定人手工数と AIU の記録の両方がある ${int(cost.perHour.sessions)} セッションの、費用 ÷ 推定人手工数`,
+  const costScope = $derived(cost.mode === 'tasks' ? '比べられる完了タスクに紐づいたセッション(タスクの数で等分)' : '表示中のセッション全体');
+  const costPart = $derived(costPartial(cost.tally));
+  const perHourScope = $derived(
+    cost.mode === 'tasks' ? `比の母集団(実働の記録がある比べられる完了タスク ${int(cost.base)} 件に数えるセッション。タスクの数で等分)` : `比の母集団(推定と実働の記録の両方がある ${int(cost.base)} セッション)`,
   );
-  const quality = $derived(tm.mode === 'tasks' && tasks ? taskQuality(tasks) : null);
+  const perHourWhy = $derived(perHourText(cost.perHour, perHourScope, int));
+  const quality = $derived(tm.mode === 'tasks' && tasks ? taskQuality(tasks, allSessions) : null);
   const kept = $derived(tm.mode === 'tasks' && tasks && retention ? taskRetention(tasks, allSessions) : null);
   const keptWhy = $derived.by(() => {
     if (!kept) return '';
@@ -133,22 +137,35 @@
   });
 </script>
 
+{#snippet perHour()}
+  <!-- 推定人手 1 時間あたりの AI の費用: 人件費の単価と比べられる物差しとして、主役の数字の近くに置く(母集団は比と同じ) -->
+  <div class="hero-per" data-testid="effect-cost-per-hour">
+    <span class="per-k">推定人手 1 時間あたりの AI の費用</span>
+    <span class="per-v" class:off={cost.perHour.perHour == null} data-testid="effect-cost-per-hour-usd">{usdText(cost.perHour.perHour)}</span>
+    <span class="per-n" data-testid="effect-cost-per-hour-scope">{perHourWhy}</span>
+  </div>
+{/snippet}
+
 <section class="section effect" id="effect" aria-labelledby="effect-h" data-mode={tm.mode} data-state={tm.mode === 'tasks' ? 'tasks' : mode === 'estimate' ? (gated.ratio != null ? 'ratio' : gated.why) : mode} data-testid="effect">
   <div class="section-head explained">
     <h2 id="effect-h">効いているか</h2>
     <Explain of="効いているか" testid="effect-explain">
       {#if tm.mode === 'tasks'}
-        <p>管理ツールのタスクのうち、比べられる完了タスク(完了の時刻が分かり、紐づいたセッションに確信度の低くない推定人手工数があるもの)について、AI を使わなかった場合の工数(紐づいたセッションの推定人手工数。LLM の推定)の合計を、AI を使った場合の工数(タスクの所要。最初のセッションの開始から完了を確認した時刻までの稼働時間帯)の合計で割った比です。比べられる完了タスクが下限({int(ts?.ratioMin ?? 0)} 件)に届かないときは、セッションの単位で出します。紐づいたセッションの費用は、タスクの工数と同じく、そのセッションを数えるタスクの数で等分して足します。</p>
-        <p>タスクの所要は AI を使っていない時間(待ち・ほかの作業)も含みます。並行して進めたタスクにはそれぞれに同じ時間が入るので、合計が実際の勤務時間を超えることがあります。タスクごとの値は<a href="#tasks">管理ツールのタスク</a>にあります。</p>
+        <p>管理ツールのタスクのうち、比べられる完了タスク(完了の時刻が分かり、紐づいたセッションに確信度の低くない推定人手工数があるもの)について、推定人手工数(紐づいたセッションの LLM の推定)の合計を、AI の実働(同じセッションの実働の記録)の合計で割った比です。セッションの単位の比と同じ物差しです。紐づいたセッションのどれかに実働の記録が無いタスクは比に入れません(実働の記録が無いセッションの推定を分子に入れると、比が膨らむため)。いくつかのタスクに数えるセッションの値は、タスクの数で等分します。比べられる完了タスク(と、そのうち比に入れるタスク)が下限({int(ts?.ratioMin ?? 0)} 件)に届かないときは、セッションの単位で出します。</p>
+        <p>比の幅は、比に入れたタスクに数えるセッションの推定の幅の下端・上端を、同じ決まり(タスクの数で等分。確信度の低い推定は入れない)で足し、同じ AI の実働で割ったものです。</p>
+        <p>タスクの所要(最初のセッションの開始から完了を確認した時刻までの、稼働時間帯に入る時間)は、AI を使っていない時間(待ち・ほかの作業)と並行したタスクの時間を含み、工数ではないので比に入れず、参考として出します。所要で割った比は<a href="#tasks">管理ツールのタスク</a>の節にあります。</p>
       {:else}
         <p>推定人手工数は、同じ成果を人が AI なしで出す場合の時間を LLM に推定させた値です(推定であり実測ではありません)。AI の実働は記録から数えた、同じセッションの実働時間です。</p>
         <p>未判定のセッションは両側の比較から除いています。比と 2 本の棒は、合計に入れた推定と実働の記録の両方があるセッションだけで数えます(実働の記録が無いセッションの推定を分子に入れると、比が膨らむため)。比は、そのセッションが {int(EFFORT_RATIO_MIN_SESSIONS)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。比の幅は、推定の幅の下端と上端を同じ AI の実働で割ったものです。</p>
         <p>推定が覆う範囲の「実働では」は、判定済みのセッションの実働 ÷ 表示中のセッションの実働です(実働の記録が無いセッションは、どちらにも入れません)。件数の割合と大きく違えば、判定が実働の長い(または短い)セッションに偏っています。</p>
         <p>確信度の低い推定は、合計にも比にも入れていません。それぞれの値は、セッション一覧と詳細ページにそのまま出ています。</p>
       {/if}
-      <p>AI の費用は、AIU の合計を 1 AIU = 1 AI クレジット($0.01)とみなして USD にした定価換算の目安です。プランに含まれる枠や割引を引いていないので、実際の請求額ではありません。AIU の記録が無いセッションは足さず、件数を書きます(<a href="glossary.html#ai-cost">用語の説明</a>)。</p>
+      <p>AI の費用は、AIU の合計を 1 AIU = 1 AI クレジット($0.01)とみなして USD にした定価換算の目安です。プランに含まれる枠や割引を引いていないので、実際の請求額ではありません。主の額は、{tm.mode === 'tasks' ? '比べられる完了タスクに紐づいたセッション(タスクの数で等分)' : '表示中のセッション全体'}のうち AIU の記録がある分の合計で、記録の無いセッションは足さずに件数を書きます。推定人手 1 時間あたりの費用は、比と同じ母集団で数えます(<a href="glossary.html#ai-cost">用語の説明</a>)。</p>
     </Explain>
   </div>
+  {#if personFiltered}
+    <p class="person-note" data-testid="effect-person-note">人で絞っています。このレポートは人の評価には使いません(作業や設定の比べ方に使ってください)。</p>
+  {/if}
   {#if tm.mode === 'sessions'}
     <!-- タスク単位で出せないときの案内(タスクの記録が無い / 比べられる完了タスクが下限に届かない) -->
     <p class="task-hint" data-testid="effect-task-hint">
@@ -159,65 +176,70 @@
   <div class="card">
     <div class="main">
       <div class="hero">
+        <!-- 項目名は用語の説明へのリンク(比が何を含まないかを、そこで読める)。どちらの単位でも同じ物差し・同じ言葉 -->
+        <a class="hero-k" href="glossary.html#human-vs-ai">推定人手工数 ÷ AI の実働</a>
         {#if tm.mode === 'tasks'}
-          <!-- タスク単位の比。言葉はタスクの節と同じ。推定の幅を持たないので幅は出さない -->
-          <a class="hero-k" href="glossary.html#task-comparable">AI を使わなかった場合 ÷ AI を使った場合</a>
           <span class="hero-v" data-testid="effect-ratio">{ratioText(tm.ratio)}</span>
-          <p class="hero-scope" data-testid="effect-ratio-scope">比べられる完了タスク {int(tm.included)} 件の合計どうしの比です(紐づいたタスク {int(tm.linked)} 件のうち)。</p>
-          <p class="hero-note" data-testid="effect-ratio-note">AI を使わなかった場合は LLM の推定で、実測ではありません。タスクの所要は稼働時間帯({taskWh})で数え、並行したタスクにはそれぞれ同じ時間が入ります。1 を超えるほど、人手より短い所要で済んだと推定されます。</p>
+          {#if tm.range}<span class="hero-range" data-testid="effect-ratio-range">{ratioRangeText(tm.range)}</span>{:else}<span class="hero-range off" data-testid="effect-ratio-range-why">{taskRangeWhyText(tm.rangeWhy) || '幅は出していません'}</span>{/if}
+          <p class="hero-scope" data-testid="effect-ratio-scope">{taskRatioScopeText(tm)}</p>
+          {@render perHour()}
+          <p class="hero-note" data-testid="effect-ratio-note">LLM の推定で、実測ではありません。人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です。1 を超えるほど、人手より短い時間で済んだと推定されます。</p>
           <p class="hero-fixed" data-testid="effect-tasks-fixed">タスクの値は集計したときのもので、上の絞り込みに従いません。</p>
-        {:else}
-          <!-- 項目名は用語の説明へのリンク(比が何を含まないかを、そこで読める) -->
-          <a class="hero-k" href="glossary.html#human-vs-ai">推定人手工数 ÷ AI の実働</a>
-          {#if mode === 'estimate'}
-            {#if gated.ratio != null}
-              <span class="hero-v" data-testid="effect-ratio">{ratioText(gated.ratio)}</span>
-              {#if range}<span class="hero-range" data-testid="effect-ratio-range">{ratioRangeText(range)}</span>{/if}
-              <!-- 大きな数字だけを読む人が全体の比と受け取らないよう、どのセッションの比か(比の母集団・合計に入れた推定・判定済みの違い)を幅のすぐ下に置く -->
-              <p class="hero-scope" data-testid="effect-ratio-scope">{ratioScopeText(o)}</p>
-            {:else}
-              <span class="hero-v off" data-testid="effect-ratio">—</span>
-              <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o)}</p>
-            {/if}
-            <!-- 限定の文は用語の説明(human-vs-ai)の言い方のまま。比を出さないときは、比の読み方の文を出さない -->
-            <p class="hero-note" data-testid="effect-ratio-note">LLM の推定で、実測ではありません。人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です。{#if gated.ratio != null}1 を超えるほど、人手より短い時間で済んだと推定されます。{/if}</p>
-            <p class="hero-src">{provenance}</p>
-          {:else if mode === 'unjudged'}
-            <span class="hero-v off" data-testid="effect-ratio">未判定</span>
-            <p class="hero-note" data-testid="effect-unjudged">LLM による推定はまだありません。{judgeHint('工数', { editable })}</p>
-          {:else if mode === 'none-in-filter'}
-            <span class="hero-v off" data-testid="effect-ratio">—</span>
-            <p class="hero-note" data-testid="effect-none">この絞り込みには判定済みのセッションがありません(判定済み {int(meta.items)} セッション)。</p>
-            <p class="hero-src">{provenance}</p>
+        {:else if mode === 'estimate'}
+          {#if gated.ratio != null}
+            <span class="hero-v" data-testid="effect-ratio">{ratioText(gated.ratio)}</span>
+            {#if range}<span class="hero-range" data-testid="effect-ratio-range">{ratioRangeText(range)}</span>{/if}
+            <!-- 大きな数字だけを読む人が全体の比と受け取らないよう、どのセッションの比か(表示中のうち比の母集団・合計に入れた推定・判定済みの違い)を幅のすぐ下に置く -->
+            <p class="hero-scope" data-testid="effect-ratio-scope">{ratioScopeText(o)}</p>
           {:else}
             <span class="hero-v off" data-testid="effect-ratio">—</span>
-            <p class="hero-note" data-testid="effort-uncertain">LLM の推定。判定済み {int(o.judgedSessions)} セッションはどれも確信度の低い推定(計 {dec(o.humanUncertain.hours)} 時間)なので、合計にしていません</p>
-            <p class="hero-src">{provenance}</p>
+            <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o)}</p>
           {/if}
+          {@render perHour()}
+          <!-- 限定の文は用語の説明(human-vs-ai)の言い方のまま。比を出さないときは、比の読み方の文を出さない -->
+          <p class="hero-note" data-testid="effect-ratio-note">LLM の推定で、実測ではありません。人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です。{#if gated.ratio != null}1 を超えるほど、人手より短い時間で済んだと推定されます。{/if}</p>
+          <p class="hero-src">{provenance}</p>
+        {:else if mode === 'unjudged'}
+          <span class="hero-v off" data-testid="effect-ratio">未判定</span>
+          <p class="hero-note" data-testid="effect-unjudged">LLM による推定はまだありません。{judgeHint('工数', { editable })}</p>
+          {@render perHour()}
+        {:else if mode === 'none-in-filter'}
+          <span class="hero-v off" data-testid="effect-ratio">—</span>
+          <p class="hero-note" data-testid="effect-none">この絞り込みには判定済みのセッションがありません(判定済み {int(meta.items)} セッション)。</p>
+          {@render perHour()}
+          <p class="hero-src">{provenance}</p>
+        {:else}
+          <span class="hero-v off" data-testid="effect-ratio">—</span>
+          <p class="hero-note" data-testid="effort-uncertain">LLM の推定。判定済み {int(o.judgedSessions)} セッションはどれも確信度の低い推定(計 {dec(o.humanUncertain.hours)} 時間)なので、合計にしていません</p>
+          {@render perHour()}
+          <p class="hero-src">{provenance}</p>
         {/if}
       </div>
 
       <div class="right">
-        {#if tm.mode === 'tasks' && taskBars && ts}
-          <!-- タスク単位: 比べられる完了タスクの 3 つの時間を同じ物差しで並べる(値はタスクの節と同じ summary) -->
+        {#if tm.mode === 'tasks' && taskBars && taskText && ts}
+          <!-- タスク単位: 比に入れたタスクの推定人手工数と AI の実働を、同じ物差しの棒で並べる(セッション単位の 2 本と同じ描き分け) -->
           <div class="bars" role="img" aria-label={taskLabel} data-testid="effect-bars">
             <div class="row">
-              <span class="name"><a href="glossary.html#task-work-hours">タスクの所要</a>(記録)</span>
-              <span class="track"><span class="bar task" style="width:{w(taskBars.work, taskBars.max)}"></span></span>
-              <span class="val"><strong data-testid="cover-tasks-work">{taskText?.work}</strong><span class="sub">AI を使った場合の工数</span></span>
-            </div>
-            <div class="row">
-              <span class="name">推定人手工数<span class="est-tag">推定</span></span>
-              <span class="track"><span class="bar est" style="width:{w(taskBars.human, taskBars.max)}"></span></span>
-              <!-- タスクの集計(summary)は推定の幅を持たないので、ひげを描かず「幅の記録なし」と書く(点の値に見せない) -->
-              <span class="val"><strong data-testid="cover-tasks-human">{taskText?.human}</strong><span class="sub" data-testid="cover-tasks-human-range">幅の記録なし</span></span>
+              <span class="name">人手でやった場合(LLM の推定)<span class="est-tag">推定</span></span>
+              <span class="track">
+                <span class="bar est" style="width:{w(taskBars.human, taskBars.max)}"></span>
+                {#if tm.low != null && tm.high != null}<span class="whisker" style="left:{pct(taskBars.low, taskBars.max)}%;width:{pct(taskBars.high, taskBars.max) - pct(taskBars.low, taskBars.max)}%"></span>{/if}
+              </span>
+              <span class="val"><strong data-testid="cover-tasks-human">{taskText.human}</strong><span class="sub" data-testid="cover-tasks-human-range">{tm.low != null && tm.high != null ? `幅 ${hoursRangeText(tm.low, tm.high)}` : '幅は出していません'}</span></span>
             </div>
             <div class="row">
               <span class="name">AI の実働(記録)</span>
               <span class="track"><span class="bar rec" style="width:{w(taskBars.ai, taskBars.max)}"></span></span>
-              <span class="val"><strong data-testid="cover-tasks-active">{taskText?.ai}</strong></span>
+              <span class="val"><strong data-testid="cover-tasks-active">{taskText.ai}</strong><span class="sub">{taskAiScope}</span></span>
             </div>
           </div>
+          <!-- 参考: タスクの所要は比に入れない(待ち・並行を含み、工数ではない)。棒にせず 1 行で -->
+          <p class="ref-line" data-testid="effect-task-work">
+            <span class="ref-k">参考: <a href="glossary.html#task-work-hours">タスクの所要</a>(開始〜完了の経過。待ち・並行を含み、工数ではない)</span>
+            <strong data-testid="cover-tasks-work">{hoursText(ts.workMs / H)}</strong>
+            <span class="ref-n">比べられる完了タスク {int(ts.included)} 件の合計(稼働時間帯 {taskWh} で数えた)。比には入れていません</span>
+          </p>
           <p class="task-count" data-testid="effect-task-count">
             比べられる完了タスク <strong data-testid="cover-tasks-included">{int(ts.included)}</strong> 件 / 紐づいたタスク {int(ts.tasks)} 件{#if doneAtSourceText(ts.includedSources)}<span class="sep" aria-hidden="true">・</span><span data-testid="cover-tasks-sources">{doneAtSourceText(ts.includedSources)}</span>{/if}
             <a class="more-link" href="#tasks">タスクごとの値<Icon name="arrow-right" class="trail" /></a>
@@ -279,7 +301,7 @@
         {/if}
       </div>
 
-      <!-- 棒の下: 費用(どちらの単位でも)と品質(タスク単位のときだけ)。面の中を 1px の線で区切る(カードを入れ子にしない)。
+      <!-- 棒の下: 費用(どちらの単位でも)と、タスク単位のときは成果の扱い(LLM の判定)と AI の変更の残存(VCS の記録)。面の中を 1px の線で区切る(カードを入れ子にしない)。
            広い面では左の主役の列が縦に長いので、右の列の棒の下の空きに置いて枠を低く保つ(最初の 1 画面に「どこで効くか」の頭まで入れる)。
            中くらいの面では左右の列の下に幅いっぱいで置く -->
       <div class="foot">
@@ -288,28 +310,29 @@
             <a class="fk" href="glossary.html#ai-cost">AI の費用(定価換算の目安)</a>
             <span class="fv" class:off={cost.tally.usd == null} data-testid="effect-cost-usd">{cost.tally.usd == null ? '記録なし' : usdText(cost.tally.usd)}</span>
             <span class="fn" data-testid="effect-cost-scope">{costScope}。{costRecordText(cost.tally, int)}</span>
-          </div>
-          <div class="fact" data-testid="effect-cost-per-hour">
-            <span class="fk">推定人手 1 時間あたりの AI の費用</span>
-            <span class="fv" class:off={cost.perHour.perHour == null} data-testid="effect-cost-per-hour-usd">{usdText(cost.perHour.perHour)}</span>
-            <span class="fn">{perHourWhy}</span>
+            {#if costPart}
+              <span class="fn warn-mark" data-testid="effect-cost-partial"><Icon name="warn" /><span><span class="sr-only">注意: </span>{COST_PARTIAL_TEXT}</span></span>
+            {/if}
           </div>
           {#if quality}
             <div class="fact" data-testid="effect-quality-verdicts">
-              <span class="fk">直し・不採用の割合(LLM の判定)</span>
+              <span class="fk">成果の扱い(LLM の判定): 直し・不採用の割合</span>
               <span class="fv" class:off={quality.rate == null} data-testid="effect-quality-rate">{quality.rate == null ? '—' : percent(quality.rate, 1)}</span>
-              <span class="fn">{#if quality.tasks === 0}比べられる完了タスクに、依頼ごとの判定がありません{:else}比べられる完了タスク {int(quality.tasks)} 件の判定できた作業の依頼 {int(quality.workDecided)} 件のうち、直し {int(quality.fix)}・不採用 {int(quality.rejected)}{#if quality.rate == null}。下限 {int(quality.min)} 件に届かないので割合は出していません{/if}{/if}</span>
+              <span class="fn">{#if quality.judgedSessions === 0}比べられる完了タスクに紐づいたセッションに、依頼ごとの判定がありません{:else}比べられる完了タスクに紐づいた {int(quality.sessions)} セッション(判定のある {int(quality.judgedSessions)} セッション。1 セッションを 1 回だけ数える)の、判定できた作業の依頼 {int(quality.workDecided)} 件のうち、直し {int(quality.fix)}・不採用 {int(quality.rejected)}{#if quality.rate == null}。下限 {int(quality.min)} 件に届かないので割合は出していません{/if}{/if}</span>
             </div>
           {/if}
           {#if kept}
             <div class="fact" data-testid="effect-quality-retention">
-              <span class="fk">AI の変更の残存(まとまり)</span>
+              <span class="fk">AI の変更の残存(VCS の記録。まとまり)</span>
               <span class="fv" class:off={kept.rate == null} data-testid="effect-quality-kept">{kept.rate == null ? '—' : percent(kept.rate, 1)}</span>
               <span class="fn">{keptWhy}。残っているかの記録で、良し悪しではありません</span>
             </div>
           {/if}
         </div>
-        <p class="facts-note" data-testid="effect-cost-note">費用は 1 AIU = 1 AI クレジット($0.01)とみなした目安です。プランに含まれる枠と割引を引いていないので、請求額ではありません。{#if quality}品質の 2 つは別の数え方で、1 つの点数にしません。{/if}</p>
+        <div class="foot-row">
+          <p class="facts-note" data-testid="effect-cost-note">費用は 1 AIU = 1 AI クレジット($0.01)とみなした目安です。プランに含まれる枠と割引を引いていないので、請求額ではありません。{#if quality}成果の扱い(LLM の判定)と AI の変更の残存(VCS の記録)は別の数え方で、1 つの点数にしません。{/if}</p>
+          <a class="trust-link" href="#trust" data-testid="effect-trust-link">数字の確かさは 信じてよいか<Icon name="arrow-right" class="trail" /></a>
+        </div>
       </div>
     </div>
   </div>
@@ -320,12 +343,19 @@
   .effect {
     margin-top: 12px;
   }
-  /* タスク単位で出せないときの案内(見出しの下の 1 文) */
-  .task-hint {
+  /* タスク単位で出せないときの案内・人で絞っているときの 1 文(見出しの下の 1 文) */
+  .task-hint,
+  .person-note {
     margin: -4px 0 8px;
     font-size: var(--fs-table);
     color: var(--ink-2);
     max-width: 120ch;
+  }
+  .person-note {
+    color: var(--ink);
+  }
+  .person-note + .task-hint {
+    margin-top: 0;
   }
   /* 主役の枠: 1 枚の面。広い幅では左に主役の数字、右に対比の棒(4 : 8。中くらいの幅は半分ずつ)。狭い幅は縦に並べる */
   .card {
@@ -394,6 +424,13 @@
     font-weight: 600;
     color: var(--ink-2);
   }
+  /* 幅を出さないときの理由(幅の場所に、幅より 1 段弱く) */
+  .hero-range.off {
+    font-size: var(--fs-note);
+    font-weight: 400;
+    color: var(--ink-3);
+    max-width: 44ch;
+  }
   /* 比の幅の下の、どのセッション・タスクの比か(幅より 1 段弱く) */
   .hero-scope {
     margin: 2px 0 0;
@@ -417,6 +454,36 @@
     color: var(--ink-3);
     letter-spacing: 0;
     line-height: 1.25;
+  }
+  /* 推定人手 1 時間あたりの AI の費用(主役の数字の近く。項目名と値を 1 行に、母集団はその下に淡墨で) */
+  .hero-per {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    margin: 8px 0 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--rule);
+    max-width: 44ch;
+  }
+  .per-k {
+    font-size: var(--fs-note);
+    color: var(--ink-2);
+  }
+  .per-v {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+  }
+  .per-v.off {
+    color: var(--ink-3);
+  }
+  .per-n {
+    flex-basis: 100%;
+    font-size: var(--fs-note);
+    color: var(--ink-3);
+    overflow-wrap: anywhere;
   }
   .hero-why,
   .hero-note,
@@ -509,17 +576,6 @@
     color: var(--ink);
     min-width: 0;
   }
-  /* 名前の中のリンク(タスクの所要 → 用語の説明)。押す的は 24px 以上 */
-  .name a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    color: inherit;
-    text-decoration-color: var(--rule-strong);
-  }
-  .name a:hover {
-    color: var(--accent);
-  }
   .track {
     position: relative;
     display: block;
@@ -536,10 +592,6 @@
   }
   .bar.rec {
     background: var(--s1);
-  }
-  /* タスクの所要(記録): 中立の濃い灰(緑は良否に見えるため使わない)。地に対して 3:1 以上 */
-  .bar.task {
-    background: var(--ink-3);
   }
   /* 推定: 淡い塗りと、推定の色の細い線(淡い塗りだけでは地との差が小さいため) */
   .bar.est {
@@ -595,6 +647,35 @@
     font-size: var(--fs-field);
     font-weight: 600;
     line-height: 1.25;
+  }
+  /* 参考の行(タスクの所要。比に入れない値なので棒にせず、棒の下に 1 行で。名前のリンクは押す的 24px 以上) */
+  .ref-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    margin: 0;
+    font-size: var(--fs-note);
+    color: var(--ink-2);
+  }
+  .ref-line strong {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .ref-k a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    color: inherit;
+    text-decoration-color: var(--rule-strong);
+  }
+  .ref-k a:hover {
+    color: var(--accent);
+  }
+  .ref-n {
+    color: var(--ink-3);
   }
   /* タスク単位の件数と、タスクの節へのリンク */
   .task-count {
@@ -685,8 +766,8 @@
     min-height: 24px;
   }
 
-  /* 棒の下の、費用と品質の小さな欄。上を 1px の線で区切り、欄の間は縦の線(カードを入れ子にしない)。
-     欄が 2 つなら 2 列、4 つ(タスク単位)なら面の幅に応じて 2〜4 列 */
+  /* 棒の下の、費用と成果の扱い・残存の小さな欄。上を 1px の線で区切り、欄の間は縦の線(カードを入れ子にしない)。
+     欄が 1 つならその幅、3 つ(タスク単位)なら面の幅に応じて 2〜3 列 */
   .facts {
     position: relative;
     display: grid;
@@ -742,12 +823,38 @@
     color: var(--ink-3);
     overflow-wrap: anywhere;
   }
+  /* 記録が一部だけのときの注意(印 + 言葉 + warn の色。良し悪しの色は付けない) */
+  .fn.warn-mark {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    color: var(--warn);
+  }
+  .fn.warn-mark :global(svg.icon) {
+    align-self: center;
+    flex: none;
+  }
+  /* 欄の下の 1 行と、右端の「信じてよいか」へのリンク */
+  .foot-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 16px;
+  }
   .facts-note {
+    flex: 1 1 24em;
     margin: 0;
     padding: 2px 0 0;
     font-size: var(--fs-note);
     color: var(--ink-3);
     max-width: none;
+  }
+  .trust-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    margin-left: auto;
+    font-size: 0.8125rem;
   }
   @media (max-width: 720px) {
     .card {
@@ -781,7 +888,6 @@
       forced-color-adjust: none;
     }
     .bar.rec,
-    .bar.task,
     .band-fill {
       background: CanvasText;
     }

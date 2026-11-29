@@ -19,8 +19,10 @@
     modelChoices,
     modelEffortChoices,
     modelSplit,
+    resolveCompareRequest,
     wikiSplit,
     type CompareKind,
+    type CompareRequest,
     type CompareRow,
     type CompareSession,
   } from '../../lib/compare.ts';
@@ -51,10 +53,10 @@
     /** llm-wiki の参照を数えた集計か(数えていなければ wiki の参照では比べられない) */
     wiki: WikiState;
     /**
-     * 概況の「何が効くか」の群から開くときの条件(seq が変わるたびに当てる)。推論強度どうしはモデルと A の強度、wiki の参照はその単位。
-     * B と期間は今の選び方のまま(B が A と同じ強度なら、ほかの強度に替える)
+     * 概況の「何が効くか」の群から開くときの条件(seq が変わるたびに当てる)。推論強度どうしはモデルと A の強度、モデルどうしは A と B のモデル、wiki の参照はその単位。
+     * 期間は今の選び方のまま。A と B が同じになる選び方にはしない(lib/compare.ts の resolveCompareRequest。強度が 1 つしか無いモデルはモデルどうしで開く)
      */
-    request?: ({ kind: 'effort'; model: string; effort: string } | { kind: 'wiki' }) & { seq: number } | null;
+    request?: (CompareRequest & { seq: number }) | null;
   } = $props();
 
   let kind = $state<CompareKind>('period');
@@ -62,14 +64,23 @@
     const r = request;
     if (!r) return;
     untrack(() => {
-      if (r.kind === 'wiki') {
+      const v = resolveCompareRequest(sessions, r, effB);
+      if (!v) return;
+      if (v.kind === 'wiki') {
         if (!wikiNote) kind = 'wiki';
         return;
       }
-      kind = 'effort';
-      effModel = r.model;
-      effA = r.effort;
-      if (effB === r.effort || !effortChoices(sessions, r.model).some((c) => c.effort === effB)) effB = effortChoices(sessions, r.model).find((c) => c.effort !== r.effort)?.effort ?? r.effort;
+      if (v.kind === 'effort') {
+        kind = 'effort';
+        effModel = v.model;
+        effA = v.a;
+        effB = v.b;
+        return;
+      }
+      kind = 'model';
+      modelA = v.a;
+      modelB = v.b;
+      modelEffort = v.effort;
     });
   });
   // 既定の期間は開いたときの最後の日から決める(選び直した期間を、集計の更新で上書きしない)

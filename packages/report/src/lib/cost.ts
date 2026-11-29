@@ -77,8 +77,8 @@ export interface CostPerHour {
   usd: number;
   /** usd ÷ hours。セッションが下限に届かない・推定人手工数が 0 なら null */
   perHour: number | null;
-  /** 出さない理由(few: 下限に届かない、none: 該当なし・推定人手工数が 0)。出すときは null */
-  why: 'few' | 'none' | null;
+  /** 出さない理由(few: 下限に届かない、none: 該当なし、zero: 推定人手工数の合計が 0 時間)。出すときは null */
+  why: 'few' | 'none' | 'zero' | null;
   /** 出す下限(COMPARE_MIN_SESSIONS) */
   min: number;
 }
@@ -104,20 +104,37 @@ export function costPerHumanHour<T extends CostSession & Pick<SessionSummary, 'j
   const min = COMPARE_MIN_SESSIONS;
   if (n === 0) return { sessions: n, hours, usd, perHour: null, why: 'none', min };
   if (n < min) return { sessions: n, hours, usd, perHour: null, why: 'few', min };
-  if (hours <= 0) return { sessions: n, hours, usd, perHour: null, why: 'none', min };
+  if (hours <= 0) return { sessions: n, hours, usd, perHour: null, why: 'zero', min };
   return { sessions: n, hours, usd, perHour: usd / hours, why: null, min };
 }
 
 /**
+ * 推定人手 1 時間あたりの費用を出さないときの理由の 1 文(「。」は付けない)。出すときは、何で割ったかの 1 文。
+ * scope は母集団の言い方(「比の母集団(推定と実働の記録の両方がある 12 セッション)」など)
+ */
+export function perHourText(p: CostPerHour, scope: string, int: (n: number) => string): string {
+  if (p.why === 'none') return `${scope}に、推定人手工数と AIU の記録の両方があるセッションが無いので出していません`;
+  if (p.why === 'few') return `${scope}のうち、推定人手工数と AIU の記録の両方があるセッションが ${int(p.sessions)} 件で、下限 ${int(p.min)} 件に届かないので出していません`;
+  if (p.why === 'zero') return `${scope}のうち、推定人手工数と AIU の記録の両方がある ${int(p.sessions)} セッションの推定人手工数の合計が 0 時間なので出していません`;
+  return `${scope}のうち、推定人手工数と AIU の記録の両方がある ${int(p.sessions)} セッションの、費用 ÷ 推定人手工数`;
+}
+
+/** 費用の記録が一部だけか(AIU の記録が無いセッションがある。額は実際より少なく出る) */
+export const costPartial = (t: Pick<CostTally, 'sessions' | 'withAiu'>): boolean => t.withAiu < t.sessions;
+
+/** 費用の記録が一部だけのときの注意の言葉 */
+export const COST_PARTIAL_TEXT = '記録が一部だけなので、実際より少なく出ます';
+
+/**
  * 「推定人手工数 ÷ AI の実働」の比の母集団と同じセッション(合計に入れる推定と、実働の記録の両方があるもの。集計の ratioBase と同じ決め方)。
- * セッションが主役のときの費用は、このセッションの AIU で数える
+ * セッションが主役のときの「推定人手 1 時間あたりの AI の費用」は、このセッションで数える(費用の主の額は、表示中のセッション全体の AIU)
  */
 export function ratioBaseSessions<T extends Pick<SessionSummary, 'judgment' | 'activeMs'>>(sessions: readonly T[]): T[] {
   return sessions.filter((s) => s.judgment?.hours != null && !isLowConfidence(s.judgment) && s.activeMs != null);
 }
 
-/** 費用の記録の内訳の 1 文(「AIU の記録あり k / n セッション」と、premium request だけのもの) */
+/** 費用の記録の内訳の 1 文(「AIU の記録がある k / n セッション分」と、premium request だけのもの) */
 export function costRecordText(t: Pick<CostTally, 'sessions' | 'withAiu' | 'premiumOnly'>, int: (n: number) => string): string {
   const pr = t.premiumOnly > 0 ? `。premium request だけの ${int(t.premiumOnly)} セッションは金額にしていません` : '';
-  return `AIU の記録あり ${int(t.withAiu)} / ${int(t.sessions)} セッション${pr}`;
+  return `AIU の記録がある ${int(t.withAiu)} / ${int(t.sessions)} セッション分${pr}`;
 }

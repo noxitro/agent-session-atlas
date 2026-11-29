@@ -2,14 +2,14 @@
 // 費用(lib/cost.ts)・主な工程(lib/main-phase.ts)・工程ごとの行(lib/phase-value.ts)・設定の群(lib/setting-groups.ts)・タスク単位(lib/task-effect.ts)・残存の要約(lib/retention.ts の keptSummary)。
 // 数字はどれも架空の値
 import { describe, expect, it } from 'vitest';
-import { COMPARE_MIN_SESSIONS, COMPARE_MIN_TURNS } from '../src/lib/compare.ts';
-import { costPerHumanHour, costRecordText, costTally, ratioBaseSessions, USD_PER_AIU, usdText } from '../src/lib/cost.ts';
+import { COMPARE_MIN_SESSIONS, COMPARE_MIN_TURNS, resolveCompareRequest } from '../src/lib/compare.ts';
+import { COST_PARTIAL_TEXT, costPartial, costPerHumanHour, costRecordText, costTally, perHourText, ratioBaseSessions, USD_PER_AIU, usdText } from '../src/lib/cost.ts';
 import { int } from '../src/lib/format.ts';
-import { mainPhaseCounts, mainPhaseOf } from '../src/lib/main-phase.ts';
+import { mainPhaseCounts, mainPhaseOf, outOfRangeTurns } from '../src/lib/main-phase.ts';
 import { phaseValue, usualPhaseRows } from '../src/lib/phase-value.ts';
 import { keptSummary, RETENTION_MIN_SESSIONS, type RetentionItem } from '../src/lib/retention.ts';
-import { SETTING_NAMES_MAX, settingTable, usedNames, wikiAnswer } from '../src/lib/setting-groups.ts';
-import { comparableShare, effectCost, taskEffectState, taskQuality, taskRetention } from '../src/lib/task-effect.ts';
+import { diffVerdict, diffVerdictText, groupStats, rowHasValue, SETTING_NAMES_MAX, settingTable, splitFolded, usedNames, wikiAnswer } from '../src/lib/setting-groups.ts';
+import { comparableShare, effectCost, taskEffectState, taskQuality, taskRangeWhyText, taskRatio, taskRatioScopeText, taskRetention } from '../src/lib/task-effect.ts';
 import type { TurnTuple } from '../src/lib/turns.ts';
 import type { SessionSummary, TaskRow, TasksReport } from '../src/lib/types.ts';
 import { VERDICT_RATE_MIN_TURNS, verdictAggregate, type VerdictTuple } from '../src/lib/verdicts.ts';
@@ -66,7 +66,11 @@ describe('AI の費用(定価換算の目安)', () => {
     const t = costTally([session('a', { nano: 300 * NANO }), session('b', { nano: 200 * NANO }), session('c', { premium: 3 }), session('d')]);
     expect(t).toMatchObject({ sessions: 4, withAiu: 2, premiumOnly: 1, noRecord: 1, aiu: 500 });
     expect(t.usd).toBeCloseTo(5);
-    expect(costRecordText(t, int)).toBe('AIU の記録あり 2 / 4 セッション。premium request だけの 1 セッションは金額にしていません');
+    expect(costRecordText(t, int)).toBe('AIU の記録がある 2 / 4 セッション分。premium request だけの 1 セッションは金額にしていません');
+    // 記録が一部だけなら注意(額は実際より少なく出る)
+    expect(costPartial(t)).toBe(true);
+    expect(costPartial(costTally([session('a', { nano: NANO })]))).toBe(false);
+    expect(COST_PARTIAL_TEXT).toBe('記録が一部だけなので、実際より少なく出ます');
     // 足したセッションが無ければ金額は無い(0 ドルと書かない)
     expect(costTally([session('c', { premium: 1 })]).usd).toBeNull();
   });
@@ -90,6 +94,15 @@ describe('AI の費用(定価換算の目安)', () => {
     expect(costPerHumanHour([session('x', { nano: NANO })])).toMatchObject({ perHour: null, why: 'none' });
   });
 
+  it('推定人手工数の合計が 0 時間なら、「両方があるセッションが無い」ではなく 0 時間だと書く', () => {
+    const min = COMPARE_MIN_SESSIONS;
+    const zero = costPerHumanHour(times(min, (i) => session(`z${i}`, { nano: NANO, hours: 0 })));
+    expect(zero).toMatchObject({ perHour: null, why: 'zero', sessions: min });
+    const scope = '比の母集団(推定と実働の記録の両方がある 9 セッション)';
+    expect(perHourText(zero, scope, int)).toBe(`${scope}のうち、推定人手工数と AIU の記録の両方がある ${min} セッションの推定人手工数の合計が 0 時間なので出していません`);
+    expect(perHourText(costPerHumanHour([]), scope, int)).toBe(`${scope}に、推定人手工数と AIU の記録の両方があるセッションが無いので出していません`);
+  });
+
   it('セッションが主役のときの母集団は、比と同じ(合計に入れる推定と実働の記録の両方がある)セッション', () => {
     const xs = [session('a', { hours: 2 }), session('b', { hours: 2, activeMs: null }), session('c', { hours: 2, confidence: 0.1 }), session('d')];
     expect(ratioBaseSessions(xs).map((s) => s.id)).toEqual(['a']);
@@ -108,6 +121,21 @@ describe('主な工程', () => {
     const c = mainPhaseCounts([{ turnRows: [turn('verify', 5)] }, { turnRows: [] }, {}]);
     expect(c.byPhase.verify).toBe(1);
     expect(c.none).toBe(2);
+  });
+  it('工程の番号が範囲外の依頼は、主な工程にも「どこで効くか」にも入れず(調査に入れない)、捨てた数を数える', () => {
+    const bad = (activeMs: number): TurnTuple => [99, 0, null, activeMs, 1, 0, 0, 0, 0, 0, 0, 0, 10 * NANO, 0, 0];
+    const neg = (activeMs: number): TurnTuple => [-1, 0, null, activeMs, 1, 0, 0, 0, 0, 0, 0, 0, null, 0, 0];
+    const rows = [bad(100 * H), neg(50 * H), turn('verify', H)];
+    expect(mainPhaseOf(rows)).toBe('verify');
+    expect(outOfRangeTurns([{ turnRows: rows }])).toBe(2);
+    const pv = phaseValue([{ turns: rows.length, turnRows: rows }]);
+    expect(pv.dropped).toBe(2);
+    expect(pv.rows.map((r) => r.phase)).toEqual(['verify']);
+    expect(pv.total.turns).toBe(1);
+    expect(pv.total.activeMs).toBe(H);
+    expect(pv.total.aiuTurns).toBe(0);
+    // 全部が範囲外のセッションは、工程の行を作らない
+    expect(phaseValue([{ turns: 1, turnRows: [bad(H)] }]).rows).toEqual([]);
   });
 });
 
@@ -164,12 +192,57 @@ describe('何が効くか(設定の群)', () => {
     // 差はこの群 − ほかの群すべて(ほかの採点できたセッションは b の群だけ)
     expect(a.diff!.d).toBeCloseTo(1 - (min - 1) / min);
     expect(a.diff!.ci).not.toBeNull();
-    expect(a.compare).toEqual({ kind: 'effort', model: 'm-a', effort: 'high' });
+    // m-a には強度が 1 つ(high)しか無いので、推論強度どうしではなくモデルどうしで開く(A と B が同じにならない)
+    expect(a.compare).toEqual({ kind: 'model', a: 'm-a', b: 'm-b', effort: '' });
     // 件数が下限に届かない群は割合も差も出さない
     const mix = t.rows[2];
     expect(mix.stats.noRework.rate).toBeNull();
     expect(mix.diff).toBeNull();
     expect(mix.compare).toBeNull();
+    // 値が 1 つも出ない群(混在・記録なし)は畳む
+    const parts = splitFolded(t.rows, false);
+    expect(parts.shown.map((r) => r.label)).toEqual(['m-a · high', 'm-b · low']);
+    expect(parts.folded.map((r) => r.label)).toEqual(['混在', '記録なし']);
+    expect(rowHasValue(mix, true)).toBe(false);
+  });
+
+  it('群の「比べる」は A と B が違う組だけ: 強度が 2 つ以上あるモデルは推論強度どうし、1 つだけならモデルどうし、相手が無ければ出さない', () => {
+    const min = COMPARE_MIN_SESSIONS;
+    const xs = [...times(min, (i) => session(`a${i}`, effort('m-a', 'high'))), ...times(min, (i) => session(`b${i}`, effort('m-b', 'high'))), ...times(min, (i) => session(`c${i}`, effort('m-b', 'low')))];
+    const rows = settingTable(xs, 'model').rows;
+    const of = (label: string) => rows.find((r) => r.label === label)!.compare;
+    expect(of('m-b · high')).toEqual({ kind: 'effort', model: 'm-b', effort: 'high' });
+    expect(of('m-b · low')).toEqual({ kind: 'effort', model: 'm-b', effort: 'low' });
+    // m-a は high だけ。同じ強度のある m-b とモデルどうしで、強度は high
+    expect(of('m-a · high')).toEqual({ kind: 'model', a: 'm-a', b: 'm-b', effort: 'high' });
+    // モデルも強度も 1 つしか無ければ「比べる」を出さない
+    expect(settingTable(xs.slice(0, min), 'model').rows[0].compare).toBeNull();
+    // 「比べる」の側でも、A と B が同じになる選び方にはしない
+    const cs = xs as unknown as Parameters<typeof resolveCompareRequest>[0];
+    expect(resolveCompareRequest(cs, { kind: 'effort', model: 'm-b', effort: 'high' }, 'high')).toEqual({ kind: 'effort', model: 'm-b', a: 'high', b: 'low' });
+    expect(resolveCompareRequest(cs, { kind: 'effort', model: 'm-a', effort: 'high' }, 'high')).toEqual({ kind: 'model', a: 'm-a', b: 'm-b', effort: 'high' });
+    expect(resolveCompareRequest(cs, { kind: 'model', a: 'm-a', b: 'm-a', effort: 'high' })).toEqual({ kind: 'model', a: 'm-a', b: 'm-b', effort: 'high' });
+    const one = xs.slice(0, min) as unknown as Parameters<typeof resolveCompareRequest>[0];
+    expect(resolveCompareRequest(one, { kind: 'effort', model: 'm-a', effort: 'high' })).toBeNull();
+    for (const r of [resolveCompareRequest(cs, { kind: 'effort', model: 'm-a', effort: 'high' }), resolveCompareRequest(cs, { kind: 'effort', model: 'm-b', effort: 'low' }, 'low')]) {
+      expect(r && r.kind !== 'wiki' && r.a !== r.b).toBe(true);
+    }
+  });
+
+  it('群の値に AI の変更の残存を持たない(残存は「比べる」で条件をそろえて比べる)', () => {
+    const s = groupStats([session('a')]);
+    expect('retention' in s).toBe(false);
+    for (const r of settingTable([session('a')], 'model').rows) expect('retention' in r.stats).toBe(false);
+  });
+
+  it('「使った / 使わなかった」の組は割らずに畳む(2 行とも値が出ないときだけ)', () => {
+    const min = COMPARE_MIN_SESSIONS;
+    const xs = times(min * 2, (i) => session(`s${i}`, { skills: { all: [1, 0, 0] }, turnRows: reworkRows(true) }));
+    const t = settingTable(xs, 'skill');
+    // 使わなかった側は 0 件で値が無いが、使った側に値があるので組ごと表に残す
+    const parts = splitFolded(t.rows, false);
+    expect(parts.shown.map((r) => r.side)).toEqual(['used', 'unused']);
+    expect(parts.folded).toEqual([]);
   });
 
   it('skill・agent・MCP は、使ったセッションが下限以上の名前ごとに「使った / 使わなかった」の 2 行(上位の数まで)', () => {
@@ -203,19 +276,96 @@ describe('何が効くか(設定の群)', () => {
     expect(w.diff!.d).toBeCloseTo(2 / min);
     expect(w.pages).toMatchObject({ yes: 5, no: 1, rate: 5 / 6 });
     expect(w.effects).toEqual({ judged: 4, helped: 2, none: 1, hurt: 1 });
+    // 大きな字の横に出す、差があるかの読み(差の幅から決める)
+    expect(w.verdict).toBe(diffVerdict(w.diff));
+    expect(wikiAnswer(xs.slice(0, 2), ['a.md', 'b.md']).verdict).toBe('few');
+  });
+
+  it('差があるかの 1 文: 幅が 0 をまたげば「差があるとは言えません」、またがなければ「差があります」と相関の断り', () => {
+    const min = COMPARE_MIN_SESSIONS;
+    expect(diffVerdict(null)).toBe('few');
+    expect(diffVerdict({ d: 0.1, ci: null })).toBe('noCi');
+    expect(diffVerdict({ d: 0.08, ci: [-0.1, 0.2] })).toBe('none');
+    expect(diffVerdict({ d: 0.2, ci: [0.05, 0.3] })).toBe('diff');
+    expect(diffVerdict({ d: -0.2, ci: [-0.3, -0.05] })).toBe('diff');
+    expect(diffVerdictText('none', min)).toBe('差があるとは言えません(幅が 0 をまたぐ)');
+    expect(diffVerdictText('diff', min)).toBe('差があります(幅が 0 をまたがない)。相関で、原因とは限りません');
+    expect(diffVerdictText('few', min)).toContain(`${min} 件に届かない`);
   });
 });
 
 describe('タスク単位(効いているか)', () => {
-  const row = (id: string, comparable: boolean, verdicts: TaskRow['verdicts'] = null): TaskRow => ({ id, comparable, verdicts }) as unknown as TaskRow;
+  const row = (id: string, comparable: boolean, verdicts: TaskRow['verdicts'] = null, o: Partial<TaskRow> = {}): TaskRow => ({ id, comparable, verdicts, humanHours: 0, aiActiveMs: 0, ...o }) as unknown as TaskRow;
   const report = (items: TaskRow[], links: TasksReport['links'], s: Partial<TasksReport['summary']> = {}): TasksReport =>
-    ({ items, links, summary: { tasks: items.length, included: items.filter((t) => t.comparable).length, ratioMin: 2, ratio: 3, verdictMin: VERDICT_RATE_MIN_TURNS, ...s } }) as unknown as TasksReport;
+    ({ items, links, summary: { tasks: items.length, included: items.filter((t) => t.comparable).length, ratioMin: 2, ratio: 3, verdictMin: VERDICT_RATE_MIN_TURNS, workMs: 100 * H, ...s } }) as unknown as TasksReport;
+  const link = (counted: string[]): TasksReport['links'][string] => ({ taskIds: counted, countedTaskIds: counted, source: 'manual', reason: '' });
 
-  it('比べられる完了タスクが下限以上で比があるときだけタスク単位。届かなければ件数と理由', () => {
+  /**
+   * 比べられる完了タスク T1・T2・T3 と、比べないタスク T4。
+   * a(T1 だけ。推定 4 時間、実働 1 時間)・b(T1 と T2 に等分。推定 6 時間、実働 2 時間)・c(T3。実働の記録なし)・d(T2。確信度の低い推定、実働 1 時間)。
+   * タスクの値(集計の humanHours・aiActiveMs)は、Rust の決まり(等分・確信度の低い推定は入れない・実働の記録なしは 0)で足したもの
+   */
+  const fixture = () => {
+    const tasks = report(
+      [
+        row('T1', true, null, { humanHours: 4 + 3, aiActiveMs: H + H }),
+        row('T2', true, null, { humanHours: 3, aiActiveMs: H + H }),
+        row('T3', true, null, { humanHours: 2, aiActiveMs: 0 }),
+        row('T4', false, null, { humanHours: 50, aiActiveMs: 10 * H }),
+      ],
+      { a: link(['T1']), b: link(['T1', 'T2']), c: link(['T3']), d: link(['T2']), e: link(['T4']) },
+    );
+    const all = [
+      session('a', { hours: 4, activeMs: H, nano: 100 * NANO }),
+      session('b', { hours: 6, activeMs: 2 * H, nano: 100 * NANO }),
+      session('c', { hours: 2, activeMs: null, nano: 100 * NANO }),
+      session('d', { hours: 10, confidence: 0.1, activeMs: H, nano: 100 * NANO }),
+      session('e', { hours: 50, activeMs: 10 * H, nano: 100 * NANO }),
+    ];
+    return { tasks, all };
+  };
+
+  it('主役の比は、比べられる完了タスクのうち実働の記録があるタスク(K)の推定人手工数 ÷ AI の実働。幅は等分で足し、確信度の低い推定は入れない', () => {
+    const { tasks, all } = fixture();
+    const r = taskRatio(tasks, all);
+    // T3 は紐づいたセッション c に実働の記録が無いので入れない(N = 3、K = 2)
+    expect(r).toMatchObject({ included: 3, base: 2, hours: 10, activeMs: 4 * H, rangeWhy: null });
+    expect([...r.baseIds].sort()).toEqual(['T1', 'T2']);
+    // 幅: a(2〜8)+ b の半分ずつ(1.5〜6)を T1 と T2 に、d は確信度が低いので入れない
+    expect(r.low).toBeCloseTo(2 + 1.5 + 1.5);
+    expect(r.high).toBeCloseTo(8 + 6 + 6);
+    const st = taskEffectState(tasks, all);
+    expect(st.mode).toBe('tasks');
+    if (st.mode !== 'tasks') throw new Error('タスク単位になっていません');
+    expect(st.ratio).toBeCloseTo(10 / 4);
+    expect(st.range!.low).toBeCloseTo(5 / 4);
+    expect(st.range!.high).toBeCloseTo(20 / 4);
+    // N と K の言い分け(セッション単位の文と同じ形)
+    expect(taskRatioScopeText(st)).toBe('実働の記録がある 2 件で比べています(比べられる完了タスク 3 件のうち。紐づいたセッションのどれかに実働の記録が無いタスクは除外。紐づいたタスクは 4 件)。');
+    // K = N なら summary と同じ母集団(紐づいたタスクの件数つき)
+    expect(taskRatioScopeText({ included: 3, base: 3, linked: 5 })).toBe('比べられる完了タスク 3 件の合計どうしで比べています(紐づいたタスク 5 件のうち)。');
+  });
+
+  it('K が下限に届かなければセッション単位に戻し、理由を分ける。比べられる完了タスクが下限に届かないとき・実働が 0 のときも', () => {
+    const { tasks, all } = fixture();
     expect(taskEffectState(null)).toMatchObject({ mode: 'sessions', why: 'none' });
-    expect(taskEffectState(report([row('T1', true), row('T2', true)], {}))).toMatchObject({ mode: 'tasks', included: 2, ratio: 3 });
-    expect(taskEffectState(report([row('T1', true), row('T2', false)], {}))).toMatchObject({ mode: 'sessions', why: 'few', included: 1, min: 2 });
-    expect(taskEffectState(report([row('T1', true), row('T2', true)], {}, { ratio: null }))).toMatchObject({ mode: 'sessions', why: 'noRatio' });
+    expect(taskEffectState({ ...tasks, summary: { ...tasks.summary, ratioMin: 3 } }, all)).toMatchObject({ mode: 'sessions', why: 'fewActive', included: 3, base: 2, min: 3 });
+    expect(taskEffectState({ ...tasks, summary: { ...tasks.summary, ratioMin: 4 } }, all)).toMatchObject({ mode: 'sessions', why: 'few', included: 3 });
+    const zero = report([row('T1', true), row('T2', true)], { a: link(['T1']), b: link(['T2']) });
+    expect(taskEffectState(zero, [session('a', { hours: 1 }), session('b', { hours: 1 })])).toMatchObject({ mode: 'sessions', why: 'noRatio' });
+    // 所要で割った比(summary.ratio)は主役の比に使わない: 所要の比が無くても主役は出る
+    expect(taskEffectState({ ...tasks, summary: { ...tasks.summary, ratio: null } }, all).mode).toBe('tasks');
+  });
+
+  it('セッションの推定がタスクの集計と合わない・幅の記録が無い推定があるときは、幅を出さず理由を書く', () => {
+    const { tasks, all } = fixture();
+    const off = { ...tasks, items: tasks.items.map((t) => (t.id === 'T1' ? { ...t, humanHours: 99 } : t)) };
+    expect(taskRatio(off, all)).toMatchObject({ rangeWhy: 'mismatch', low: null, high: null });
+    const noRange = all.map((s) => (s.id === 'a' ? { ...s, judgment: { ...s.judgment!, low: null } } : s));
+    expect(taskRatio(tasks, noRange)).toMatchObject({ rangeWhy: 'noRange', low: null });
+    const st = taskEffectState(off, all);
+    expect(st.mode === 'tasks' && st.range).toBe(null);
+    expect(taskRangeWhyText('mismatch')).toContain('幅は出していません');
   });
 
   it('費用は比べられるタスクに紐づいたセッションの AIU を、工数を数えるタスクの数で等分して足す(絞り込みに従わない)', () => {
@@ -229,23 +379,56 @@ describe('タスク単位(効いているか)', () => {
     const all = [session('a', { nano: 100 * NANO, hours: 4 }), session('b', { nano: 100 * NANO, hours: 4 }), session('c', { nano: 100 * NANO, hours: 4 }), session('d', { premium: 2 }), session('e', { nano: NANO })];
     const share = comparableShare(tasks);
     expect(all.map(share)).toEqual([1, 0.5, 0, 1, 0]);
-    const cost = effectCost(taskEffectState(tasks), [], all, tasks);
+
+    // タスクが主役: 主の額は比べられる完了タスクに紐づいたセッションの等分、1 時間あたりは比の母集団(K のタスク)の等分
+    const f = fixture();
+    const st = taskEffectState(f.tasks, f.all);
+    const cost = effectCost(st, [], f.all, f.tasks);
     expect(cost.mode).toBe('tasks');
-    expect(cost.tally).toMatchObject({ sessions: 3, withAiu: 2, premiumOnly: 1 });
-    expect(cost.tally.aiu).toBeCloseTo(150);
-    // 推定と AIU の両方がある 2 セッションは下限に届かない
-    expect(cost.perHour.why).toBe('few');
-    // セッションが主役のときは、表示中のうち比の母集団
-    const s = effectCost({ mode: 'sessions', why: 'none', included: 0, linked: 0, min: 0 }, [all[0], all[4]], all, null);
-    expect(s.tally.sessions).toBe(1);
+    expect(cost.tally).toMatchObject({ sessions: 4, withAiu: 4, premiumOnly: 0 });
+    expect(cost.tally.aiu).toBeCloseTo(400);
+    expect(cost.base).toBe(2);
+    // K のタスクに数え、推定(確信度の低い d を除く)と AIU の両方がある a と b の 2 セッションは下限に届かない
+    expect(cost.perHour).toMatchObject({ why: 'few', sessions: 2 });
   });
 
-  it('品質は比べられる完了タスクの判定の合計(直し + 不採用 ÷ 判定できた作業の依頼)。下限に届かなければ割合を出さない', () => {
+  it('セッションが主役のとき、費用の主の額は表示中のセッション全体の AIU(未判定でも出る)。1 時間あたりは比の母集団で数える', () => {
+    const sessionsState = taskEffectState(null);
+    const shown = [session('a', { nano: 100 * NANO, hours: 4 }), session('x', { nano: 50 * NANO }), session('p', { premium: 2 })];
+    const s = effectCost(sessionsState, shown, shown, null);
+    expect(s.tally).toMatchObject({ sessions: 3, withAiu: 2, premiumOnly: 1 });
+    expect(s.tally.usd).toBeCloseTo(1.5);
+    expect(costPartial(s.tally)).toBe(true);
+    expect(s.base).toBe(1);
+    expect(s.perHour).toMatchObject({ why: 'few', sessions: 1 });
+    // 未判定: 比の母集団は無いが、主の額は記録のある全体から出る(「記録なし」にしない)
+    const unjudged = [session('u1', { nano: 100 * NANO }), session('u2', { nano: 100 * NANO })];
+    const u = effectCost(sessionsState, unjudged, unjudged, null);
+    expect(u.tally.usd).toBeCloseTo(2);
+    expect(costPartial(u.tally)).toBe(false);
+    expect(u.perHour.why).toBe('none');
+    expect(u.base).toBe(0);
+  });
+
+  it('成果の扱い(LLM の判定)は、比べられる完了タスクに紐づいたセッションごとに 1 回だけ数える(いくつかのタスクに紐づいても重ねない)', () => {
+    const vt = (turn: number, outcome: (typeof OUTCOMES)[number]): VerdictTuple => [turn, 0, OUTCOMES.indexOf(outcome), null, -1, 80];
+    // タスクごとの判定(Rust の extras。等分せずに数える)は、b を T1 と T2 の両方に入れている。画面はこれを足さない
     const v = (fix: number, rejected: number, workDecided: number) => ({ judged: workDecided, workDecided, questionDecided: 0, fix, rejected, offTarget: 0, fixRate: null, rejectedRate: null, offTargetRate: null });
-    const q = taskQuality(report([row('T1', true, v(1, 1, 4)), row('T2', true, v(1, 0, 4)), row('T3', false, v(9, 9, 9))], {}));
-    expect(q).toMatchObject({ tasks: 2, fix: 2, rejected: 1, workDecided: 8 });
-    expect(q.rate).toBeCloseTo(3 / 8);
-    expect(taskQuality(report([row('T1', true, v(1, 0, VERDICT_RATE_MIN_TURNS - 1))], {})).rate).toBeNull();
+    const tasks = report([row('T1', true, v(2, 0, 6)), row('T2', true, v(1, 0, 4)), row('T3', false, v(9, 9, 9))], { a: link(['T1']), b: link(['T1', 'T2']), c: link(['T3']) });
+    const all = [
+      session('a', { turnVerdicts: [vt(1, 'fix_content'), vt(2, 'as_is')] }),
+      session('b', { turnVerdicts: [vt(1, 'fix_style'), vt(2, 'as_is'), vt(3, 'as_is'), vt(4, 'rejected')] }),
+      session('c', { turnVerdicts: [vt(1, 'rejected'), vt(2, 'rejected')] }),
+    ];
+    const q = taskQuality(tasks, all);
+    // a と b を 1 回ずつ: 判定できた作業の依頼 6、直し 2(中身 1・体裁 1)、不採用 1。比べない T3 の c は入れない
+    expect(q).toMatchObject({ sessions: 2, judgedSessions: 2, workDecided: 6, fix: 2, rejected: 1 });
+    expect(q.rate).toBeCloseTo(3 / 6);
+    // 重ねて足すと分母が 10 になり下限を越えてしまうが、1 回ずつなら下限に届かない
+    const few = taskQuality({ ...tasks, summary: { ...tasks.summary, verdictMin: 7 } }, all);
+    expect(few.workDecided).toBe(6);
+    expect(few.rate).toBeNull();
+    expect(taskQuality(tasks, all.slice(0, 1)).rate).toBeNull();
   });
 
   it('残存は比べられるタスクに紐づいたセッションで、照合できたセッションが下限に届かなければ割合を出さない', () => {

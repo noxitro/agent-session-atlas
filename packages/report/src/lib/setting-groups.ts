@@ -1,7 +1,8 @@
 // 概況の「何が効くか」: 設定(モデルと推論強度・llm-wiki の参照・skill・agent・MCP サーバー)の群ごとに、セッション単位の値を並べる。
-// どの値も既存の計算(compare.ts の手戻りのないセッションと Newcombe の幅・effort-ratio.ts の比・verdicts.ts の採用率・retention.ts の残存)を使う。
+// どの値も既存の計算(compare.ts の手戻りのないセッションと Newcombe の幅・effort-ratio.ts の比・verdicts.ts の採用率)を使う。
 // 群の差は相関で、条件(期間・作業の中身・人)の違いが原因とは限らない(画面にそう書く)。人の軸は作らない(人の評価に使わない)。
-// LLM の判定(採用率・wiki の見立て)と記録(手戻り・残存)は別の列・欄に置き、1 つの点数にしない
+// LLM の判定(採用率・wiki の見立て)と記録(手戻り)は別の列・欄に置き、1 つの点数にしない。
+// AI の変更の残存は群どうしで並べない(比べる版と日数をそろえ、照合不可の理由と開始時の基準の記録 / 推定を分けて出す決まりは、「比べる」の節が満たす)
 import { bucket } from './aggregate.ts';
 import { COMPARE_MIN_SESSIONS, compareSide, newcombeDiff, reworkOfTurns } from './compare.ts';
 import { costTally } from './cost.ts';
@@ -9,7 +10,6 @@ import { effortRatioRange, gatedEffortRatio, type GatedRatio } from './effort-ra
 import { effortLabel } from './exec-labels.ts';
 import { modelLabel } from './format.ts';
 import { mainEffortOf } from './main-effort.ts';
-import { keptSummary, type KeptSummary } from './retention.ts';
 import type { SessionSummary } from './types.ts';
 import { bucketVerdictView, VERDICT_RATE_MIN_TURNS } from './verdicts.ts';
 import { wikiPageTable, wikiReferenced } from './wiki.ts';
@@ -37,8 +37,6 @@ export interface GroupStats {
   ratioSessions: number;
   /** 依頼の採用率(LLM の判定。そのまま採用 ÷ 判定できた作業の依頼。分母が VERDICT_RATE_MIN_TURNS に届かなければ null) */
   adopt: { workDecided: number; rate: number | null };
-  /** AI の変更の残存(まとまりの単位) */
-  retention: KeptSummary;
 }
 
 export function groupStats(list: readonly SessionSummary[]): GroupStats {
@@ -59,7 +57,6 @@ export function groupStats(list: readonly SessionSummary[]): GroupStats {
     range: ratio.ratio != null ? effortRatioRange(b) : null,
     ratioSessions: b.ratioBase.sessions,
     adopt: { workDecided: b.turnVerdicts.workDecided, rate: v.adoptRate },
-    retention: keptSummary(list),
   };
 }
 
@@ -88,8 +85,36 @@ function shareDiff(g: GroupStats['noRework'], other: GroupStats['noRework']): Sh
   return { d: g.clean / g.scored - other.clean / other.scored, ci: newcombeDiff(other.clean, other.scored, g.clean, g.scored) };
 }
 
-/** 「比べる」に渡す条件(その群を、期間をそろえて差の幅を見るための並べ方)。並べ方の無い軸は null */
-export type ComparePreset = { kind: 'effort'; model: string; effort: string } | { kind: 'wiki' } | null;
+/** 幅が 0 をまたぐか(下の端が負で上の端が正。用語の説明の「差の幅」と同じ決まり) */
+export const crossesZero = (ci: readonly [number, number]): boolean => ci[0] < 0 && ci[1] > 0;
+
+/**
+ * 差があるかの読み: few = どちらかの件数が下限に届かず差を出していない、noCi = 差はあるが幅を出せない、
+ * none = 幅が 0 をまたぐ(差があるとは言えない)、diff = 幅が 0 をまたがない(差がある。相関)
+ */
+export type DiffVerdict = 'few' | 'noCi' | 'none' | 'diff';
+
+export function diffVerdict(d: ShareDiff | null | undefined): DiffVerdict {
+  if (!d) return 'few';
+  if (!d.ci) return 'noCi';
+  return crossesZero(d.ci) ? 'none' : 'diff';
+}
+
+/** 差があるかの 1 文(llm-wiki の答えの大きな字の横に出す) */
+export function diffVerdictText(v: DiffVerdict, min: number): string {
+  if (v === 'few') return `差は出していません(どちらかの採点できたセッションが ${min} 件に届かない)`;
+  if (v === 'noCi') return '差の幅を出せないので、差があるかは言えません';
+  if (v === 'none') return '差があるとは言えません(幅が 0 をまたぐ)';
+  return '差があります(幅が 0 をまたがない)。相関で、原因とは限りません';
+}
+
+/**
+ * 「比べる」に渡す条件(その群を、期間をそろえて差の幅を見るための並べ方)。並べ方の無い軸は null。
+ * effort: そのモデルの推論強度どうし(そのモデルに強度が 2 つ以上あるときだけ)。
+ * model: モデルどうし(強度が 1 つしか無いモデルの群。A はその群のモデル、B はほかのモデル。effort は B にも同じ強度があればその強度、無ければ空 = すべて)。
+ * どちらも A と B が違うものになる組だけ作る
+ */
+export type ComparePreset = { kind: 'effort'; model: string; effort: string } | { kind: 'model'; a: string; b: string; effort: string } | { kind: 'wiki' } | null;
 
 export interface SettingRow {
   key: string;
@@ -182,15 +207,61 @@ function modelTable(pool: readonly SessionSummary[]): SettingTable {
   const rank = { decided: 0, mixed: 1, none: 2 } as const;
   const list = [...groups.values()].sort((a, b) => rank[a.kind] - rank[b.kind] || b.list.length - a.list.length || a.label.localeCompare(b.label));
   const all = noReworkOf(pool);
+  const decided = list.filter((g) => g.kind === 'decided');
   const rows = list.map((g): SettingRow => {
     const stats = groupStats(g.list);
     // ほかの群すべて = 母集団 − この群(手戻りの数は足し引きできる)
     const scored = all.scored - stats.noRework.scored;
     const clean = all.clean - stats.noRework.clean;
     const rest = { scored, clean, rate: scored >= COMPARE_MIN_SESSIONS ? clean / scored : null };
-    return { key: g.key, label: g.label, kind: g.kind, stats, diff: shareDiff(stats.noRework, rest), compare: g.kind === 'decided' ? { kind: 'effort', model: g.model!, effort: g.effort! } : null };
+    return { key: g.key, label: g.label, kind: g.kind, stats, diff: shareDiff(stats.noRework, rest), compare: g.kind === 'decided' ? modelPreset(g.model!, g.effort!, decided) : null };
   });
   return { axis: 'model', rows, empty: null, omitted: 0 };
+}
+
+/**
+ * モデルと強度の群から「比べる」を開く条件(A と B が違う組だけ)。そのモデルにほかの強度の群があれば推論強度どうし、
+ * 無ければモデルどうし(B は同じ強度の群があるモデルのうちセッションの多いもの、無ければほかのモデルのうち多いもの)。
+ * 比べる相手が無ければ null(「比べる」を出さない)。groups は決まった組の群(セッションの多い順)。
+ * 「比べる」の母集団(集計対象の全体)はこの絞り込みの母集団を含むので、ここで見つかった相手は「比べる」の選択肢にもある
+ */
+function modelPreset(model: string, effort: string, groups: readonly { model?: string; effort?: string; list: readonly unknown[] }[]): ComparePreset {
+  if (groups.some((g) => g.model === model && g.effort !== effort)) return { kind: 'effort', model, effort };
+  const same = groups.find((g) => g.model !== model && g.effort === effort);
+  if (same) return { kind: 'model', a: model, b: same.model!, effort };
+  // ほかのモデルの、強度によらないセッションの数の多い順
+  const n = new Map<string, number>();
+  for (const g of groups) if (g.model !== model) n.set(g.model!, (n.get(g.model!) ?? 0) + g.list.length);
+  const other = [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
+  return other ? { kind: 'model', a: model, b: other[0], effort: '' } : null;
+}
+
+/** 群の行に、表の列(手戻りなし・差・実働・費用・比・採用率)の値が 1 つでも出るか */
+export function rowHasValue(r: SettingRow, verdicts: boolean): boolean {
+  const s = r.stats;
+  return s.noRework.rate != null || r.diff != null || s.active.mean != null || s.cost.mean != null || s.ratio.ratio != null || (verdicts && s.adopt.rate != null);
+}
+
+/**
+ * 値が 1 つも出ない群を、表の下に畳む群に分ける。「使った / 使わなかった」の組は、2 行とも値が出ないときだけ組ごと畳む(組を割らない)。
+ * 並びは元のまま
+ */
+export function splitFolded(rows: readonly SettingRow[], verdicts: boolean): { shown: SettingRow[]; folded: SettingRow[] } {
+  const shown: SettingRow[] = [];
+  const folded: SettingRow[] = [];
+  // 組: skill・agent・MCP は名前ごと、llm-wiki は参照あり / なしの 2 行
+  const pairOf = (r: SettingRow): string | null => (r.side != null ? (r.name ?? '\0wiki') : null);
+  for (const r of rows) {
+    const name = pairOf(r);
+    if (name != null) {
+      const pair = rows.filter((x) => pairOf(x) === name);
+      if (pair[0] !== r) continue;
+      (pair.some((x) => rowHasValue(x, verdicts)) ? shown : folded).push(...pair);
+      continue;
+    }
+    (rowHasValue(r, verdicts) ? shown : folded).push(r);
+  }
+  return { shown, folded };
 }
 
 /**
@@ -202,6 +273,8 @@ export interface WikiAnswer {
   noref: GroupStats['noRework'] & { sessions: number };
   /** 参照あり − 参照なし(下限に届かなければ null) */
   diff: ShareDiff | null;
+  /** 差があるかの読み(大きな字の横に必ず 1 文で出す) */
+  verdict: DiffVerdict;
   /** ページ単位の見立て(ページ × 読んだセッションの延べ)。rate = yes ÷ (yes + no)。yes + no が下限に届かなければ null */
   pages: { yes: number; no: number; unknown: number; unjudged: number; rate: number | null };
   /** 参照したセッションの、セッション全体の判定の wiki の効果(−2〜+2)の分布。judged は値のあるセッションの数 */
@@ -228,5 +301,6 @@ export function wikiAnswer(pool: readonly SessionSummary[], pageNames: readonly 
     else if (e < 0) effects.hurt++;
     else effects.none++;
   }
-  return { ref: rr, noref: nr, diff: shareDiff(rr, nr), pages: { ...pages, rate: pages.yes + pages.no >= min ? pages.yes / (pages.yes + pages.no) : null }, effects, min };
+  const diff = shareDiff(rr, nr);
+  return { ref: rr, noref: nr, diff, verdict: diffVerdict(diff), pages: { ...pages, rate: pages.yes + pages.no >= min ? pages.yes / (pages.yes + pages.no) : null }, effects, min };
 }

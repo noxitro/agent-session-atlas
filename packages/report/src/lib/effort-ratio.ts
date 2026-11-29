@@ -73,18 +73,20 @@ export function ratioRangeText(r: { low: number; high: number } | null): string 
   return `幅${NB}約${NB}${ratioNum(r.low)}〜${ratioNum(r.high)}${NB}倍`;
 }
 
-type ScopeInput = Pick<Bucket, 'judgedSessions' | 'humanSessions' | 'ratioBase'>;
+type ScopeInput = Pick<Bucket, 'sessions' | 'judgedSessions' | 'humanSessions' | 'ratioBase'>;
 
 /**
- * どのセッションの比かの 1 文(「。」まで)。比の母集団(K)・合計に入れた推定(N)・判定済み(J。確信度の低い推定も含む)の違いを 1 文で言い分ける。
+ * どのセッションの比かの 1 文(「。」まで)。表示中のセッション(S)のうち、比の母集団(K)・合計に入れた推定(N)・判定済み(J。確信度の低い推定も含む)の違いを 1 文で言い分ける。
+ * 比に入れた件数の割合は件数で出す(表示中のうちどれだけで比べたかを、大きな数字の近くで読めるように)。
  * 「推定が覆う範囲」の帯の「判定済み」(J)とは別の数なので、言葉を分ける
  */
 export function ratioScopeText(b: ScopeInput): string {
   const k = b.ratioBase.sessions;
   const n = b.humanSessions;
   const low = b.judgedSessions - n;
-  if (k < n) return `実働の記録がある ${int(k)} 件で比べています(合計に入れた推定 ${int(n)} 件のうち${low > 0 ? `。判定済み ${int(b.judgedSessions)} 件から確信度の低い ${int(low)} 件を除いた数` : ''})。`;
-  return `合計に入れた推定 ${int(n)} 件で比べています${low > 0 ? `(判定済み ${int(b.judgedSessions)} 件のうち。確信度の低い ${int(low)} 件は除外)` : ''}。`;
+  const shown = `表示中 ${int(b.sessions)} セッションのうち、`;
+  if (k < n) return `${shown}実働の記録がある ${int(k)} 件(${percent(k, b.sessions)})で比べています(合計に入れた推定 ${int(n)} 件のうち${low > 0 ? `。判定済み ${int(b.judgedSessions)} 件から確信度の低い ${int(low)} 件を除いた数` : ''})。`;
+  return `${shown}合計に入れた推定 ${int(n)} 件(${percent(n, b.sessions)})で比べています${low > 0 ? `(判定済み ${int(b.judgedSessions)} 件のうち。確信度の低い ${int(low)} 件は除外)` : ''}。`;
 }
 
 /** 比を出さないときの 1 文(「。」まで)。出すときは空。件数は合計に入れた推定の数と、そのうち実働の記録がある数(推定が覆う範囲の「判定済み」とは別の数なので、言葉を分ける) */

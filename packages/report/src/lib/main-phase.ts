@@ -14,8 +14,8 @@ export function mainPhaseOf(rows: readonly TurnTuple[] | undefined | null): Phas
   const ms = PHASES.map(() => 0);
   const n = PHASES.map(() => 0);
   for (const x of rows) {
+    if (!inPhaseRange(x)) continue;
     const i = x[0];
-    if (i < 0 || i >= PHASES.length) continue;
     ms[i] += x[3] ?? 0;
     n[i]++;
   }
@@ -25,6 +25,16 @@ export function mainPhaseOf(rows: readonly TurnTuple[] | undefined | null): Phas
     if (best < 0 || ms[i] > ms[best] || (ms[i] === ms[best] && n[i] > n[best])) best = i;
   }
   return best < 0 ? null : PHASES[best];
+}
+
+/** 工程の番号が PHASES の範囲にある依頼か(範囲外の番号(別の版の記録・壊れた埋め込み)は、主な工程にも「どこで効くか」の件数にも入れない) */
+export const inPhaseRange = (x: Pick<TurnTuple, 0>): boolean => Number.isInteger(x[0]) && x[0] >= 0 && x[0] < PHASES.length;
+
+/** 工程の番号が範囲外で数えなかった依頼の数 */
+export function outOfRangeTurns(sessions: readonly { turnRows?: TurnTuple[] }[]): number {
+  let n = 0;
+  for (const s of sessions) for (const x of s.turnRows ?? []) if (!inPhaseRange(x)) n++;
+  return n;
 }
 
 /** 主な工程ごとのセッションの数(PHASES の順。決まらないセッションは none) */
