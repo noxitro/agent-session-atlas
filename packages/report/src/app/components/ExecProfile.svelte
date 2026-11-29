@@ -291,12 +291,12 @@
     padding: 6px 0 8px;
     font-size: 0.75rem;
   }
+  /* 節の中の目次のリンク。押せると分かるよう、下線を付けたアクセントの字(ほかのリンクと同じ形) */
   .subnav a {
     display: inline-flex;
     align-items: center;
     min-height: 24px;
-    color: var(--ink-2);
-    text-decoration: none;
+    color: var(--accent);
   }
   .subnav a:hover {
     color: var(--accent);

@@ -19,7 +19,8 @@ function btn(text,fn){var b=el('button','btn',text);b.type='button';b.addEventLi
 var empty=el('p','note memo-empty','メモはまだありません。');empty.hidden=true;sec.appendChild(empty);
 var problem=warnBox();sec.appendChild(problem);
 var actions=el('div','memo-actions'),open=btn('編集',begin);actions.hidden=true;actions.appendChild(open);sec.appendChild(actions);
-function stamp(s){if(!s)return '';var t=new Date(s);return isNaN(t)?'':'更新 '+t.toLocaleString('ja-JP')}
+// 更新日時は静的に描いた節(detail.rs の memo_section。format.rs の date_time)と同じ「2026-11-05 13:15」の形(ローカル時刻、分まで)
+function stamp(s){if(!s)return '';var t=new Date(s);if(isNaN(t))return '';var p=function(n){return String(n).padStart(2,'0')};return '更新 '+t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())+' '+p(t.getHours())+':'+p(t.getMinutes())}
 function paint(){sec.hidden=false;var has=!!memo.text.trim();view.innerHTML=memo.html;view.hidden=!has||!!editing;empty.hidden=has||!!editing;actions.hidden=!ready||!!editing||down;open.textContent=has?'編集':'メモを書く';when.textContent=has?stamp(memo.updatedAt):''}
 function call(path,init){return fetch(base+path,init).then(function(r){return r.json().catch(function(){return{}}).then(function(b){return{ok:r.ok,status:r.status,body:b}})},function(){throw new Error('サーバに接続できません(atlas.bat を実行し直してください)')})}
 function load(){return call('',{cache:'no-store'}).then(function(r){if(r.ok&&!editing){memo=r.body;ready=true;paint()}})}

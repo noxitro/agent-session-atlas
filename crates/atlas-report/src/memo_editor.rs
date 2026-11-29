@@ -14,4 +14,14 @@ mod tests {
             assert!(MEMO_EDITOR_JS.contains(&format!("\\n{line}\\n")), "memo-editor.js に memo.css の規則がありません: {line}");
         }
     }
+
+    /// 編集の script が書き直す更新日時は、静的に描いた節(format.rs の date_time: ローカル時刻の YYYY-MM-DD HH:mm)と同じ形。
+    /// script の組み立て方と、Rust の描き方の両方を確かめる(toLocaleString の「2026/11/29 12:20:39」に戻さない)
+    #[test]
+    fn memo_stamp_matches_static_format() {
+        assert!(MEMO_EDITOR_JS.contains("'更新 '+t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate())+' '+p(t.getHours())+':'+p(t.getMinutes())"));
+        assert!(!MEMO_EDITOR_JS.contains("toLocaleString"));
+        let s = crate::format::date_time_n(Some("2026-11-29T03:20:39.000Z"));
+        assert!(regex::Regex::new(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$").unwrap().is_match(&s), "{s}");
+    }
 }

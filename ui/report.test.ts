@@ -839,12 +839,12 @@ describe('画面の操作', () => {
   it('l. 最終更新で並べ替え: セッションの一覧とプロジェクト別の表に「最終更新」の列があり、押すと新しい順、もう一度押すと古い順に並ぶ', async () => {
     await page.goto('about:blank');
     await page.goto(server.url);
-    /** 表の「最終更新」の列の値(YYYY-MM-DD HH:mm。日時の無いものは除く) */
+    /** 表の「最終更新」の列の値(YYYY-MM-DD HH:mm。プロジェクト別は日付と時刻が 2 段なので、空白にそろえて読む。日時の無いものは除く) */
     const column = async (table: string): Promise<string[]> => {
       const heads = await page.locator(`${table} table.ledger thead th`).allInnerTexts();
       const at = heads.findIndex((h) => h.startsWith('最終更新'));
       expect(at, `${table} に最終更新の列がある`).toBeGreaterThanOrEqual(0);
-      const cells = await page.locator(`${table} table.ledger tbody tr`).evaluateAll((rows, i) => rows.map((r) => (r.children[i as number] as { innerText?: string } | undefined)?.innerText?.trim() ?? ''), at);
+      const cells = await page.locator(`${table} table.ledger tbody tr`).evaluateAll((rows, i) => rows.map((r) => (r.children[i as number] as { innerText?: string } | undefined)?.innerText?.replace(/\s+/g, ' ').trim() ?? ''), at);
       return cells.filter((c) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(c));
     };
     for (const [table, tab] of [['#sessions', 'list'], ['#projects', 'breakdown']] as const) {

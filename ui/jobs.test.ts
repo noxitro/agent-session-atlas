@@ -131,6 +131,8 @@ describe('画面からの操作(Phase 14)', () => {
     await page.getByTestId('judge-dialog').waitFor({ state: 'visible' });
     await page.getByTestId('judge-method-chat').check();
     await page.getByTestId('chat-judge').waitFor({ state: 'visible' });
+    // 主ボタンは開いた直後から、いつも 1 つ(次に押すもの)
+    await expect.poll(() => page.getByTestId('judge-dialog').locator('.btn.primary:visible').count()).toBe(1);
   };
 
   it('f1. 「チャットに貼る」: 作り直しに失敗したら、ダイアログに失敗と理由とログを出す(裏の帯には出ない)。前に作った添付ファイルはそのまま使え、閉じたらもう出さない', async () => {
@@ -283,6 +285,8 @@ describe('画面からの操作(Phase 14)', () => {
     });
     // 返答を保存したファイルを選ぶと、中身が欄に入る(取り込むのは「取り込む」を押してから)
     const saved = JSON.stringify({ items: [item(ids[0])] });
+    // ファイルを選ぶ欄のボタンは、ほかのボタン(.btn)と同じ形(ブラウザの既定の灰のボタンにしない)
+    expect(await page.evaluate<string[]>(`(() => { const s = getComputedStyle(document.querySelector('[data-testid="chat-reply-file"]'), '::file-selector-button'); return [s.borderTopLeftRadius, s.minHeight]; })()`)).toEqual(['8px', '32px']);
     await page.getByTestId('chat-reply-file').setInputFiles({ name: 'judgments.json', mimeType: 'application/json', buffer: Buffer.from(saved) });
     await expect.poll(() => reply.inputValue()).toBe(saved);
     expect(await page.getByTestId('chat-reply-file-note').innerText()).toContain('judgments.json を読み込みました');
@@ -335,8 +339,14 @@ describe('画面からの操作(Phase 14)', () => {
     expect(await page.getByTestId('judge-close').getAttribute('aria-label')).toBe('閉じる');
     expect(await page.getByTestId('judge-close').locator('svg.icon').count()).toBe(1);
     expect((await page.getByTestId('judge-close').innerText()).trim()).toBe('');
-    // 主ボタンは 1 つまで
-    expect(await dialog.locator('.btn.primary:visible').count()).toBeLessThanOrEqual(1);
+    // 主ボタンはいつも 1 つ(次に押すもの)
+    expect(await dialog.locator('.btn.primary:visible').count()).toBe(1);
+    // 「判定するもの」「判定の方法」の見出しは、上の間が見出しと選択肢の間より広い(前の選択肢の続きに見えない)
+    const gaps = await page.evaluate<{ top: number; bottom: number }[]>(
+      `[...document.querySelectorAll('[data-testid="judge-dialog"] fieldset.method')].map((f) => ({ top: parseFloat(getComputedStyle(f).marginTop), bottom: parseFloat(getComputedStyle(f.querySelector('legend')).marginBottom) }))`,
+    );
+    expect(gaps.length).toBe(2);
+    for (const g of gaps) expect(g.top).toBeGreaterThan(g.bottom);
     await page.getByTestId('chat-close').click();
     await dialog.waitFor({ state: 'hidden' });
   });

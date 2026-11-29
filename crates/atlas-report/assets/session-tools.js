@@ -49,7 +49,8 @@ function wait(jobId){
 full.addEventListener('click',function(){
   if(busy||down)return;busy=true;err.hidden=true;full.disabled=true;full.textContent='作成中…';t0=Date.now();status.textContent='全文記録を作っています…';
   shut();try{win=window.open('','_blank')}catch(e){win=null}
-  if(win){try{win.document.title='全文記録を作っています';win.document.body.style.cssText='font:14px/1.6 system-ui,sans-serif;margin:24px;color:#555';win.document.body.textContent='全文記録を作っています。できたらこのウィンドウに表示します…'}catch(e){}}
+  // 仮のウィンドウはレポートの CSS を持たないので、色はブラウザのシステム色(Canvas / CanvasText)に任せ、配色(ライト・ダーク)は OS に合わせる
+  if(win){try{win.document.title='全文記録を作っています';win.document.documentElement.style.colorScheme='light dark';win.document.body.style.cssText='font:14px/1.6 system-ui,sans-serif;margin:24px;background:Canvas;color:CanvasText';win.document.body.textContent='全文記録を作っています。できたらこのウィンドウに表示します…'}catch(e){}}
   call('jobs',{method:'POST',headers:{'content-type':'application/json','x-atlas-token':token},body:JSON.stringify({kind:'full',id:id})}).then(function(r){
     if(r.ok&&r.body){wait(r.body.id);return}
     fail(r.status===409?'ほかの処理(集計し直す・判定)が動いているので、終わってから押してください。':((r.body&&r.body.error)||('サーバの応答 '+r.status)));

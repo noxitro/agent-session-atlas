@@ -4,6 +4,8 @@
 .crumb .icon{margin-right:6px}
 /* 札の中の印(注意の札の三角・済みの印)と字の間 */
 .tag .icon{margin-right:4px}
+/* 表のセルに単独で置くリンク(セッション名・版・skill)は、押す的を 24px 以上にする(表の字は 0.8125rem で、字の高さだけでは 20px ほど) */
+table.ledger :is(td,th)>a{display:inline-block;padding:2px 0}
 /* 注意の枠(base.css の .callout.warn)は、隠すときに hidden を効かせる(.callout は display:flex なので、そのままでは hidden で消えない) */
 .callout[hidden]{display:none}
 /* 開いて読む面(指示文の版・スキル化の候補)。1 枚の面で、見出しの行(summary)を押して開く */

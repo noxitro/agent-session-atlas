@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { bucket } from '../src/lib/aggregate.ts';
 import { COMPARE_MIN_SESSIONS } from '../src/lib/compare.ts';
-import { EFFORT_RATIO_MIN_SESSIONS, effortRatio, effortRatioRange, gatedEffortRatio, hoursRangeText, hoursText, ratioRangeText, ratioText, ratioWhyText } from '../src/lib/effort-ratio.ts';
-import { activeTotal } from '../src/lib/format.ts';
+import { EFFORT_RATIO_MIN_SESSIONS, effortRatio, effortRatioRange, gatedEffortRatio, hoursPairText, hoursRangeText, hoursText, ratioRangeText, ratioText, ratioWhyText } from '../src/lib/effort-ratio.ts';
+import { activeTotal, duration } from '../src/lib/format.ts';
 import type { SessionSummary } from '../src/lib/types.ts';
 
 const H = 3_600_000;
@@ -71,14 +71,22 @@ describe('推定人手工数 ÷ AI の実働', () => {
     expect(ratioText(null)).toBe('—');
     expect(activeTotal(10 * 60_000)).toBe('10分');
     expect(activeTotal(23 * 3_600_000)).toBe('23時間');
-    expect(activeTotal(105.64 * 3_600_000)).toBe('105.6 時間');
+    expect(activeTotal(100.54 * 3_600_000)).toBe('100.5 時間');
     expect(activeTotal(null)).toBe('—');
-    expect(hoursText(968.76)).toBe('969 時間');
-    expect(hoursText(37.1)).toBe('37.1 時間');
-    expect(hoursText(0.16)).toBe('0.16 時間');
-    expect(hoursText(0.001)).toBe('0.01 時間未満');
-    expect(hoursText(0)).toBe('0 時間');
-    expect(hoursRangeText(598.2, 1255.4)).toBe('598〜1,255 時間');
+    expect(hoursText(1000.4)).toBe('1,000 時間');
+    expect(hoursText(30.1)).toBe('30.1 時間');
+    expect(hoursText(1)).toBe('1 時間');
+    // 1 時間未満は表や指標と同じ分・秒の書き方(同じ実働を場所によって違う書き方で出さない)
+    expect(hoursText(0.15)).toBe('9分');
+    expect(hoursText(0.15)).toBe(duration(0.15 * 3_600_000));
+    expect(hoursText(0.002)).toBe('7秒');
+    expect(hoursText(0)).toBe('0秒');
+    // 並べた相手が 1 時間以上なら、1 時間未満の値に時間の単位を括弧で添える(ごく短い値には添えない)
+    expect(hoursPairText(0.15, [40])).toBe('9分(0.15 時間)');
+    expect(hoursPairText(0.002, [40])).toBe('7秒');
+    expect(hoursPairText(0.15, [0.5])).toBe('9分');
+    expect(hoursPairText(40, [0.15])).toBe('40 時間');
+    expect(hoursRangeText(100.2, 300.4)).toBe('100〜300 時間');
   });
 });
 

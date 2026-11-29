@@ -101,10 +101,16 @@
   /** いま使える添付ファイル(ZIP)があるか(作り直しに失敗しても、前に作ったものは残る) */
   const made = $derived(zipMode ? !!zip : !!info?.exists && parts.length > 0);
   /**
-   * 主ボタンは 1 つだけ: ふだんは次に渡すもののダウンロードが主で、この画面で取り込んだ後に渡すものが残っていなければ
-   * (ZIP は 1 つなので取り込んだ後)「レポートに反映する」を主にする。M365 Copilot の自動の判定は手で渡す代わりの方法なので、主にしない
+   * 主ボタンはいつも 1 つ(次に押すもの): まだ作っていなければ手順 1 の「作る」、作ってあれば次に渡すもののダウンロード、
+   * この画面で取り込んだ後に渡すものが残っていなければ(ZIP は 1 つなので取り込んだ後)、または渡すものが無ければ「レポートに反映する」。
+   * M365 Copilot の自動の判定は手で渡す代わりの方法なので、主にしない
    */
   const reflectFirst = $derived(imported > 0 && (zipMode || !next));
+  const primary = $derived.by((): 'make' | 'download' | 'reflect' => {
+    if (!made) return 'make';
+    if (reflectFirst) return 'reflect';
+    return (zipMode ? !!zip : !!next) ? 'download' : 'reflect';
+  });
   /** いま使えるものを作った日時 */
   const madeAt = $derived(zipMode ? zip?.modifiedAt : info?.generatedAt);
   /** 依頼の判定で、採用を判定できる依頼が先頭だけにあるか(後ろにセッションの最後の依頼だけが並ぶ) */
@@ -323,7 +329,7 @@
           {/if}
         </p>
       {/if}
-      <button type="button" class="btn" disabled={off || pending === 0} data-testid="chat-bundle" onclick={makeBundle}>{makeLabel}</button>
+      <button type="button" class={primary === 'make' ? 'btn primary' : 'btn'} disabled={off || pending === 0} data-testid="chat-bundle" onclick={makeBundle}>{makeLabel}</button>
       {#if zipMode && parts.length > 0}
         <p class="hint" data-testid="chat-zip-side">「チャットに貼って判定する」の添付ファイルも、同じ{pendOf}{unit}で作り直されます(ファイルの番号が振り直されます)。</p>
       {:else if !zipMode && info?.zip}
@@ -352,7 +358,7 @@
         {#if zip}
           <p class="next" data-testid="chat-next"><strong translate="no">{zipName}</strong>({int(zipTotal)} 件、{size(zip.bytes)})をダウンロードして展開し、できた {spec.folder} フォルダをエージェントに読ませて、下の依頼文を送ります。ZIP を受け取れる相手には、展開せずに添付してもかまいません。</p>
           <div class="acts">
-            <a class={reflectFirst ? 'btn' : 'btn primary'} href={zip.path} download={zipName} data-testid="chat-zip-save">{zipName} をダウンロード</a>
+            <a class={primary === 'download' ? 'btn primary' : 'btn'} href={zip.path} download={zipName} data-testid="chat-zip-save">{zipName} をダウンロード</a>
           </div>
           <p class="hint">ファイルはブラウザの保存先(ふつうは「ダウンロード」フォルダー)に入ります。そこで展開して、エージェントには {spec.folder} フォルダだけを開かせます。</p>
         {:else}
@@ -361,7 +367,7 @@
       {:else if next}
         <p class="next" data-testid="chat-next">次は <strong>{stem(next)}</strong>({int(next.sessions)} 件、{kb(next.bytes)})。ダウンロードしたファイルをチャットに添付し、下の依頼文を送ります。添付できないときは本文をコピーして貼り付けます。</p>
         <div class="acts">
-          <a class={reflectFirst ? 'btn' : 'btn primary'} href={next.path} download={saveName(next)} data-testid="chat-save">{saveName(next)} をダウンロード</a>
+          <a class={primary === 'download' ? 'btn primary' : 'btn'} href={next.path} download={saveName(next)} data-testid="chat-save">{saveName(next)} をダウンロード</a>
           <button type="button" class="btn" onclick={() => void copyPart(next)}>本文をコピー</button>
         </div>
         <p class="hint">ファイルはブラウザの保存先(ふつうは「ダウンロード」フォルダー)に入ります。チャットの添付でそのファイルを選びます。</p>
@@ -472,7 +478,7 @@
     <li>
       <h3>レポートに反映する</h3>
       <p class="state">取り込んだ{answer}は、レポートを作り直すと{tasks ? 'タスクの工数' : '表'}に出ます。{zipMode ? 'エージェントの途中までの結果でも取り込めます(残りは、次に作る ZIP に入ります)。' : '何ファイルか取り込んでからまとめて反映してかまいません。'}</p>
-      <button type="button" class={reflectFirst ? 'btn primary' : 'btn'} disabled={off} data-testid="chat-reflect" onclick={reflect}>レポートに反映する{imported > 0 ? `(この画面で ${int(imported)} 件)` : ''}</button>
+      <button type="button" class={primary === 'reflect' ? 'btn primary' : 'btn'} disabled={off} data-testid="chat-reflect" onclick={reflect}>レポートに反映する{imported > 0 ? `(この画面で ${int(imported)} 件)` : ''}</button>
     </li>
   </ol>
   <!-- 「閉じる」はダイアログの下の操作の行(JobActions)にある -->

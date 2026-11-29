@@ -104,6 +104,11 @@ describe('概況の最初の節', () => {
     const plot = page.getByTestId('metric-sessions').locator('[role="img"]');
     expect(await plot.getAttribute('aria-label')).toMatch(new RegExp(`^月別のセッション数。${months[0]} から ${months[months.length - 1]}、最大は \\d{4}-\\d{2} の \\d+`));
     expect(await plot.locator('[title]').first().getAttribute('title')).toMatch(/^\d{4}-\d{2}: \d+$/);
+    // 過去の月の棒(記録)は、欠測の灰と違う色で塗る(記録のある月を欠測に見せない)
+    const colors = await page.evaluate<{ bar: string; missing: string }>(
+      `(() => { const d = document.createElement('div'); d.style.color = 'var(--missing)'; document.body.append(d); const missing = getComputedStyle(d).color; d.remove(); return { bar: getComputedStyle(document.querySelector('[data-testid="metric-sessions"] .b:not(.last)')).backgroundColor, missing }; })()`,
+    );
+    expect(colors.bar).not.toBe(colors.missing);
     // 月の値は表でも読める(行 = 月、列 = 4 つの指標)。棒と同じ月
     const table = page.getByTestId('metrics-months');
     expect(await table.getAttribute('open')).toBeNull();
@@ -164,6 +169,16 @@ describe('概況の最初の節', () => {
     // 比の幅(推定の幅の下端・上端 ÷ AI の実働)を主役の数字の下と、AI 投入量 vs 推定人手工数の欄に同じ書き方で
     expect(await page.getByTestId('effect-ratio-range').innerText()).toBe(expectedRange);
     expect(await page.getByTestId('judgments-ratio-range').innerText()).toBe(expectedRange);
+    // 主役の数字の近くに、どのセッションの比かを書く(大きな数字だけを読む人が全体の比と受け取らないように)
+    expect(await page.getByTestId('effect-ratio-scope').innerText()).toBe(`判定済み ${int(xs.length)} / ${int(visible(data.ratio!).length)} セッションの比`);
+    // AI の実働は母集団を添え、指標カードの実働時間(表示中の全セッション)と言葉で分ける
+    expect(await page.getByTestId('effect-ai-scope').innerText()).toContain(`判定済み ${int(xs.length)} セッションの合計`);
+    expect(await page.getByTestId('metric-active-scope').innerText()).toContain(`表示中 ${int(visible(data.ratio!).length)} 件の合計`);
+    // 1 時間未満の時間は、表や指標と同じ分・秒の書き方(「0.01 時間未満」「0.16 時間」とは書かない)。人手が 1 時間以上なら時間を括弧で添える
+    const ai = await page.getByTestId('effect-ai').innerText();
+    if (active < 1) expect(ai).toMatch(/^\d+(秒|分)(\(\d+(\.\d+)? 時間\))?$/);
+    else expect(ai).toMatch(/^[\d,.]+ 時間$/);
+    expect(ai).not.toContain('時間未満');
     expect(await page.getByTestId('effect-ratio-note').innerText()).toContain('1 を超えるほど、人手より短い時間で済んだと推定されます');
     // 項目名は用語の説明(推定人手工数 ÷ AI の実働)へのリンク
     expect(await effect().locator('a.hero-k').getAttribute('href')).toBe('glossary.html#human-vs-ai');

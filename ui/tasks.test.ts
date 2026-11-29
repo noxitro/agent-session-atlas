@@ -160,7 +160,10 @@ describe('管理ツールのタスクの画面', () => {
     expect(await page.getByTestId('cover-tasks-included').innerText()).toBe(await page.getByTestId('tasks-included').innerText());
     expect(await page.getByTestId('cover-tasks-work').innerText()).toBe('57 時間');
     expect(await page.getByTestId('cover-tasks-human').innerText()).toBe('40 時間');
-    expect(await page.getByTestId('cover-tasks-active').innerText()).toBe('0.01 時間');
+    // 1 時間未満の値は、表や指標と同じ分・秒の書き方で、並べた棒が 1 時間以上なので時間を括弧で添える(「0.01 時間」とは書かない)
+    expect(await page.getByTestId('cover-tasks-active').innerText()).toMatch(/^\d+(秒|分)(\(0\.\d+ 時間\))?$/);
+    // タスクの集計は推定の幅を持たないので、ひげの代わりに「幅の記録なし」と書く(点の値に見せない)
+    expect(await page.getByTestId('cover-tasks-human-range').innerText()).toBe('幅の記録なし');
     const text = await cover.innerText();
     expect(text).toContain('タスクの所要');
     expect(text).not.toContain('倍');

@@ -246,6 +246,23 @@ h3 {
   color: var(--ink-3);
   margin-top: 4px;
 }
+/* 欄の値に入る長い言葉(判定の分類・モデル名など)は 1 段小さくし、どこでも折り返す(欄の値の大きさのままだと欄からはみ出す)。
+   値は短い言葉にするのが先で、これは短くできない名前のためのもの */
+.field > .v.small,
+.field .small {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+/* 欄の格子に表や面が続くとき(格子どうしも)の間(格子と次の面がくっついて 1 枚に見えないように) */
+.fields + .table-scroll,
+.fields + .fields,
+.fields + .card,
+.card + .fields {
+  margin-top: var(--gap-grid);
+}
 
 /* 表: 行の下の線だけで区切る(縦の線は引かない)。外側は角の丸い枠。
    border-collapse: collapse では角を丸められないので separate にし、セルの下の線だけを引く */
@@ -978,6 +995,27 @@ dialog.dlg::backdrop {
   cursor: not-allowed;
   background: var(--surface);
   font-weight: 400;
+}
+
+/* ファイルを選ぶ欄のボタン(ブラウザの既定の灰のボタンのままにしない)。見た目は既定の .btn と同じ */
+input[type='file'] {
+  color: var(--ink);
+}
+input[type='file']::file-selector-button {
+  font: inherit;
+  font-size: 0.8125rem;
+  min-height: 32px;
+  margin-right: 10px;
+  padding: 4px 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+input[type='file']::file-selector-button:hover {
+  background: var(--surface-2);
+  border-color: var(--control);
 }
 
 /* 欠測・該当なしの語の凡例(集計明細の内訳帯の下と、用語ページ) */

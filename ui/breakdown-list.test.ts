@@ -159,6 +159,9 @@ describe('内訳タブと一覧タブ', () => {
     const table = page.locator('#projects table.ledger');
     const barCols = (): Promise<number[]> => table.locator('tbody tr').evaluateAll((rows: El[]) => [...new Set(rows.flatMap((r) => [...r.children].flatMap((c: El, i: number) => (c.querySelector('.cellbar') ? [i] : []))))] as number[]);
     const sortedCol = (): Promise<number> => table.locator('thead th').evaluateAll((ths: El[]) => ths.findIndex((t) => !!t.getAttribute('aria-sort') && t.getAttribute('aria-sort') !== 'none'));
+    // 1440px の画面では、列の多い表でも横に流さずに収める(右端の列が切れない)
+    const scroller = page.locator('#projects .table-scroll');
+    expect(await scroller.evaluate((e: El) => (e.scrollWidth as number) - (e.clientWidth as number))).toBeLessThanOrEqual(0);
     // 既定は出力トークンの多い順
     expect(await barCols()).toEqual([await sortedCol()]);
     // 物差しは全行で同じ: いちばん大きい行の棒が幅いっぱい、ほかはそれ以下

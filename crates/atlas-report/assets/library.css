@@ -15,7 +15,9 @@
 .ver .diff .sign{display:inline-block;width:1.4em;color:var(--ink-3)}
 /* 足した行は良い色、消した行は注意の色。行頭の + / − があるので色だけに頼らない */
 .ver .diff .add .sign,.ver .diff .add{color:var(--good)}.ver .diff .del .sign,.ver .diff .del{color:var(--warn)}
-.ver .links{padding:10px 16px;border-top:1px solid var(--rule);font-size:.75rem;overflow-wrap:anywhere}
+.ver .links{padding:6px 16px;border-top:1px solid var(--rule);font-size:.75rem;overflow-wrap:anywhere}
+/* 単独で置くリンク(本文を開く・使われたセッション)は押す的を 24px 以上に(字が小さいので、行の高さだけでは足りない) */
+.ver .links a,.ver .uses a{display:inline-flex;align-items:center;min-height:24px}
 .ver .uses{padding:10px 16px;border-top:1px solid var(--rule);font-size:.75rem;color:var(--ink-2)}
 .ver .uses ul{display:inline;margin:0;padding:0;list-style:none}
 .ver .uses li{display:inline}

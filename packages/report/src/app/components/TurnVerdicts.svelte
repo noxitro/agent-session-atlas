@@ -129,10 +129,15 @@
   .zero {
     color: var(--ink-3);
   }
+  /* 小見出しの横の「用語の説明」。字が小さいので、押す的を 24px 以上に広げる */
   .term {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     margin-left: 8px;
     font-size: 0.75rem;
     font-weight: normal;
+    vertical-align: middle;
   }
   .strong {
     font-weight: 600;

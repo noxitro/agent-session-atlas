@@ -1,7 +1,7 @@
 // 「推定人手工数 ÷ AI の実働」の比。概況の「AI の効果(推定)」と「AI 投入量 vs 推定人手工数」の節で同じ値を出すため、ここで 1 回だけ決める。
 import type { Bucket } from './aggregate.ts';
 import { COMPARE_MIN_SESSIONS } from './compare.ts';
-import { dec } from './format.ts';
+import { dec, duration } from './format.ts';
 
 /**
  * 比を出す、合計に入れた判定済みセッション(humanSessions)の数の下限。
@@ -31,7 +31,7 @@ export function gatedEffortRatio(b: RatioInput, min: number = EFFORT_RATIO_MIN_S
   return r == null ? { ratio: null, why: 'noActive' } : { ratio: r, why: null };
 }
 
-/** 数と単位の間の、改行しない空白(「約 26 倍」が「約 26 / 倍」と割れないように) */
+/** 数と単位の間の、改行しない空白(「約 20 倍」が「約 20 / 倍」と割れないように) */
 const NB = ' ';
 
 /**
@@ -41,7 +41,7 @@ function ratioNum(r: number): string {
   return dec(r >= 10 ? Math.round(r) : Math.round(r * 10) / 10);
 }
 
-/** 「約 26 倍」「約 9.1 倍」の形(推定の比なので「約」を付ける)。null は「—」 */
+/** 「約 20 倍」「約 5.5 倍」の形(推定の比なので「約」を付ける)。null は「—」 */
 export const ratioText = (r: number | null): string => (r == null ? '—' : `約${NB}${ratioNum(r)}${NB}倍`);
 
 /**
@@ -55,7 +55,7 @@ export function effortRatioRange(b: RatioInput & Pick<Bucket, 'humanLow' | 'huma
   return { low: b.humanLow / h, high: b.humanHigh / h };
 }
 
-/** 「幅 約 16〜47 倍」の形(丸めは ratioText と同じ)。null は空 */
+/** 「幅 約 10〜30 倍」の形(丸めは ratioText と同じ)。null は空 */
 export const ratioRangeText = (r: { low: number; high: number } | null): string => (r == null ? '' : `幅${NB}約${NB}${ratioNum(r.low)}〜${ratioNum(r.high)}${NB}倍`);
 
 /** 比を出さないときの 1 文(「。」まで)。出すときは空。件数は合計に入れた推定の数(推定が覆う範囲の「判定済み」とは別の数なので、言葉を分ける) */
@@ -67,16 +67,27 @@ export function ratioWhyText(g: GatedRatio, humanSessions: number, min: number =
 }
 
 /**
- * 時間の値の表示(主役の枠とプロジェクト上位の棒の値)。100 時間以上は整数、それより小さいものは小数 1 桁、1 時間未満は小数 2 桁まで。
- * 棒の横に並べて大きさを読むための丸めで、表(集計明細・タスクの節)の小数 2 桁の値はそのまま
+ * 時間の値の表示(主役の枠・プロジェクト上位・タスクの組の棒の値)。1 時間以上は「n 時間」(100 時間以上は整数、それより小さいものは小数 1 桁)、
+ * 1 時間未満は表や指標と同じ分・秒の書き方(duration。「9分」「8秒」)。同じ実働を、画面の場所によって「0.16 時間」と「10分」のように
+ * 違う書き方で出さないため
  */
 export function hoursText(h: number): string {
-  // 丸めて 0 になる小さな値を「0 時間」と書かない(0 と、ごく短い時間を分ける)
-  if (h > 0 && h < 0.005) return '0.01 時間未満';
+  if (h < 1) return duration(h * 3_600_000, '—');
   return `${hoursNum(h)} 時間`;
 }
 
-/** 推定の幅「598〜1,255 時間」(丸めは hoursText と同じ) */
+/**
+ * 同じ物差しで並べる棒の値。1 時間未満の値は、並べた相手に 1 時間以上の値があれば、時間の単位を括弧で添える(「9分(0.16 時間)」)。
+ * 棒の長さを読み比べるのに、単位のそろった数も見えるようにするため。丸めて 0 時間になるごく短い値には添えない(「8秒」だけ)
+ */
+export function hoursPairText(h: number, peers: readonly number[]): string {
+  const t = hoursText(h);
+  if (h >= 1 || !peers.some((p) => p >= 1)) return t;
+  const n = Math.round(h * 100) / 100;
+  return n > 0 ? `${t}(${dec(n)} 時間)` : t;
+}
+
+/** 推定の幅「100〜300 時間」(丸めは hoursText の 1 時間以上と同じ) */
 export function hoursRangeText(low: number, high: number): string {
   return `${hoursNum(low)}〜${hoursNum(high)} 時間`;
 }

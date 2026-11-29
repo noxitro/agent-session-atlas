@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Bucket } from '../../lib/aggregate.ts';
-  import { dateTime, dec, duration, int, pathParts, percent } from '../../lib/format.ts';
+  import { date, dateTime, dec, duration, int, pathParts, percent } from '../../lib/format.ts';
   import { confidenceLabel } from '../../lib/judgment-labels.ts';
   import { bucketVerdictView, VERDICT_RATE_MIN_TURNS } from '../../lib/verdicts.ts';
   import { MISMATCH_LABEL } from '../../shared/turns.ts';
@@ -224,7 +224,7 @@
     <p class="note">該当する{t.noun}はありません。</p>
   {:else}
     <div class="table-scroll">
-      <table class="ledger">
+      <table class="ledger compact">
         <thead>
           <tr>
             <th scope="col" aria-sort={ariaSort('label')}>
@@ -256,7 +256,7 @@
                   <label class="hit"><input type="checkbox" checked={sendSet.has(b.key)} disabled={saving.has(b.key) || !!send.error} aria-label={`「${b.label}」を upload-project.bat でまとめて送る`} onchange={(e) => toggleSend(e, b.key)} /></label>
                 </td>
               {/if}
-              <td class="num when">{dateTime(b.updatedAt, '—')}</td>
+              <td class="num when">{#if b.updatedAt}{date(b.updatedAt)}<span class="part">{dateTime(b.updatedAt).slice(11)}</span>{:else}—{/if}</td>
               <td class="num">{int(b.sessions)}{@render cellBar('sessions', b)}</td>
               <td class="num">
                 {#if b.sessionsWithInput === 0}<span class="missing-value">記録なし</span>{:else}{int(b.tokens.input)}{#if b.sessionsWithInput < b.sessions}<span class="part" title="記録のあるセッション数 / 全セッション数">{b.sessionsWithInput}/{b.sessions}</span>{/if}{/if}{@render cellBar('input', b)}
@@ -271,7 +271,7 @@
               <td class="num">{int(b.hooks)}{@render cellBar('hooks', b)}</td>
               <td class="num">{int(b.sessionsWithInstructions)}/{int(b.sessions)}{@render cellBar('instructions', b)}</td>
               {#if !wikiNote}<td class="num">{int(b.sessionsWithWiki)}/{int(b.sessions)}{@render cellBar('wiki', b)}</td>{/if}
-              <td class="num">{int(b.friction)}{#if b.friction > 0}<span class="part">{frictionNote(b)}</span>{/if}{@render cellBar('friction', b)}</td>
+              <td class="num fric">{int(b.friction)}{#if b.friction > 0}<span class="part">{frictionNote(b)}</span>{/if}{@render cellBar('friction', b)}</td>
               <td class="num">{duration(b.activeMedianMs, '—')}{@render cellBar('active', b)}</td>
               {#if showVerdicts}
                 {@const v = vv(b)}
@@ -322,9 +322,26 @@
   .mismatch {
     white-space: nowrap;
   }
+  /* 列が多いので、1440px の画面で横に流さずに収める: セルの左右の余白を詰め、値の下の補足(.part)は折り返す。
+     最終更新は日付と時刻を 2 段に、摩擦の内訳は値の下で折り返す(全部を 1 行にすると、摩擦の列だけで 250px を超える) */
+  .compact th,
+  .compact td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .compact td.num .part {
+    white-space: normal;
+  }
+  td.fric {
+    min-width: 7.5em;
+  }
+  .fric .part {
+    max-width: 9em;
+    margin-left: auto;
+  }
   .proj {
     font-weight: normal;
-    min-width: 13em;
+    min-width: 11em;
     max-width: 28em;
   }
   .link {

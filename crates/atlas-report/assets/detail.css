@@ -68,7 +68,11 @@
 /* 節の中の小見出しは、上を広く・下を狭く(次の中身に付いて見えるように) */
 section h3{margin:20px 0 8px}
 h3.gap{margin-top:24px}
-.field .small{font-size:.875rem;font-weight:600;line-height:1.4}
+/* 欄の値に入る長い言葉(名前の並び・ID・長いモデル名)は 1 段小さい字で、どこでも折り返す */
+.field .small{display:block;font-size:.875rem;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+/* 欄の格子と、そのすぐ後の表・面の間を空ける(角の丸い面 2 枚がくっついて 1 枚に見えないように) */
+.fields+.table-scroll,.fields+.cmp-card,.cmp-card+.fields,.fields+.fields{margin-top:var(--gap-grid)}
+.table-scroll+.table-scroll{margin-top:var(--gap-grid)}
 /* 表の中の割合の棒(記録の値なので濃い塗り。根元は直角、値の側だけ丸める) */
 .barcol{width:40%;min-width:80px}
 .tbar{display:block;height:8px;margin-top:6px;background:var(--s1);min-width:2px;border-radius:0 4px 4px 0}

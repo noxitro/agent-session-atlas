@@ -4,8 +4,8 @@
   import { activeTotal, dateTime, dec, int, percent } from '../../lib/format.ts';
   import { backendLabel } from '../../lib/judgment-labels.ts';
   import { judgeHint } from '../../lib/hints.ts';
-  import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, hoursRangeText, hoursText, ratioRangeText, ratioText, ratioWhyText } from '../../lib/effort-ratio.ts';
-  import { doneAtSourceText, hours, msHours, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
+  import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, hoursPairText, hoursRangeText, ratioRangeText, ratioText, ratioWhyText } from '../../lib/effort-ratio.ts';
+  import { doneAtSourceText, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
   import type { ReportData, TasksReport } from '../../lib/types.ts';
   import Explain from './Explain.svelte';
 
@@ -51,7 +51,7 @@
   const coverShare = $derived(o.sessions > 0 ? o.judgedSessions / o.sessions : 0);
   const unjudged = $derived(Math.max(0, o.sessions - o.judgedSessions));
   const barsLabel = $derived(
-    `人手でやった場合の推定 ${hoursText(o.humanHours)}(幅 ${hoursRangeText(o.humanLow, o.humanHigh)})、AI の実働 ${hoursText(aiH)}(AI の実働の記録あり ${o.judgedAi.activeKnown} / ${o.humanSessions} セッション)。` +
+    `人手でやった場合の推定 ${hoursPairText(o.humanHours, [aiH])}(幅 ${hoursRangeText(o.humanLow, o.humanHigh)})、AI の実働 ${hoursPairText(aiH, [o.humanHours])}(判定済み ${o.humanSessions} セッションの合計。実働の記録あり ${o.judgedAi.activeKnown} セッション)。` +
       (gated.ratio != null ? `推定人手工数 ÷ AI の実働は ${ratioText(gated.ratio)}(${ratioRangeText(range)})。` : ratioWhyText(gated, o.humanSessions)),
   );
 
@@ -65,7 +65,9 @@
     const ai = ts.aiActiveMs / H;
     return { work, human, ai, max: Math.max(work, human, ai) || 1 };
   });
-  const taskLabel = $derived(ts && taskBars ? `タスクの所要 ${msHours(ts.workMs)}、推定人手工数 ${hours(ts.humanHours)}、AI の実働 ${msHours(ts.aiActiveMs)}(比べられる完了タスク ${ts.included} 件の合計)` : '');
+  /** タスクの組の 3 つの値(同じ物差しの棒の横。1 時間未満は分・秒に時間を添える) */
+  const taskText = $derived(taskBars ? { work: hoursPairText(taskBars.work, [taskBars.human, taskBars.ai]), human: hoursPairText(taskBars.human, [taskBars.work, taskBars.ai]), ai: hoursPairText(taskBars.ai, [taskBars.work, taskBars.human]) } : null);
+  const taskLabel = $derived(ts && taskText ? `タスクの所要 ${taskText.work}、推定人手工数 ${taskText.human}(幅の記録なし)、AI の実働 ${taskText.ai}(比べられる完了タスク ${ts.included} 件の合計)` : '');
 </script>
 
 <section class="section effect" id="effect" aria-labelledby="effect-h" data-state={mode === 'estimate' ? (gated.ratio != null ? 'ratio' : gated.why) : mode} data-testid="effect">
@@ -86,7 +88,8 @@
         {#if mode === 'estimate'}
           {#if gated.ratio != null}
             <span class="hero-v" data-testid="effect-ratio">{ratioText(gated.ratio)}</span>
-            {#if range}<span class="hero-range" data-testid="effect-ratio-range">{ratioRangeText(range)}</span>{/if}
+            <!-- 大きな数字だけを読む人が全体の比と受け取らないよう、どのセッションの比かを幅と同じ行に置く -->
+            <span class="hero-range">{#if range}<span data-testid="effect-ratio-range">{ratioRangeText(range)}</span><span class="sep" aria-hidden="true">・</span>{/if}<span class="hero-scope" data-testid="effect-ratio-scope">判定済み {int(o.humanSessions)} / {int(o.sessions)} セッションの比</span></span>
           {:else}
             <span class="hero-v off" data-testid="effect-ratio">—</span>
             <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o.humanSessions)}</p>
@@ -117,12 +120,12 @@
                 <span class="bar est" style="width:{w(o.humanHours, max)}"></span>
                 <span class="whisker" style="left:{pct(o.humanLow, max)}%;width:{pct(o.humanHigh, max) - pct(o.humanLow, max)}%"></span>
               </span>
-              <span class="val"><strong data-testid="effect-human">{hoursText(o.humanHours)}</strong><span class="sub">幅 {hoursRangeText(o.humanLow, o.humanHigh)}</span></span>
+              <span class="val"><strong data-testid="effect-human">{hoursPairText(o.humanHours, [aiH])}</strong><span class="sub">幅 {hoursRangeText(o.humanLow, o.humanHigh)}</span></span>
             </div>
             <div class="row">
               <span class="name">AI の実働(記録)</span>
               <span class="track"><span class="bar rec" style="width:{w(aiH, max)}"></span></span>
-              <span class="val"><strong data-testid="effect-ai">{hoursText(aiH)}</strong><span class="sub">AI の実働の記録あり {int(o.judgedAi.activeKnown)} / {int(o.humanSessions)} セッション</span></span>
+              <span class="val"><strong data-testid="effect-ai">{hoursPairText(aiH, [o.humanHours])}</strong><span class="sub" data-testid="effect-ai-scope">判定済み {int(o.humanSessions)} セッションの合計(実働の記録あり {int(o.judgedAi.activeKnown)})</span></span>
             </div>
           </div>
         {:else}
@@ -177,17 +180,18 @@
                 <div class="row">
                   <span class="name"><a href="glossary.html#task-work-hours">タスクの所要</a>(記録)</span>
                   <span class="track"><span class="bar task" style="width:{w(taskBars.work, taskBars.max)}"></span></span>
-                  <span class="val"><strong data-testid="cover-tasks-work">{msHours(ts.workMs)}</strong></span>
+                  <span class="val"><strong data-testid="cover-tasks-work">{taskText?.work}</strong></span>
                 </div>
                 <div class="row">
                   <span class="name">推定人手工数<span class="est-tag">推定</span></span>
                   <span class="track"><span class="bar est" style="width:{w(taskBars.human, taskBars.max)}"></span></span>
-                  <span class="val"><strong data-testid="cover-tasks-human">{hours(ts.humanHours)}</strong></span>
+                  <!-- タスクの集計(summary)は推定の幅を持たないので、ひげを描かず「幅の記録なし」と書く(点の値に見せない) -->
+                  <span class="val"><strong data-testid="cover-tasks-human">{taskText?.human}</strong><span class="sub" data-testid="cover-tasks-human-range">幅の記録なし</span></span>
                 </div>
                 <div class="row">
                   <span class="name">AI の実働(記録)</span>
                   <span class="track"><span class="bar rec" style="width:{w(taskBars.ai, taskBars.max)}"></span></span>
-                  <span class="val"><strong data-testid="cover-tasks-active">{msHours(ts.aiActiveMs)}</strong></span>
+                  <span class="val"><strong data-testid="cover-tasks-active">{taskText?.ai}</strong></span>
                 </div>
               </div>
             {:else}
@@ -253,6 +257,17 @@
     margin-top: 2px;
     font-size: 0.875rem;
     font-weight: 600;
+    color: var(--ink-2);
+  }
+  /* 比の幅の横の、どのセッションの比か(幅より 1 段弱く。数と単位は折らない) */
+  .hero-range .sep {
+    margin: 0 0.4em;
+    color: var(--ink-3);
+    font-weight: 400;
+  }
+  .hero-scope {
+    font-size: var(--fs-table);
+    font-weight: 400;
     color: var(--ink-2);
   }
   /* この画面でいちばん大きい字(1 画面に 1 つ)。等幅数字にしない */
@@ -360,7 +375,12 @@
     color: var(--ink);
     min-width: 0;
   }
-  .name a {
+  /* 名前の中のリンク(タスクの所要 → 用語の説明)。押す的は 24px 以上 */
+  .name a,
+  .tasks-zero a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     color: inherit;
     text-decoration-color: var(--rule-strong);
   }

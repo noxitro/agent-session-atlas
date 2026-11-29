@@ -29,9 +29,9 @@
       "s3": { "role": "tertiary", "displayName": "系列 3 の緑", "canonical": "#1baf7a", "tonalRamp": ["oklch(15.0% 0.084 162.1)", "oklch(26.0% 0.120 162.1)", "oklch(38.0% 0.141 162.1)", "oklch(50.0% 0.141 162.1)", "oklch(62.0% 0.141 162.1)", "oklch(73.0% 0.120 162.1)", "oklch(84.0% 0.084 162.1)", "oklch(95.0% 0.049 162.1)"] },
       "s4": { "role": "tertiary", "displayName": "系列 4 の黄", "canonical": "#eda100", "tonalRamp": ["oklch(15.0% 0.097 75.1)", "oklch(26.0% 0.137 75.1)", "oklch(38.0% 0.161 75.1)", "oklch(50.0% 0.161 75.1)", "oklch(62.0% 0.161 75.1)", "oklch(73.0% 0.137 75.1)", "oklch(84.0% 0.097 75.1)", "oklch(95.0% 0.056 75.1)"] },
       "est-wash": { "role": "tertiary", "displayName": "人手の推定の淡い塗り", "canonical": "#fbdccf", "tonalRamp": ["oklch(15.0% 0.023 44.1)", "oklch(26.0% 0.033 44.1)", "oklch(38.0% 0.039 44.1)", "oklch(50.0% 0.039 44.1)", "oklch(62.0% 0.039 44.1)", "oklch(73.0% 0.033 44.1)", "oklch(84.0% 0.023 44.1)", "oklch(95.0% 0.014 44.1)"] },
-      "missing": { "role": "tertiary", "displayName": "欠測の灰", "canonical": "#b9bcb8", "tonalRamp": ["oklch(15.0% 0.004 137.8)", "oklch(26.0% 0.006 137.8)", "oklch(38.0% 0.006 137.8)", "oklch(50.0% 0.006 137.8)", "oklch(62.0% 0.006 137.8)", "oklch(73.0% 0.006 137.8)", "oklch(84.0% 0.004 137.8)", "oklch(95.0% 0.002 137.8)"] },
-      "grid": { "role": "tertiary", "displayName": "目盛りの線", "canonical": "#e1e0d9", "tonalRamp": ["oklch(15.0% 0.006 100.0)", "oklch(26.0% 0.008 100.0)", "oklch(38.0% 0.009 100.0)", "oklch(50.0% 0.009 100.0)", "oklch(62.0% 0.009 100.0)", "oklch(73.0% 0.008 100.0)", "oklch(84.0% 0.006 100.0)", "oklch(95.0% 0.003 100.0)"] },
-      "axis": { "role": "tertiary", "displayName": "軸の線", "canonical": "#c3c2b7", "tonalRamp": ["oklch(15.0% 0.009 102.5)", "oklch(26.0% 0.013 102.5)", "oklch(38.0% 0.015 102.5)", "oklch(50.0% 0.015 102.5)", "oklch(62.0% 0.015 102.5)", "oklch(73.0% 0.013 102.5)", "oklch(84.0% 0.009 102.5)", "oklch(95.0% 0.005 102.5)"] },
+      "missing": { "role": "tertiary", "displayName": "欠測の灰", "canonical": "#868e9c", "tonalRamp": ["oklch(15.0% 0.014 261.7)", "oklch(26.0% 0.018 261.7)", "oklch(38.0% 0.023 261.7)", "oklch(50.0% 0.023 261.7)", "oklch(62.0% 0.023 261.7)", "oklch(73.0% 0.018 261.7)", "oklch(84.0% 0.014 261.7)", "oklch(95.0% 0.008 261.7)"] },
+      "grid": { "role": "tertiary", "displayName": "目盛りの線", "canonical": "#e8ebf0", "tonalRamp": ["oklch(15.0% 0.004 260.7)", "oklch(26.0% 0.006 260.7)", "oklch(38.0% 0.007 260.7)", "oklch(50.0% 0.007 260.7)", "oklch(62.0% 0.007 260.7)", "oklch(73.0% 0.006 260.7)", "oklch(84.0% 0.004 260.7)", "oklch(95.0% 0.003 260.7)"] },
+      "axis": { "role": "tertiary", "displayName": "軸の線", "canonical": "#868e9c", "tonalRamp": ["oklch(15.0% 0.014 261.7)", "oklch(26.0% 0.018 261.7)", "oklch(38.0% 0.023 261.7)", "oklch(50.0% 0.023 261.7)", "oklch(62.0% 0.023 261.7)", "oklch(73.0% 0.018 261.7)", "oklch(84.0% 0.014 261.7)", "oklch(95.0% 0.008 261.7)"] },
       "scroll-shade": { "role": "neutral", "displayName": "続きの手掛かり", "canonical": "rgba(18, 21, 26, 0.12)", "tonalRamp": ["oklch(15.0% 0.007 260.7)", "oklch(26.0% 0.009 260.7)", "oklch(38.0% 0.011 260.7)", "oklch(50.0% 0.011 260.7)", "oklch(62.0% 0.011 260.7)", "oklch(73.0% 0.009 260.7)", "oklch(84.0% 0.007 260.7)", "oklch(95.0% 0.004 260.7)"] },
       "page-dark": { "role": "neutral", "displayName": "地(ダーク)", "canonical": "#0e1014", "tonalRamp": ["oklch(15.0% 0.005 264.3)", "oklch(26.0% 0.008 264.3)", "oklch(38.0% 0.009 264.3)", "oklch(50.0% 0.009 264.3)", "oklch(62.0% 0.009 264.3)", "oklch(73.0% 0.008 264.3)", "oklch(84.0% 0.005 264.3)", "oklch(95.0% 0.003 264.3)"] },
       "surface-dark": { "role": "neutral", "displayName": "面(ダーク)", "canonical": "#171a1f", "tonalRamp": ["oklch(15.0% 0.007 260.7)", "oklch(26.0% 0.009 260.7)", "oklch(38.0% 0.011 260.7)", "oklch(50.0% 0.011 260.7)", "oklch(62.0% 0.011 260.7)", "oklch(73.0% 0.009 260.7)", "oklch(84.0% 0.007 260.7)", "oklch(95.0% 0.004 260.7)"] },
@@ -58,9 +58,9 @@
       "s3-dark": { "role": "tertiary", "displayName": "系列 3 の緑(ダーク)", "canonical": "#199e70", "tonalRamp": ["oklch(15.0% 0.077 163.1)", "oklch(26.0% 0.109 163.1)", "oklch(38.0% 0.128 163.1)", "oklch(50.0% 0.128 163.1)", "oklch(62.0% 0.128 163.1)", "oklch(73.0% 0.109 163.1)", "oklch(84.0% 0.077 163.1)", "oklch(95.0% 0.045 163.1)"] },
       "s4-dark": { "role": "tertiary", "displayName": "系列 4 の黄(ダーク)", "canonical": "#c98500", "tonalRamp": ["oklch(15.0% 0.086 73.2)", "oklch(26.0% 0.121 73.2)", "oklch(38.0% 0.143 73.2)", "oklch(50.0% 0.143 73.2)", "oklch(62.0% 0.143 73.2)", "oklch(73.0% 0.121 73.2)", "oklch(84.0% 0.086 73.2)", "oklch(95.0% 0.050 73.2)"] },
       "est-wash-dark": { "role": "tertiary", "displayName": "人手の推定の淡い塗り(ダーク)", "canonical": "#4a2a1c", "tonalRamp": ["oklch(15.0% 0.032 44.1)", "oklch(26.0% 0.045 44.1)", "oklch(38.0% 0.053 44.1)", "oklch(50.0% 0.053 44.1)", "oklch(62.0% 0.053 44.1)", "oklch(73.0% 0.045 44.1)", "oklch(84.0% 0.032 44.1)", "oklch(95.0% 0.019 44.1)"] },
-      "missing-dark": { "role": "tertiary", "displayName": "欠測の灰(ダーク)", "canonical": "#4b504d", "tonalRamp": ["oklch(15.0% 0.005 159.8)", "oklch(26.0% 0.007 159.8)", "oklch(38.0% 0.008 159.8)", "oklch(50.0% 0.008 159.8)", "oklch(62.0% 0.008 159.8)", "oklch(73.0% 0.007 159.8)", "oklch(84.0% 0.005 159.8)", "oklch(95.0% 0.003 159.8)"] },
-      "grid-dark": { "role": "tertiary", "displayName": "目盛りの線(ダーク)", "canonical": "#2c2c2a", "tonalRamp": ["oklch(15.0% 0.002 106.6)", "oklch(26.0% 0.003 106.6)", "oklch(38.0% 0.004 106.6)", "oklch(50.0% 0.004 106.6)", "oklch(62.0% 0.004 106.6)", "oklch(73.0% 0.003 106.6)", "oklch(84.0% 0.002 106.6)", "oklch(95.0% 0.001 106.6)"] },
-      "axis-dark": { "role": "tertiary", "displayName": "軸の線(ダーク)", "canonical": "#383835", "tonalRamp": ["oklch(15.0% 0.003 106.7)", "oklch(26.0% 0.004 106.7)", "oklch(38.0% 0.005 106.7)", "oklch(50.0% 0.005 106.7)", "oklch(62.0% 0.005 106.7)", "oklch(73.0% 0.004 106.7)", "oklch(84.0% 0.003 106.7)", "oklch(95.0% 0.002 106.7)"] },
+      "missing-dark": { "role": "tertiary", "displayName": "欠測の灰(ダーク)", "canonical": "#666d79", "tonalRamp": ["oklch(15.0% 0.012 261.3)", "oklch(26.0% 0.017 261.3)", "oklch(38.0% 0.021 261.3)", "oklch(50.0% 0.021 261.3)", "oklch(62.0% 0.021 261.3)", "oklch(73.0% 0.017 261.3)", "oklch(84.0% 0.012 261.3)", "oklch(95.0% 0.007 261.3)"] },
+      "grid-dark": { "role": "tertiary", "displayName": "目盛りの線(ダーク)", "canonical": "#252a31", "tonalRamp": ["oklch(15.0% 0.009 256.8)", "oklch(26.0% 0.012 256.8)", "oklch(38.0% 0.015 256.8)", "oklch(50.0% 0.015 256.8)", "oklch(62.0% 0.015 256.8)", "oklch(73.0% 0.012 256.8)", "oklch(84.0% 0.009 256.8)", "oklch(95.0% 0.005 256.8)"] },
+      "axis-dark": { "role": "tertiary", "displayName": "軸の線(ダーク)", "canonical": "#666d79", "tonalRamp": ["oklch(15.0% 0.012 261.3)", "oklch(26.0% 0.017 261.3)", "oklch(38.0% 0.021 261.3)", "oklch(50.0% 0.021 261.3)", "oklch(62.0% 0.021 261.3)", "oklch(73.0% 0.017 261.3)", "oklch(84.0% 0.012 261.3)", "oklch(95.0% 0.007 261.3)"] },
       "scroll-shade-dark": { "role": "neutral", "displayName": "続きの手掛かり(ダーク)", "canonical": "rgba(0, 0, 0, 0.55)", "tonalRamp": ["oklch(15.0% 0.000 0.0)", "oklch(26.0% 0.000 0.0)", "oklch(38.0% 0.000 0.0)", "oklch(50.0% 0.000 0.0)", "oklch(62.0% 0.000 0.0)", "oklch(73.0% 0.000 0.0)", "oklch(84.0% 0.000 0.0)", "oklch(95.0% 0.000 0.0)"] }
     },
     "typographyMeta": {
@@ -87,14 +87,29 @@
     ],
     "motion": [
       {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "動きの曲線(変数 --ease-out)。すぐ動き出して、ゆっくり止まる。"
+      },
+      {
+        "name": "dur-bar",
+        "value": "240ms",
+        "purpose": "棒の長さが変わるときの長さ(変数 --dur-bar)。"
+      },
+      {
+        "name": "dur-fast",
+        "value": "150ms",
+        "purpose": "開閉の山形の向きが変わるときの長さ(変数 --dur-fast)。"
+      },
+      {
         "name": "bar-move",
-        "value": "width 240ms cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "絞り込みで棒の長さが変わるときだけの動き(月ごとの棒は height、ひげは left と width に同じ時間と曲線)。"
+        "value": "width var(--dur-bar) var(--ease-out)",
+        "purpose": "絞り込みで棒の長さが変わるときだけの動き(変数 --bar-move。月ごとの棒は height、ひげは left と width に同じ長さと曲線)。"
       },
       {
         "name": "explain-chevron",
-        "value": "transform 150ms ease-out",
-        "purpose": "「読み方」を開いたとき、山形の印を上向きにする。"
+        "value": "transform var(--dur-fast) var(--ease-out)",
+        "purpose": "「読み方」と表ビューなどの開閉の山形の向き。"
       },
       {
         "name": "scroll-behavior",
@@ -103,11 +118,31 @@
       }
     ],
     "breakpoints": [
-      { "name": "metrics-1col", "value": "480px", "purpose": "これ以下で、指標カードを 1 列にする。" },
-      { "name": "narrow", "value": "720px", "purpose": "これ以下で、左右の余白を 12px、指標の格子を 2 列、タブを等分の幅にする。" },
-      { "name": "rail", "value": "768px", "purpose": "これ以上で、目次を左のサイドバーに置く。" },
-      { "name": "metrics-2col", "value": "900px", "purpose": "これ以下で、指標カードを 2 列にする。" },
-      { "name": "pair", "value": "1200px", "purpose": "これ以上で、プロジェクト上位と要点を横に 5 : 7 で並べる。" }
+      {
+        "name": "metrics-1col",
+        "value": "480px",
+        "purpose": "これ以下で、指標カードを 1 列にする。"
+      },
+      {
+        "name": "narrow",
+        "value": "720px",
+        "purpose": "これ以下で、左右の余白を 12px、指標の格子を 2 列、タブを等分の幅にする。"
+      },
+      {
+        "name": "rail",
+        "value": "768px",
+        "purpose": "これ以上で、目次を左のサイドバーに置く。"
+      },
+      {
+        "name": "metrics-2col",
+        "value": "900px",
+        "purpose": "これ以下で、指標カードを 2 列にする。"
+      },
+      {
+        "name": "pair",
+        "value": "1200px",
+        "purpose": "これ以上で、プロジェクト上位と要点を横に 5 : 7 で並べる。"
+      }
     ]
   },
   "components": [
@@ -147,7 +182,7 @@
       "name": "指標の格子",
       "kind": "card",
       "refersTo": "field",
-      "description": "角の丸い 1 枚の面を、欄の間の 1px の線で区切った格子。左上に項目名、下に値と補足(数字は架空の例)。",
+      "description": "角の丸い 1 枚の面を、欄の間の 1px の線で区切った格子。左上に項目名、下に値と補足(数字は架空の例)。 欄の値は数か短い言葉だけにし(説明は補足へ)、短くできない名前だけ 1 段小さい字(.field > .v.small。0.875rem・600・どこでも折り返す)。格子の次に表や面が続くときは 16px 空ける。",
       "html": "<div class=\"ds-fields\"><div class=\"ds-field\"><span class=\"ds-k\">入力トークン</span><span class=\"ds-v\">120,000</span><span class=\"ds-n\">記録あり 6 / 10 セッション(60%)</span></div><div class=\"ds-field\"><span class=\"ds-k\">premium request</span><span class=\"ds-v ds-missing\">記録なし</span><span class=\"ds-n\">記録あり 0 / 10 セッション(0%)</span></div></div>",
       "css": ".ds-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); overflow: clip; } .ds-field { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); margin: 0 -1px -1px 0; padding: 16px 20px; min-width: 0; } .ds-k { display: block; font-size: 0.75rem; color: var(--ink-2); } .ds-v { display: block; font-size: 1.375rem; font-weight: 600; line-height: 1.25; margin-top: 4px; color: var(--ink); overflow-wrap: anywhere; } .ds-v.ds-missing { color: var(--ink-3); } .ds-n { display: block; font-size: 0.75rem; color: var(--ink-3); margin-top: 4px; }"
     },
@@ -181,15 +216,15 @@
       "refersTo": "hero-card",
       "description": "「AI の効果(推定)」。左に主役の比(「約」と幅、限定の文)、右に対比の棒(推定 = 淡い塗りと線とひげと札、記録 = 濃い塗り)。数字は架空の例。",
       "html": "<div class=\"ds-hero\"><div><span class=\"ds-hero-k\">推定人手工数 ÷ AI の実働</span><span class=\"ds-hero-v\">約 12 倍</span><span class=\"ds-hero-range\">幅 約 8〜20 倍</span><p class=\"ds-hero-note\">LLM の推定で、実測ではありません。人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です。</p></div><div class=\"ds-hero-bars\"><div class=\"ds-hero-row\"><span class=\"ds-hero-name\">人手でやった場合(LLM の推定)<span class=\"ds-hero-tag\">推定</span></span><span class=\"ds-hero-track\"><span class=\"ds-hero-bar ds-hero-est\" style=\"width:60%\"></span><span class=\"ds-hero-whisker\" style=\"left:40%;width:60%\"></span></span><span class=\"ds-hero-val\"><strong>60 時間</strong><span>幅 40〜100 時間</span></span></div><div class=\"ds-hero-row\"><span class=\"ds-hero-name\">AI の実働(記録)</span><span class=\"ds-hero-track\"><span class=\"ds-hero-bar ds-hero-rec\" style=\"width:5%\"></span></span><span class=\"ds-hero-val\"><strong>5 時間</strong><span>記録あり 20 / 20 セッション</span></span></div></div></div>",
-      "css": ".ds-hero { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 20px 32px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 18px 24px; color: var(--ink); } .ds-hero-k { font-size: 0.75rem; color: var(--ink-2); } .ds-hero-v { display: block; margin-top: 2px; font-size: 3.25rem; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; } .ds-hero-range { display: block; margin-top: 2px; font-size: 0.875rem; font-weight: 600; color: var(--ink-2); } .ds-hero-note { margin: 8px 0 0; font-size: 0.8125rem; color: var(--ink-2); max-width: 44ch; } .ds-hero-bars { display: grid; gap: 6px; align-content: start; } .ds-hero-row { display: grid; grid-template-columns: 15em minmax(96px, 1fr) 13em; gap: 4px 12px; align-items: center; } .ds-hero-name { font-size: 0.8125rem; color: var(--ink); } .ds-hero-tag { display: inline-block; padding: 0 5px; margin-left: 6px; border: 1px solid var(--s2); border-radius: 6px; font-size: 0.6875rem; font-weight: 600; line-height: 1.45; color: var(--ink-2); vertical-align: 1px; } .ds-hero-track { position: relative; display: block; height: 20px; } .ds-hero-bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; transition: width 240ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-hero-rec { background: var(--s1); } .ds-hero-est { background: var(--est-wash); border: 1px solid var(--s2); border-left: 0; } .ds-hero-whisker { position: absolute; top: 50%; height: 12px; transform: translateY(-50%); border-left: 1.5px solid var(--s2); border-right: 1.5px solid var(--s2); } .ds-hero-whisker::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px solid var(--s2); transform: translateY(-50%); } .ds-hero-val { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-variant-numeric: tabular-nums; } .ds-hero-val strong { font-size: 0.9375rem; font-weight: 600; } .ds-hero-val span { font-size: 0.75rem; color: var(--ink-3); }"
+      "css": ".ds-hero { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 20px 32px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 16px 24px; color: var(--ink); } .ds-hero-k { font-size: 0.75rem; color: var(--ink-2); } .ds-hero-v { display: block; margin-top: 2px; font-size: 3.25rem; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; } .ds-hero-range { display: block; margin-top: 2px; font-size: 0.875rem; font-weight: 600; color: var(--ink-2); } .ds-hero-note { margin: 8px 0 0; font-size: 0.8125rem; color: var(--ink-2); max-width: 44ch; } .ds-hero-bars { display: grid; gap: 6px; align-content: start; } .ds-hero-row { display: grid; grid-template-columns: 15em minmax(96px, 1fr) 13em; gap: 4px 12px; align-items: center; } .ds-hero-name { font-size: 0.8125rem; color: var(--ink); } .ds-hero-tag { display: inline-block; padding: 0 5px; margin-left: 6px; border: 1px solid var(--s2); border-radius: 6px; font-size: 0.6875rem; font-weight: 600; line-height: 1.45; color: var(--ink-2); vertical-align: 1px; } .ds-hero-track { position: relative; display: block; height: 20px; } .ds-hero-bar { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; transition: width 240ms cubic-bezier(0.16, 1, 0.3, 1) /* --bar-move */; } .ds-hero-rec { background: var(--s1); } .ds-hero-est { background: var(--est-wash); border: 1px solid var(--s2); border-left: 0; } .ds-hero-whisker { position: absolute; top: 50%; height: 12px; transform: translateY(-50%); border-left: 1.5px solid var(--s2); border-right: 1.5px solid var(--s2); } .ds-hero-whisker::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px solid var(--s2); transform: translateY(-50%); } .ds-hero-val { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-variant-numeric: tabular-nums; } .ds-hero-val strong { font-size: 0.9375rem; font-weight: 600; } .ds-hero-val span { font-size: 0.75rem; color: var(--ink-3); }"
     },
     {
       "name": "指標カードと月ごとの小さな棒",
       "kind": "card",
       "refersTo": "metric-card",
-      "description": "項目名・指標の値・補足・月ごとの小さな棒。過去の月は灰、最後の月だけ青、記録の無い月は灰の斜線の印(数字は架空の例)。",
+      "description": "項目名・指標の値・補足・月ごとの小さな棒。過去の月は淡墨(欠測の灰と違う記録の色)、最後の月だけ青、記録の無い月は灰の斜線の印(数字は架空の例)。",
       "html": "<div class=\"ds-metric\"><span class=\"ds-metric-k\">セッション</span><span class=\"ds-metric-v\">120</span><span class=\"ds-metric-n\">依頼 480 回</span><div class=\"ds-months\" role=\"img\" aria-label=\"月別のセッション数(架空の例)。記録の無い月があります\"><span style=\"height:40%\"></span><span style=\"height:65%\"></span><span class=\"ds-na\"></span><span style=\"height:80%\"></span><span class=\"ds-last\" style=\"height:100%\"></span></div><span class=\"ds-months-cap\">月別 2000-01〜2000-05</span></div>",
-      "css": ".ds-metric { display: flex; flex-direction: column; width: 16em; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 18px 12px; color: var(--ink); } .ds-metric-k { font-size: 0.75rem; color: var(--ink-2); } .ds-metric-v { margin-top: 2px; font-size: 1.75rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; } .ds-metric-n { margin-top: 4px; font-size: 0.75rem; color: var(--ink-3); } .ds-months { display: flex; align-items: flex-end; gap: 2px; height: 32px; margin-top: 10px; border-bottom: 1px solid var(--axis); } .ds-months span { flex: 1 1 0; max-width: 14px; background: var(--control); border-radius: 2px 2px 0 0; } .ds-months .ds-last { background: var(--s1); } .ds-months .ds-na { height: 4px; border-radius: 0; background-color: var(--missing); background-image: repeating-linear-gradient(135deg, transparent 0 2px, var(--surface) 2px 3px); } .ds-months-cap { margin-top: 3px; font-size: 0.6875rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }"
+      "css": ".ds-metric { display: flex; flex-direction: column; width: 16em; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 18px 12px; color: var(--ink); } .ds-metric-k { font-size: 0.75rem; color: var(--ink-2); } .ds-metric-v { margin-top: 2px; font-size: 1.75rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; } .ds-metric-n { margin-top: 4px; font-size: 0.75rem; color: var(--ink-3); } .ds-months { display: flex; align-items: flex-end; gap: 2px; height: 32px; margin-top: 10px; border-bottom: 1px solid var(--axis); } .ds-months span { flex: 1 1 0; max-width: 14px; background: var(--ink-3); border-radius: 2px 2px 0 0; } .ds-months .ds-last { background: var(--s1); } .ds-months .ds-na { height: 4px; border-radius: 0; background-color: var(--missing); background-image: repeating-linear-gradient(135deg, transparent 0 2px, var(--surface) 2px 3px); } .ds-months-cap { margin-top: 3px; font-size: 0.6875rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }"
     },
     {
       "name": "読み方",
@@ -197,7 +232,31 @@
       "refersTo": "explain-summary",
       "description": "節の説明の続きを畳む部品。印はアクセントの小さなボタンで、開くと沈んだ面の注記が出る。",
       "html": "<details class=\"ds-explain\"><summary><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"6.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M8 7.2v4\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"4.9\" r=\"0.95\" fill=\"currentColor\"/></svg>読み方<svg class=\"ds-chev\" width=\"10\" height=\"10\" viewBox=\"0 0 10 10\" aria-hidden=\"true\"><path d=\"M2 3.5 5 6.5 8 3.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></summary><div class=\"ds-explain-body\"><p>各カードの小さな棒は、月ごとの値です。最後の月だけ色を変えています。</p></div></details>",
-      "css": ".ds-explain { font-size: 0.8125rem; color: var(--ink-2); } .ds-explain > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border-radius: 8px; font-size: 0.75rem; color: var(--accent); list-style: none; white-space: nowrap; cursor: pointer; } .ds-explain > summary::-webkit-details-marker { display: none; } .ds-explain > summary:hover { background: var(--surface-2); } .ds-explain[open] > summary { background: var(--accent-wash); } .ds-explain > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .ds-chev { transition: transform 150ms ease-out; } .ds-explain[open] .ds-chev { transform: rotate(180deg); } .ds-explain-body { margin: 4px 0 0; padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--rule); border-radius: 8px; } .ds-explain-body p { margin: 0; max-width: 90ch; }"
+      "css": ".ds-explain { font-size: 0.8125rem; color: var(--ink-2); } .ds-explain > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border-radius: 8px; font-size: 0.75rem; color: var(--accent); list-style: none; white-space: nowrap; cursor: pointer; } .ds-explain > summary::-webkit-details-marker { display: none; } .ds-explain > summary:hover { background: var(--surface-2); } .ds-explain[open] > summary { background: var(--accent-wash); } .ds-explain > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .ds-chev { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1) /* --dur-fast --ease-out */; } .ds-explain[open] .ds-chev { transform: rotate(180deg); } .ds-explain-body { margin: 4px 0 0; padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--rule); border-radius: 8px; } .ds-explain-body p { margin: 0; max-width: 90ch; }"
+    },
+    {
+      "name": "アイコン",
+      "kind": "custom",
+      "refersTo": "Icon",
+      "description": "字の記号(→ ↗ × ✓ ▶)の代わりの 6 つの形。1em・線 1.5・currentColor・aria-hidden。意味は横の言葉が持つ。",
+      "html": "<span class=\"ds-ico-row\"><a href=\"#\">すべてのプロジェクトを見る<svg class=\"ds-ico\" viewBox=\"0 0 12 12\" aria-hidden=\"true\"><path d=\"M2 6h8M7 3l3 3-3 3\"/></svg></a> <a href=\"#\">記録を読む<svg class=\"ds-ico\" viewBox=\"0 0 12 12\" aria-hidden=\"true\"><path d=\"M5 2.5H2.5v7h7V7M7 2.5h2.5V5M9.5 2.5 5.5 6.5\"/></svg></a> <span><svg class=\"ds-ico\" viewBox=\"0 0 12 12\" aria-hidden=\"true\"><path d=\"M2.5 6.5 5 9l4.5-6\"/></svg>判定済み</span> <span><svg class=\"ds-ico\" viewBox=\"0 0 12 12\" aria-hidden=\"true\"><path d=\"M3 3l6 6M9 3 3 9\"/></svg>閉じる</span></span>",
+      "css": ".ds-ico-row { display: inline-flex; gap: 16px; font-size: 0.8125rem; color: var(--ink); } .ds-ico-row a { color: var(--accent); } .ds-ico { width: 1em; height: 1em; vertical-align: -0.125em; margin: 0 0.3em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }"
+    },
+    {
+      "name": "ダイアログ",
+      "kind": "custom",
+      "refersTo": "dialog.dlg",
+      "description": "判定・設定・別のフォルダの共通の形。題と印だけの閉じるの行、中だけ縦に流れる本文、下の操作の行(主ボタンは 1 つまで)。",
+      "html": "<div class=\"ds-dlg\"><div class=\"ds-dlg-head\"><strong>設定</strong><button class=\"ds-dlg-x\" type=\"button\" aria-label=\"閉じる\"><svg viewBox=\"0 0 12 12\" aria-hidden=\"true\"><path d=\"M3 3l6 6M9 3 3 9\"/></svg></button></div><div class=\"ds-dlg-body\">setup.bat と同じ設定を、ここでも決められます。</div><div class=\"ds-dlg-foot\"><button class=\"ds-dlg-btn\" type=\"button\">閉じる</button></div></div>",
+      "css": ".ds-dlg { max-width: 30rem; background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 12px; overflow: hidden; color: var(--ink); } .ds-dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--rule); } .ds-dlg-x { width: 32px; height: 32px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--ink-2); } .ds-dlg-x svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; } .ds-dlg-body { padding: 14px 20px 18px; font-size: 0.8125rem; color: var(--ink-2); } .ds-dlg-foot { display: flex; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--rule); } .ds-dlg-btn { min-height: 32px; padding: 4px 12px; border: 1px solid var(--rule-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 0.8125rem; }"
+    },
+    {
+      "name": "注意の枠",
+      "kind": "custom",
+      "refersTo": ".callout.warn",
+      "description": "ダイアログの中の注意。注意の淡い地と枠に、三角の印と「注意」の言葉(色だけに頼らない)。",
+      "html": "<div class=\"ds-callout\"><svg viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M8 1.8 15 14H1z\"/><path d=\"M8 6.2v3.6\"/></svg><p><strong>注意</strong>渡してよい相手か確かめてから使ってください。</p></div>",
+      "css": ".ds-callout { display: flex; gap: 8px; align-items: flex-start; max-width: 30rem; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 8px; background: var(--warn-wash); color: var(--ink); font-size: 0.8125rem; } .ds-callout svg { flex: none; width: 1em; height: 1em; margin-top: 0.2em; fill: none; stroke: var(--warn); stroke-width: 1.5; stroke-linejoin: round; } .ds-callout p { margin: 0; } .ds-callout strong { color: var(--warn); margin-right: 0.4em; }"
     }
   ],
   "narrative": {
@@ -210,7 +269,8 @@
       "色は仕事ごとに 1 つ: 墨 = 文字と項目名、アクセントの青 = 押せるもの・今いる場所・焦点、状態色 = 注意と良否(印と言葉つき)、系列色 = グラフ",
       "記録 = 濃い塗り、推定 = 淡い塗りと細い線と幅のひげと「推定」の札、欠測 = 灰の斜線",
       "記録の無い値は「記録なし」「—」で、0 と区別する",
-      "ライト・ダークの両方で同じ役割の色を持つ(自動・ライト・ダークを切り替えられる)"
+      "ライト・ダークの両方で同じ役割の色を持つ(自動・ライト・ダークを切り替えられる)",
+      "同じ量は、どこでも同じ書き方と母集団の言葉で出す(1 時間未満の時間は分・秒、主役の枠は「判定済み n セッション」と書く)"
     ],
     "rules": [
       {
@@ -264,7 +324,9 @@
       "**Do** 説明は見出しの下に 1 文だけ見せ、続きは「読み方」に畳む。",
       "**Do** グラフと同じ値を表でも読めるようにする(「表で見る」)。",
       "**Do** 表の数値の列と、縦に揃えて読む列は、右寄せ・等幅数字・桁区切りにする。",
-      "**Do** 押せるものは 24px 以上の的にし、キーボードで操作できるようにする。アイコンはインラインの SVG で描く。"
+      "**Do** 押せるものは 24px 以上の的にし、キーボードで操作できるようにする。アイコンはインラインの SVG(`Icon` の 6 つの形)で描く。",
+      "**Do** 同じ量は同じ書き方で出す(1 時間未満は分・秒)。母集団が違う値には、どのセッションの値かを言葉で添える。",
+      "**Do** ダイアログは題の行・中だけ流れる本文・下の操作の行の形にし、主ボタンは 1 つまでにする。"
     ],
     "donts": [
       "**Don't** 緑の罫線で欄を仕切る帳票の見た目に戻さない。角を直角にしない。",
@@ -274,13 +336,14 @@
       "**Don't** 色付きの太い左線で、行やカードを目立たせない。",
       "**Don't** 表の行にホバーの地を付けない(押せない行が押せるように見えるため)。",
       "**Don't** 見出しの上に小さな札(英字の小見出しや分類の札)を載せない。",
-      "**Don't** 字の記号や絵文字をアイコンの代わりにしない。",
+      "**Don't** 字の記号や絵文字(→ ↗ × ✓ ▶)をアイコンの代わりにしない。",
       "**Don't** 系列の色を文字に付けない。グラフの系列色を、グラフと関係のない部品(ボタン・入力部品・面の枠線)に使わない。",
       "**Don't** 色だけで状態や系列を区別させない。",
       "**Don't** 主役と指標の大きな数字を等幅数字にしない。",
       "**Don't** 推定の比を、幅と限定の文なしで出さない。件数が下限に届かない比を出さない。",
       "**Don't** Web フォントや外部の画像を読み込まない(レポートは 1 つの HTML で、`file://` でも開く)。",
-      "**Don't** 記録が無いことを空欄や 0 で隠さない。"
+      "**Don't** 記録が無いことを空欄や 0 で隠さない。",
+      "**Don't** 記録の棒を欠測の灰で塗らない(欠測の灰は斜線と組にして、記録の無い所だけに使う)。"
     ]
   }
 }

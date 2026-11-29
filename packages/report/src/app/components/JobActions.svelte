@@ -133,8 +133,9 @@
   .judge-dialog {
     width: min(42rem, calc(100vw - 32px));
   }
-  .method {
-    margin-top: 16px;
+  .fld.method {
+    /* 見出し(判定するもの・判定の方法)の上を、見出しと選択肢の間より広く取る(前の選択肢の続きに見えないように) */
+    margin-top: 24px;
   }
   .lead {
     margin: 0;
@@ -153,7 +154,7 @@
     font-size: 0.75rem;
     font-weight: 600;
     color: var(--ink-2);
-    margin-bottom: 2px;
+    margin-bottom: 6px;
   }
   .opt {
     display: inline-flex;

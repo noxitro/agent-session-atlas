@@ -132,6 +132,22 @@ fn field_k(k: &str, v: &str, note: &str) -> String {
     format!("<div class=\"field\"><span class=\"k\">{k}</span><span class=\"v\">{v}</span>{}</div>", if note.is_empty() { String::new() } else { format!("<span class=\"n\">{note}</span>") })
 }
 
+/// 欄の値に入る長い言葉(いくつかの名前の並び・ID・長いモデル名)は、欄の値の大きさにせず 1 段小さい字にする(detail.css の .field .small)
+fn small(text: &str) -> String {
+    format!("<span class=\"small\">{}</span>", esc(text))
+}
+
+/// 比べる版の短い言葉(欄の値)。決まった日数後の版は日数が分かれば「7 日後の版」。説明(セッションの終わりから…)は補足に書く
+fn eval_mode_short(mode: atlas_core::vcs::EvalMode, lag_days: Option<i64>) -> String {
+    use atlas_core::vcs::EvalMode;
+    match (mode, lag_days) {
+        (EvalMode::Fixed, Some(n)) => format!("{} 日後の版", int_n(n as f64)),
+        (EvalMode::Fixed, None) => "決まった日数後の版".into(),
+        // 今の作業ツリー・最後に取り込んだ版は、元の言葉が短いのでそのまま
+        _ => eval_mode_label(mode).into(),
+    }
+}
+
 /// 概要の指標カード(atlas.html の概況の指標カードと同じ作法: 角 12px の面、薄墨の項目名、大きな値、淡墨の補足 1 行)。
 /// k は描いた HTML(「推定」の札を含むことがある)。off は値が記録なし・未判定などのとき(淡墨にして、0 や値と見分ける)
 fn metric(testid: &str, k: &str, v: &str, off: bool, note: &str) -> String {
@@ -1037,9 +1053,12 @@ fn retention_section(sec: &mut Sections, r: &SessionRetention, meta: Option<&Ret
             None => format!("{}({b})", vcs_label(x.vcs.as_str())),
         }
     };
+    // 比べる版: 欄の値は短い言葉(「7 日後の版」など)にし、どの版かの説明は補足に下ろす(欄の値の大きさで文を出さない)
+    let lag_days = meta.and_then(|m| m.lag_days);
     let evaluated_note = match &r.evaluated {
         Some(ev) => {
             let at: Option<&str> = Some(ev.at.as_str()).filter(|s| !s.is_empty()).or_else(|| if computed_on == Some("local") { meta.map(|m| m.generated_at.as_str()).filter(|s| !s.is_empty()) } else { None });
+            // 決まった日数後の版は、補足の「セッションの終わりから N 日後」(lag_text)で何の何日後かを示す
             format!(
                 "{} {}{}",
                 if ev.mode.as_str() == "fixed" { "比べた時点" } else { "照合" },
@@ -1060,13 +1079,13 @@ fn retention_section(sec: &mut Sections, r: &SessionRetention, meta: Option<&Ret
         ),
         field(
             "VCS",
-            &if multi { esc(&r.repos.iter().map(repo_name).collect::<Vec<_>>().join(" / ")) } else { r.vcs.map_or_else(|| missing("不明"), |v| esc(vcs_label(v.as_str()))) },
+            &if multi { small(&r.repos.iter().map(repo_name).collect::<Vec<_>>().join(" / ")) } else { r.vcs.map_or_else(|| missing("不明"), |v| esc(vcs_label(v.as_str()))) },
             &format!("{}{}{}", if multi { format!("リポジトリ {} つで照合・", int_i(r.repos.len() as i64)) } else { String::new() }, esc(&place), if r.path_mapped == Some(true) { "・パスを設定で読み替え" } else { "" }),
         ),
         if multi {
             // 出所の説明は、出てくるものだけ(記録・推定の順)
             let notes: Vec<&str> = [RevisionSource::Observed, RevisionSource::Estimated].into_iter().filter(|s| r.repos.iter().any(|x| x.baseline.as_ref().is_some_and(|b| b.source == *s))).map(source_note).collect();
-            field("開始時の基準", &esc(&r.repos.iter().map(repo_baseline).collect::<Vec<_>>().join("/ ")), &esc(&notes.join("・")))
+            field("開始時の基準", &small(&r.repos.iter().map(repo_baseline).collect::<Vec<_>>().join("/ ")), &esc(&notes.join("・")))
         } else {
             field(
                 "開始時の基準",
@@ -1074,7 +1093,7 @@ fn retention_section(sec: &mut Sections, r: &SessionRetention, meta: Option<&Ret
                 &if baseline.is_empty() { String::new() } else { esc(baseline) },
             )
         },
-        field("比べる版", &r.evaluated.as_ref().map_or_else(|| missing("なし"), |ev| esc(eval_mode_label(ev.mode))), &evaluated_note),
+        field("比べる版", &r.evaluated.as_ref().map_or_else(|| missing("なし"), |ev| esc(&eval_mode_short(ev.mode, lag_days))), &evaluated_note),
     ]
     .join("");
     let counts: String = STATUSES.iter().map(|k| format!("<tr><th scope=\"row\">{}</th><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>", esc(&label(k)), int_i(count_of(&r.counts, k)), int_i(count_of(&r.lines, k)))).collect();
@@ -1181,6 +1200,22 @@ mod retention_tests {
         assert_eq!((rev_text(VcsKind::Git, "0123456789abcdef"), rev_text(VcsKind::Svn, "12")), ("0123456".to_string(), "r12".to_string()));
     }
 
+    /// 比べる版の欄の値は短い言葉(日数が分かれば「7 日後の版」)で、説明の文は欄の値に入れない
+    #[test]
+    fn evaluated_value_is_short() {
+        use atlas_core::vcs::EvalMode;
+        assert_eq!(eval_mode_short(EvalMode::Fixed, Some(7)), "7 日後の版");
+        assert_eq!(eval_mode_short(EvalMode::Fixed, None), "決まった日数後の版");
+        assert_eq!(eval_mode_short(EvalMode::Worktree, Some(7)), "今の作業ツリー");
+        let mut r = result(serde_json::json!([]), serde_json::json!("git"), serde_json::json!("X:\\zz"));
+        r.evaluated = Some(atlas_core::vcs_retention::Evaluated { mode: EvalMode::Fixed, rev: None, at: "2026-05-16T02:58:00Z".into(), source: None });
+        r.session_end = Some(Some("2026-05-09T02:58:00Z".into()));
+        let html = html_of(&r, None);
+        assert!(html.contains("<span class=\"k\">比べる版</span><span class=\"v\">決まった日数後の版</span><span class=\"n\">比べた時点 "), "{html}");
+        assert!(html.contains("・セッションの終わりから 7 日後</span>"), "{html}");
+        assert!(!html.contains("セッションの終わりから決まった日数後の版"), "{html}");
+    }
+
     /// repos の無い古い結果は、まとまりの VCS をセッションの VCS で出す
     #[test]
     fn old_result_falls_back_to_session_vcs() {
@@ -1270,7 +1305,8 @@ fn exec_section(sec: &mut Sections, r: &SessionRecord) -> String {
     .join("・");
     let small = |t: &str| format!("<span class=\"small\">{}</span>", esc(t));
     let fields = [
-        field("モード別の依頼", &if mode_text.is_empty() { missing("記録なし") } else { esc(&mode_text) }, &if e.modes.inferred != 0 { format!("うち {} 回は記録が無く既定の interactive とみなした", int_i(e.modes.inferred)) } else { String::new() }),
+        // モードが 2 つ以上なら並びが長くなるので 1 段小さい字(推論強度・起点の欄と同じ)
+        field("モード別の依頼", &if mode_text.is_empty() { missing("記録なし") } else if modes.len() > 1 { small(&mode_text) } else { esc(&mode_text) }, &if e.modes.inferred != 0 { format!("うち {} 回は記録が無く既定の interactive とみなした", int_i(e.modes.inferred)) } else { String::new() }),
         field("推論強度", &if eff_text.is_empty() { missing("記録なし") } else { small(&eff_text) }, ""),
         field("リクエストの起点", &if init_text.is_empty() { missing("記録なし") } else { small(&init_text) }, "明細のあるリクエストだけ"),
         field(
@@ -1903,6 +1939,14 @@ pub fn render_detail_html(r: &SessionRecord, o: &DetailOptions<'_>) -> String {
                 Some(x) => esc(&js::to_js_string(x)),
             }
         };
+        // 長くなりうる文字の値(モデル名・ID・workspace の名前)は 1 段小さい字にする(欄の値の大きさで何行にも割れないように)
+        let sv = |x: Option<&Value>| -> String {
+            match x {
+                None | Some(Value::Null) => "—".into(),
+                Some(Value::String(t)) if t.is_empty() => "—".into(),
+                Some(x) => small(&js::to_js_string(x)),
+            }
+        };
         let numv = |x: Option<&Value>| -> Option<String> {
             match x {
                 None | Some(Value::Null) => None,
@@ -1911,12 +1955,12 @@ pub fn render_detail_html(r: &SessionRecord, o: &DetailOptions<'_>) -> String {
         };
         let fields = [
             field("モード / エージェント", &v(s.get("mode")), &v(s.get("agent"))),
-            field("モデル / 推論強度", &v(s.get("model")), &v(s.get("reasoning_effort"))),
+            field("モデル / 推論強度", &sv(s.get("model")), &v(s.get("reasoning_effort"))),
             field("文脈の層 / 現在のトークン", &v(s.get("context_tier")), &numv(s.get("context_current_tokens")).unwrap_or_default()),
             field("権限 / 自動承認 / sandbox", &v(s.get("permission_mode")), &format!("自動承認 {}・sandbox {}", v(s.get("auto_approve")), v(s.get("sandbox_enabled")))),
             field("入力 / 出力トークン(アプリの累計)", &numv(s.get("total_input_tokens")).unwrap_or_else(|| "—".into()), &numv(s.get("total_output_tokens")).map(|x| format!("出力 {x}")).unwrap_or_default()),
-            field("fork 元", &v(s.get("forked_from_session_id")), ""),
-            field("workspace / ブランチ", &v(w.get("name")), &v(w.get("branch"))),
+            field("fork 元", &sv(s.get("forked_from_session_id")), ""),
+            field("workspace / ブランチ", &sv(w.get("name")), &v(w.get("branch"))),
             field("コミット(checkpoints)/ 文脈の計測点", &int_i(dk.checkpoints.len() as i64), &format!("文脈 {} 点・activity {}", int_i(dk.context_usage.len() as i64), int_i(dk.activity.len() as i64))),
         ]
         .join("");

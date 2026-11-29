@@ -9,6 +9,8 @@
 .cand .body:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .cand .cap{margin:0;padding:10px 16px 0;border-top:1px solid var(--rule);font-size:.75rem;color:var(--ink-2)}
 .cand .uses{padding:10px 16px;border-top:1px solid var(--rule);font-size:.75rem;color:var(--ink-2)}
+/* 関係セッションのリンクは押す的を 24px 以上に(字が小さいので、行の高さだけでは足りない) */
+.cand .uses a{display:inline-flex;align-items:center;min-height:24px}
 .cand .uses ul{display:inline;margin:0;padding:0;list-style:none}.cand .uses li{display:inline}.cand .uses li+li::before{content:' · ';color:var(--ink-3)}
 .seq{font-family:var(--mono);font-size:.75rem;font-weight:400}
 .ins h3.gap{margin:24px 0 8px;font-size:.875rem}

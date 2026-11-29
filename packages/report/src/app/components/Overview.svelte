@@ -88,7 +88,8 @@
     <div class="metric" data-testid="metric-active">
       <span class="k">実働時間</span>
       <span class="v">{activeTotal(o.activeMs)}</span>
-      <span class="n">中央値 {duration(o.activeMedianMs, '—')} / セッション</span>
+      <!-- 主役の枠の AI の実働(判定済みのセッションだけ)と母集団が違うので、表示中の全セッションの合計であることを書く -->
+      <span class="n" data-testid="metric-active-scope">表示中 {int(o.sessions)} 件の合計・中央値 {duration(o.activeMedianMs, '—')}</span>
       <MonthBars months={series((b) => b.activeMs)} what="実働時間" fmt={(v) => activeTotal(v)} />
     </div>
     <div class="metric" data-testid="metric-aiu">

@@ -54,8 +54,8 @@
   .b {
     display: block;
     width: 100%;
-    /* 過去の月は中立の灰(地に対して 3:1 以上。ライト 3.3:1・ダーク 3.9:1) */
-    background: var(--control);
+    /* 過去の月は記録の値なので、欠測の灰(--missing)と違う中立の濃い灰(淡墨。面の上でライト 5.4:1・ダーク 6.5:1)。最後の月だけ系列の青 */
+    background: var(--ink-3);
     border-radius: var(--r-bar-sm) var(--r-bar-sm) 0 0;
     transition: height var(--dur-bar) var(--ease-out);
   }
