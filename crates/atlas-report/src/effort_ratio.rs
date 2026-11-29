@@ -38,10 +38,21 @@ pub fn ratio_range_text(r: Option<(f64, f64)>) -> String {
     }
 }
 
+/// 時間の書き方が「n 時間」に切り替わる境目(時間)。これより短い時間は分・秒で書く(TS の HOURS_TEXT_FLOOR と同じ値。parity で確かめる)
+pub const HOURS_TEXT_FLOOR: f64 = 1.0;
+
 /// 1 時間以上として「n 時間」で書くか。境目は丸めた後の値で決める(duration で 60 分に丸まる値は「1時間」になるので、
-/// 「1時間(1 時間)」と二重に書かないよう、時間の書き方にそろえる)
+/// 「1時間(1 時間)」と二重に書かないよう、時間の書き方にそろえる)。比の分母が短いときの注意の境目もこれ(short_active)
 fn as_hours(h: f64) -> bool {
-    h >= 1.0 || js::round(js::round(h * 3600.0) / 60.0) >= 60.0
+    h >= HOURS_TEXT_FLOOR || js::round(js::round(h * 3600.0) / 60.0) >= HOURS_TEXT_FLOOR * 60.0
+}
+
+/// 比の注意(比の分母の AI の実働が 1 時間に届かないとき。比そのものは消さない。TS の SHORT_ACTIVE_TEXT と同じ言葉)
+pub const SHORT_ACTIVE_TEXT: &str = "AI の実働が短く、比は数十秒の違いで大きく動きます";
+
+/// 比の分母の AI の実働(時間)が短く、比に注意を添えるか(時間の書き方が分・秒になる値。TS の shortActive と同じ判定)
+pub fn short_active(h: f64) -> bool {
+    !as_hours(h)
 }
 
 fn hours_num(h: f64) -> String {
@@ -110,5 +121,12 @@ mod tests {
         assert_eq!(hours_range_text(100.2, 300.4), "100〜300 時間");
         assert_eq!(hours_share_text(37.1, 106.8), "37.1 / 106.8 時間(35%)");
         assert_eq!(hours_share_text(0.1, 0.5), "6分 / 30分(20%)");
+        // 比の分母が短いときの注意: 時間の書き方が分・秒になる値(丸めて 60 分になる値は「1 時間」なので注意しない)
+        assert_eq!(HOURS_TEXT_FLOOR, 1.0);
+        for (m, short) in [(0.5, true), (30.0, true), (59.4, true), (59.6, false), (60.0, false), (125.0, false)] {
+            assert_eq!(short_active(m / 60.0), short, "{m} 分");
+            assert_eq!(short_active(m / 60.0), !hours_text(m / 60.0).ends_with("時間"), "{m} 分");
+        }
+        assert_eq!(SHORT_ACTIVE_TEXT, "AI の実働が短く、比は数十秒の違いで大きく動きます");
     }
 }

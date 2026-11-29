@@ -8,7 +8,7 @@
   import { COST_PARTIAL_TEXT, costPartial, costRecordText, perHourText, usdText } from '../../lib/cost.ts';
   import { REASON_LABEL, RETENTION_MIN_SESSIONS } from '../../lib/retention.ts';
   import { doneAtSourceText, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
-  import { effectCost, effectTimes, taskEffectState, taskQuality, taskRangeWhyText, taskRatioScopeText, taskRetention, taskSessionsFewText } from '../../lib/task-effect.ts';
+  import { effectCost, effectTimes, effectTimesScopeText, taskEffectState, taskQuality, taskRangeWhyText, taskRatioScopeText, taskRetention, taskSessionsFewText } from '../../lib/task-effect.ts';
   import type { ReportData, SessionSummary, TasksReport } from '../../lib/types.ts';
   import Explain from './Explain.svelte';
 
@@ -81,6 +81,8 @@
       .map((x) => ({ t: x, num: /^[\d,.]+$/.test(x) }));
   /** AI が動いた時間の値。比を出すときは比と同じ書き方(hoursText)、出さないときは規模と推移の実働時間と同じ値・同じ書き方 */
   const aiText = $derived(times.aiMs == null ? '記録なし' : times.base === 'shown' ? activeTotal(times.aiMs) : hoursText(aiH));
+  /** 2 つの時間の値の直下の、母集団の短い 1 行(人手と AI で同じ言葉) */
+  const timesOf = $derived(effectTimesScopeText(times));
   /** 判定の出所(表示中の判定済みセッションの、各判定の記録から数えた件数) */
   const provenance = $derived(judgmentOriginText(judgmentOrigins(sessions), meta));
   const coverShare = $derived(o.sessions > 0 ? o.judgedSessions / o.sessions : 0);
@@ -137,11 +139,11 @@
     <Explain of="効いているか" testid="effect-explain">
       {#if tm.mode === 'tasks'}
         <p>管理ツールのタスクのうち、比べられる完了タスク(完了の時刻が分かり、紐づいたセッションに確信度の低くない推定人手工数があるもの)について、「人手でやった場合」は推定人手工数(紐づいたセッションの LLM の推定)の合計、「AI が動いた時間」は AI の実働(同じセッションの実働の記録)の合計です。下の小さな行の比は、前者を後者で割ったもので、セッションの単位の比と同じ物差しです。紐づいたセッションのどれかに実働の記録が無いタスクは、2 つの時間にも比にも入れません(実働の記録が無いセッションの推定を入れると、比が膨らむため)。いくつかのタスクに数えるセッションの値は、タスクの数で等分します。比べられる完了タスク(と、そのうち比に入れるタスク)が下限({int(ts?.ratioMin ?? 0)} 件)に届かないときと、比に入れるタスクに数えるセッション(推定と実働の記録の両方があるもの。いくつかのタスクに数えるセッションも 1 件)がセッションの単位の比と同じ下限({int(EFFORT_RATIO_MIN_SESSIONS)} 件)に届かないときは、セッションの単位で出します(1 つのセッションをいくつかのタスクに等分すると、タスクの数が足りても、数件のセッションの推定で比が決まるため)。</p>
-        <p>推定の幅と比の幅は、比に入れたタスクに数えるセッションの推定の幅の下端・上端を、同じ決まり(タスクの数で等分。確信度の低い推定は入れない)で足したものと、それを同じ AI の実働で割ったものです。AI の実働の合計が分・秒で書くほど短いときは、比が数十秒の違いで大きく動くので、比の行に注意を添えます。</p>
+        <p>推定の幅と比の幅は、比に入れたタスクに数えるセッションの推定の幅の下端・上端を、同じ決まり(タスクの数で等分。確信度の低い推定は入れない)で足したものと、それを同じ AI の実働で割ったものです。AI の実働の合計が分・秒で書くほど短いときは、比が数十秒の違いで大きく動くので、比の行に注意を添え、「1 を超えるほど」の読み方の文は出しません。2 つの時間の値のすぐ下には、どの母集団の値か(何件分か)を短く添えます。</p>
         <p>タスクの所要(最初のセッションの開始から完了を確認した時刻までの、稼働時間帯に入る時間)は、AI を使っていない時間(待ち・ほかの作業)と並行したタスクの時間を含み、工数ではないので比に入れず、参考として出します。所要で割った比は<a href="#tasks">管理ツールのタスク</a>の節にあります。</p>
       {:else}
         <p>「人手でやった場合」は、同じ成果を人が AI なしで出す場合の時間を LLM に推定させた推定人手工数です(推定であり実測ではありません)。「AI が動いた時間」は記録から数えた、同じセッションの AI の実働です。下の小さな行の比は、前者を後者で割ったものです。</p>
-        <p>未判定のセッションは両側の比較から除いています。2 つの時間と比は、合計に入れた推定と実働の記録の両方があるセッションだけで数えます(実働の記録が無いセッションの推定を入れると、比が膨らむため)。比と 2 つの時間の組は、そのセッションが {int(EFFORT_RATIO_MIN_SESSIONS)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。出さないときの「AI が動いた時間」は、判定の有無に関わらず表示中の全セッションの実働の合計です。推定の幅と比の幅は、推定の幅の下端と上端と、それを同じ AI の実働で割ったものです。AI の実働の合計が分・秒で書くほど短いときは、比が数十秒の違いで大きく動くので、比の行に注意を添えます。</p>
+        <p>未判定のセッションは両側の比較から除いています。2 つの時間と比は、合計に入れた推定と実働の記録の両方があるセッションだけで数えます(実働の記録が無いセッションの推定を入れると、比が膨らむため)。比と 2 つの時間の組は、そのセッションが {int(EFFORT_RATIO_MIN_SESSIONS)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。出さないときの「AI が動いた時間」は、判定の有無に関わらず表示中の全セッションの実働の合計です。推定の幅と比の幅は、推定の幅の下端と上端と、それを同じ AI の実働で割ったものです。AI の実働の合計が分・秒で書くほど短いときは、比が数十秒の違いで大きく動くので、比の行に注意を添え、「1 を超えるほど」の読み方の文は出しません。2 つの時間の値のすぐ下には、どの母集団の値か(何件分か)を短く添えます。</p>
         <p>推定が覆う範囲の「実働では」は、判定済みのセッションの実働 ÷ 表示中のセッションの実働です(実働の記録が無いセッションは、どちらにも入れません)。件数の割合と大きく違えば、判定が実働の長い(または短い)セッションに偏っています。</p>
         <p>確信度の低い推定は、合計にも比にも入れていません。それぞれの値は、セッション一覧と詳細ページにそのまま出ています。</p>
       {/if}
@@ -168,6 +170,7 @@
             <span class="time-k"><span class="swatch est" aria-hidden="true"></span>人手でやった場合(LLM の推定)<span class="est-tag">推定</span></span>
             {#if times.human}
               <span class="time-v" data-testid="effect-human">{@render big(hoursText(times.human.hours))}</span>
+              <span class="time-of" data-testid="effect-human-of">{timesOf}</span>
               {#if times.human.low != null && times.human.high != null}
                 <span class="time-sub" data-testid="effect-human-range">幅 {hoursRangeText(times.human.low, times.human.high)}</span>
               {:else}
@@ -184,6 +187,8 @@
           <div class="time" data-testid="effect-time-ai">
             <span class="time-k"><span class="swatch rec-ai" aria-hidden="true"></span>AI が動いた時間(記録)</span>
             <span class="time-v" class:off={times.aiMs == null} data-testid={times.base === 'shown' ? 'effect-ai-total' : 'effect-ai'}>{@render big(aiText)}</span>
+            <!-- 母集団の短い 1 行(規模と推移の実働時間(表示中の全セッション)と違って見えるのを防ぐ)。人手の側にも同じ形の行を置き、段をそろえる -->
+            <span class="time-of" data-testid="effect-ai-of">{timesOf}</span>
             {#if times.human}
               <span class="track" aria-hidden="true"><span class="bar rec" style="width:{w(aiH, scale)}"></span></span>
             {/if}
@@ -225,7 +230,8 @@
                 <span class="warn-mark" data-testid="effect-ratio-short"><Icon name="warn" /><span><span class="sr-only">注意: </span>{SHORT_ACTIVE_TEXT}</span></span>
               {/if}
             </p>
-            <p class="ratio-n" data-testid="effect-ratio-hint">1 を超えるほど、人手より短い時間で済んだと推定されます。</p>
+            <!-- 分母が短く注意を出すときは、比を倍率として読む手がかりの文を出さない -->
+            {#if !times.short}<p class="ratio-n" data-testid="effect-ratio-hint">1 を超えるほど、人手より短い時間で済んだと推定されます。</p>{/if}
           </div>
         {/if}
         {#if tm.mode !== 'tasks' && mode !== 'unjudged'}
@@ -409,7 +415,8 @@
     }
   }
 
-  /* 主役の組: 2 つの時間。各列は 項目名・値・幅・細い棒 の 4 段で、横に並べたときは段をそろえる(subgrid。項目名の行数が違っても、値と棒の高さがそろう) */
+  /* 主役の組: 2 つの時間。各列は 項目名・値・母集団・幅・細い棒 の 5 段で、横に並べたときは段をそろえる(subgrid。項目名の行数が違っても、値と棒の高さがそろう。
+     AI の側の幅の段は空けておき、棒の段が人手の側とそろう) */
   .times {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -418,7 +425,7 @@
   .time {
     display: grid;
     grid-template-rows: subgrid;
-    grid-row: span 4;
+    grid-row: span 5;
     min-width: 0;
     /* container-type を付けない(包含のある要素は subgrid にならず、段がそろわない)。字の大きさは主役の列の幅(.hero)で抑える */
   }
@@ -481,9 +488,18 @@
     font-weight: 400;
     color: var(--ink-3);
   }
-  /* 2 つの時間の細い棒(同じ物差し。値の字は繰り返さない)。値の段がそろうよう、4 段目に置く */
-  .track {
+  /* 値の直下の母集団の 1 行(人手と AI で同じ形。幅の行より 1 段弱く) */
+  .time-of {
+    grid-row: 3;
+    font-size: var(--fs-note);
+    color: var(--ink-2);
+  }
+  .time-sub {
     grid-row: 4;
+  }
+  /* 2 つの時間の細い棒(同じ物差し。値の字は繰り返さない)。値の段がそろうよう、5 段目に置く */
+  .track {
+    grid-row: 5;
     position: relative;
     display: block;
     height: 8px;

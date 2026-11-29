@@ -45,6 +45,9 @@
 .cmp .sub{font-size:var(--fs-note);color:var(--ink-3)}
 /* 1 セッションの比は小さな字の 1 文(主役の大きさにしない)。限定の文と同じ行に置く */
 .cmp-ratio{margin:14px 0 0;font-size:.8125rem;color:var(--ink-2);max-width:75ch}
+/* 比の分母(AI の実働)が短いときの注意。印 + 言葉 + warn の色(概況の比の行と同じ形) */
+.cmp-ratio .warn-mark{display:inline-flex;align-items:baseline;gap:4px;margin-left:8px;font-size:.75rem;color:var(--warn)}
+.cmp-ratio .warn-mark .icon{align-self:center}
 @media (forced-colors:active){.cmp .bar{forced-color-adjust:none;background:CanvasText}.cmp .bar.est{background:Canvas;border:1px dashed CanvasText}.cmp .whisker,.cmp .whisker::before{border-color:CanvasText}}
 
 /* 依頼ごとの経過: 0 は薄く、依頼文は折り返して読ませる。詰まりは工程の欄の注意の札(印と言葉)で示す */

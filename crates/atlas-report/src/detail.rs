@@ -2,7 +2,7 @@
 //! atlas.html と同じ base.css を埋め込み、同じ見た目(共通のトークンと部品)にする。
 
 use crate::aggregate::{friction_total, is_low_confidence, LOW_CONFIDENCE};
-use crate::effort_ratio::{hours_pair_text, ratio_range_text, ratio_text, NB};
+use crate::effort_ratio::{hours_pair_text, ratio_range_text, ratio_text, short_active, NB, SHORT_ACTIVE_TEXT};
 use crate::exec::{quantiles_of, EFFORT_ORDER, INITIATOR_ORDER, MODE_ORDER, UNKNOWN_KEY};
 use crate::exec_labels::{effort_label, error_type_label, initiator_label, mode_label, subagent_failure_label, todo_status_label, TODO_STATUS_ORDER};
 use crate::filter::{coverage_of, encode_uri_component};
@@ -836,7 +836,13 @@ fn compare_block(j: &JudgmentSummary, active_ms: Option<f64>) -> Option<String> 
                 (Some(l), Some(x)) => format!("({})", ratio_range_text(Some((l / ai, x / ai)))),
                 _ => String::new(),
             };
-            format!("<p class=\"cmp-ratio\" data-testid=\"detail-ratio\">推定人手工数は AI の実働の{}{}。LLM の推定で、実測でも削減できた量そのものでもありません。</p>", esc(&ratio_text(Some(h / ai))), esc(&ratio_range))
+            // AI の実働が分・秒で書く長さなら、比の文の横に注意の印と言葉(概況の比と同じ判定・同じ言葉)。比は消さない
+            let short = if short_active(ai) {
+                format!("<span class=\"warn-mark\" data-testid=\"detail-ratio-short\">{WARN}<span><span class=\"sr-only\">注意: </span>{}</span></span>", esc(SHORT_ACTIVE_TEXT))
+            } else {
+                String::new()
+            };
+            format!("<p class=\"cmp-ratio\" data-testid=\"detail-ratio\">推定人手工数は AI の実働の{}{}。LLM の推定で、実測でも削減できた量そのものでもありません。{short}</p>", esc(&ratio_text(Some(h / ai))), esc(&ratio_range))
         }
     };
     Some(format!(
@@ -1018,10 +1024,19 @@ mod wiki_pages_tests {
         let ok = compare_block(&j(20.0, Some(0.6)), Some(h)).unwrap();
         assert!(ok.contains(&format!("推定人手工数は AI の実働の約{nb}20{nb}倍(幅{nb}約{nb}10〜40{nb}倍)。")), "{ok}");
         assert!(!ok.contains("detail-ratio-why"));
+        // 実働が 1 時間なら、比の分母が短いときの注意は出さない
+        assert!(!ok.contains("detail-ratio-short"), "{ok}");
         // 実働が 1 分: 人手は 1 時間以上なので、実働の値に時間を括弧で添える(概況の棒と同じ形)
         let small = compare_block(&j(1.0, Some(0.6)), Some(60_000.0)).unwrap();
         assert!(small.contains("<strong>1分(0.02 時間)</strong>"), "{small}");
         assert!(!small.contains("0.02 時間 1分"));
+        // 実働が分・秒で書く長さ: 比は消さず、比の文の横に注意の印と言葉(読み上げは「注意:」)。「1 を超えるほど」の文は無い
+        assert!(small.contains(&format!("AI の実働の約{nb}60{nb}倍")), "{small}");
+        assert!(small.contains(&format!("<span class=\"warn-mark\" data-testid=\"detail-ratio-short\">{WARN}<span><span class=\"sr-only\">注意: </span>AI の実働が短く、比は数十秒の違いで大きく動きます</span></span></p>")), "{small}");
+        assert!(!small.contains("1 を超えるほど"), "{small}");
+        // 境目は時間の書き方と同じ(丸めて 60 分になる 59.6 分は「1 時間」なので注意しない)
+        assert!(compare_block(&j(1.0, Some(0.6)), Some(59.4 * 60_000.0)).unwrap().contains("detail-ratio-short"));
+        assert!(!compare_block(&j(1.0, Some(0.6)), Some(59.6 * 60_000.0)).unwrap().contains("detail-ratio-short"));
         // 確信度が下限以下: 棒は描くが比は出さない
         let low = compare_block(&j(20.0, Some(LOW_CONFIDENCE)), Some(h)).unwrap();
         assert!(low.contains("data-testid=\"detail-ratio-why\"") && low.contains("この推定は確信度が低い(30% 以下)ため、概況の合計と比には入れていません"), "{low}");

@@ -57,7 +57,7 @@ import { turnAggregate } from '../packages/report/src/lib/turns.ts';
 import { parseVerdicts, verdictAggregate, verdictTuples } from '../packages/report/src/lib/verdicts.ts';
 import { REPORT_DATA_VERSION } from '../packages/report/src/lib/types.ts';
 import { mainEffortOf } from '../packages/report/src/lib/main-effort.ts';
-import { hoursPairText, hoursRangeText, hoursShareText, hoursText, ratioRangeText, ratioText } from '../packages/report/src/lib/effort-ratio.ts';
+import { HOURS_TEXT_FLOOR, SHORT_ACTIVE_TEXT, hoursPairText, hoursRangeText, hoursShareText, hoursText, ratioRangeText, ratioText, shortActive } from '../packages/report/src/lib/effort-ratio.ts';
 import { PHASES, sessionTurns } from '../packages/report/src/shared/turns.ts';
 import type { SessionRecord, SessionTests } from '../packages/report/src/shared/types.ts';
 import { cmpJson, firstTextDiff } from './parity-common.ts';
@@ -318,6 +318,10 @@ function dumpWith(
   write('format-ratio', {
     hours: hours.map((h) => [hoursText(h), hoursPairText(h, [40]), hoursPairText(h, [0.5]), hoursRangeText(h, h * 3), hoursShareText(h, 106.8), hoursShareText(h, h * 2 + 0.5)]),
     ratios: RATIOS.map((r) => [ratioText(r), ratioRangeText({ low: r, high: r * 3 }), ratioRangeText({ low: r / 2, high: r })]),
+    // 比の分母が短いときの注意(概況は shortActive、詳細ページの 1 セッションの比は short_active)。境目の定数と言葉もそろえる
+    short: hours.map((h) => shortActive(h)),
+    floor: String(HOURS_TEXT_FLOOR),
+    shortText: SHORT_ACTIVE_TEXT,
   });
 
   // 表示名・メモ・用語

@@ -7,7 +7,7 @@
   import Explain from './Explain.svelte';
   import { dec, duration, int, percent } from '../../lib/format.ts';
   import { usdText } from '../../lib/cost.ts';
-  import { ratioRangeText, ratioText } from '../../lib/effort-ratio.ts';
+  import { SHORT_ACTIVE_CELL, SHORT_ACTIVE_TEXT, ratioRangeText, ratioText } from '../../lib/effort-ratio.ts';
   import { mainPhaseCounts, mainPhaseOf, outOfRangeTurns } from '../../lib/main-phase.ts';
   import { COMPARE_MIN_SESSIONS } from '../../lib/compare.ts';
   import { crossesZero, diffVerdictText, SETTING_AXES, SETTING_AXIS_LABEL, SETTING_NAMES_MAX, settingTable, splitFolded, wikiAnswer, type ComparePreset, type SettingAxis, type SettingRow, type ShareDiff } from '../../lib/setting-groups.ts';
@@ -92,7 +92,11 @@
     </td>
     <td class="num">{st.active.mean == null ? '—' : duration(st.active.mean)}<span class="part"><span class="sr-only">、</span>記録 {int(st.active.n)}</span></td>
     <td class="num">{usdText(st.cost.mean)}<span class="part"><span class="sr-only">、</span>記録 {int(st.cost.n)}{st.cost.premiumOnly ? `・premium だけ ${int(st.cost.premiumOnly)}` : ''}</span></td>
-    <td class="num">{ratioText(st.ratio.ratio)}<span class="part"><span class="sr-only">、</span>{#if st.range}{ratioRangeText(st.range)}{:else}推定と実働 {int(st.ratioSessions)} 件{/if}</span></td>
+    <td class="num" data-testid="what-ratio">
+      {ratioText(st.ratio.ratio)}<span class="part"><span class="sr-only">、</span>{#if st.range}{ratioRangeText(st.range)}{:else}推定と実働 {int(st.ratioSessions)} 件{/if}</span>
+      <!-- 比の分母(AI の実働)が短いとき: 印と短い言葉(全文は title と読み上げ。効いているかの比の行と同じ判定・同じ言葉)。比は消さない -->
+      {#if st.ratioShort}<span class="part short" title={SHORT_ACTIVE_TEXT} data-testid="what-ratio-short"><Icon name="warn" /><span aria-hidden="true">{SHORT_ACTIVE_CELL}</span><span class="sr-only">、注意: {SHORT_ACTIVE_TEXT}</span></span>{/if}
+    </td>
     {#if verdicts}<td class="num">{rateText(st.adopt.rate)}<span class="part"><span class="sr-only">、</span>判定できた作業 {int(st.adopt.workDecided)}</span></td>{/if}
   </tr>
 {/snippet}
@@ -117,7 +121,7 @@
     <h2 id="what-h">何が効くか</h2>
     <p>モデルと推論強度・llm-wiki・skill・agent・MCP の群ごとに、手戻り・実働・費用・推定の比を並べます。</p>
     <Explain of="何が効くか" testid="what-explain">
-      <p>列: 手戻りなし = 手戻りのないセッションの割合(記録)、差 = その割合の差と 95% の幅、実働 / 件 = 1 セッションあたりの実働、費用 / 件 = 1 セッションあたりの AI の費用(AIU の記録があるセッションの平均。定価換算の目安)、人手 ÷ 実働 = 推定人手工数 ÷ AI の実働(推定)、採用率(LLM)= 依頼の採用率(LLM の判定)。</p>
+      <p>列: 手戻りなし = 手戻りのないセッションの割合(記録)、差 = その割合の差と 95% の幅、実働 / 件 = 1 セッションあたりの実働、費用 / 件 = 1 セッションあたりの AI の費用(AIU の記録があるセッションの平均。定価換算の目安)、人手 ÷ 実働 = 推定人手工数 ÷ AI の実働(推定)、採用率(LLM)= 依頼の採用率(LLM の判定)。人手 ÷ 実働の分母(群の AI の実働の合計)が分・秒で書くほど短い群は、比が数十秒の違いで大きく動くので、比の下に注意の印と「{SHORT_ACTIVE_CELL}」を添えます(比は消しません)。</p>
       <p>どの値もセッションの単位です。手戻りのないセッションは「比べる」と同じ定義(依頼の記録が 2 件以上あるセッションのうち、2 件目以降に直し・差し戻しが無く、中断も無いもの)で、差はこの群とほかの群(使った / 使わなかったでは、使わなかった側)の差、幅は Newcombe の方法の 95% です。幅が 0 をまたがない差には「差あり(相関)」と印を付けます。どの値も、群のセッション(割る数)が {int(min)} 件に届かなければ「—」です。手戻りなし・人手 ÷ 実働{verdicts ? '・採用率' : ''}のどれも出ない群は、実働・費用だけでは群を比べられないので、表の下に畳みます(開けば、実働・費用の値も同じ列で見えます)。使った / 使わなかったの組は割らず、使った側にこれらの値が出ないときに組ごと畳みます。</p>
       <p>モデルと推論強度は、本体のリクエストの 90% 以上が同じ組なら、その組の群に入れます(決まらないものは「混在」、本体のリクエストの記録が無いものは「記録なし」)。skill・agent・MCP は、使ったセッションが {int(min)} 件以上ある名前を、使ったセッションの多い順に {int(SETTING_NAMES_MAX)} つまで並べます。群の「比べる」は、そのモデルにほかの推論強度の群があれば推論強度どうし、無ければモデルどうしで開きます。</p>
       <p>工程を選ぶと、主な工程(依頼ごとの工程のうち、実働のいちばん長い工程)がその工程のセッションだけで数えます。主な工程が決まらない(依頼ごとの記録か実働の記録が無い)セッションは {int(counts.none)} 件です(<a href="glossary.html#main-phase">用語の説明</a>)。{#if dropped > 0}工程の番号が分からない依頼 {int(dropped)} 件は、主な工程を決めるのに使っていません。{/if}</p>
@@ -342,6 +346,15 @@
     font-size: 0.6875rem;
     font-weight: normal;
     color: var(--ink-3);
+  }
+  /* 比の分母が短いときの注意(印 + 短い言葉 + warn の色。良し悪しの色は付けない) */
+  .part.short {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 3px;
+    color: var(--warn);
+    white-space: nowrap;
   }
   .grp {
     min-width: 11em;

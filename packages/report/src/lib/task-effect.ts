@@ -6,7 +6,7 @@
 // どれも集計したときのタスクの記録から決まり、上の絞り込みに従わない(タスクの節と同じ)
 import { isLowConfidence, type Bucket } from './aggregate.ts';
 import { costPerHumanHour, costTally, ratioBaseSessions, type CostPerHour, type CostTally } from './cost.ts';
-import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, shortActive } from './effort-ratio.ts';
+import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, shortActive, shortRatio } from './effort-ratio.ts';
 import { int } from './format.ts';
 import { keptSummary, type KeptSummary } from './retention.ts';
 import { linkTaskIds } from './tasks.ts';
@@ -140,7 +140,8 @@ export function taskEffectState(tasks: TasksReport | null | undefined, all: read
  * - sessions: 推定と実働の記録の両方があるセッション(集計の ratioBase)の推定人手工数・幅と AI の実働の合計(比を出すときだけ)
  * - shown: 比を出さない(未判定・判定済みが無い・下限未満など)。人手の推定は出さず、AI の実働は判定の有無に関わらず表示中の全セッションの合計
  *   (実働の記録があるものだけ。記録が 1 件も無ければ null)
- * short は、比を出すときに AI の実働が時間の書き方で 1 時間に届かない(分・秒で書く)か
+ * short は、比を出すときに AI の実働が時間の書き方で 1 時間に届かない(分・秒で書く)か(effort-ratio.ts の shortActive)。
+ * n は 2 つの時間を数えた母集団の数(tasks: K のタスク、sessions: 比の母集団のセッション、shown: 実働の記録がある表示中のセッション)
  */
 export interface EffectTimes {
   base: 'tasks' | 'sessions' | 'shown';
@@ -150,20 +151,32 @@ export interface EffectTimes {
   ratio: number | null;
   range: { low: number; high: number } | null;
   short: boolean;
+  n: number;
 }
 
 type TimesBucket = Pick<Bucket, 'humanSessions' | 'ratioBase' | 'activeMs' | 'sessionsWithActive'>;
 
 export function effectTimes(state: TaskEffectState, o: TimesBucket, judged: boolean): EffectTimes {
   if (state.mode === 'tasks') {
-    return { base: 'tasks', human: { hours: state.hours, low: state.low, high: state.high }, aiMs: state.activeMs, ratio: state.ratio, range: state.range, short: shortActive(state.activeMs / H) };
+    return { base: 'tasks', human: { hours: state.hours, low: state.low, high: state.high }, aiMs: state.activeMs, ratio: state.ratio, range: state.range, short: shortActive(state.activeMs / H), n: state.base };
   }
   const g = gatedEffortRatio(o);
   if (judged && g.ratio != null) {
     const rb = o.ratioBase;
-    return { base: 'sessions', human: { hours: rb.hours, low: rb.low, high: rb.high }, aiMs: rb.activeMs, ratio: g.ratio, range: effortRatioRange(o), short: shortActive(rb.activeMs / H) };
+    return { base: 'sessions', human: { hours: rb.hours, low: rb.low, high: rb.high }, aiMs: rb.activeMs, ratio: g.ratio, range: effortRatioRange(o), short: shortRatio(o), n: rb.sessions };
   }
-  return { base: 'shown', human: null, aiMs: o.sessionsWithActive > 0 ? o.activeMs : null, ratio: null, range: null, short: false };
+  return { base: 'shown', human: null, aiMs: o.sessionsWithActive > 0 ? o.activeMs : null, ratio: null, range: null, short: false, n: o.sessionsWithActive };
+}
+
+/**
+ * 主役の組の値の直下に置く、母集団の短い 1 行(人手と AI の両方に同じ言葉)。AI が動いた時間が、同じ画面の「規模と推移」の
+ * 実働時間(表示中の全セッション)と違って見えるとき、どの母集団の値かを数字のすぐ下で読めるように。
+ * 比を出さない(shown)ときは、規模と推移の実働時間と同じ母集団
+ */
+export function effectTimesScopeText(t: Pick<EffectTimes, 'base' | 'n'>): string {
+  if (t.base === 'tasks') return `比べられる完了タスク ${int(t.n)} 件分`;
+  if (t.base === 'sessions') return `推定のある ${int(t.n)} セッション分`;
+  return '表示中の全セッション';
 }
 
 /** K のタスクに数えるセッションが下限に届かないときの 1 文(「。」なし。主役の枠の案内と信じてよいかの注意で同じ言葉) */

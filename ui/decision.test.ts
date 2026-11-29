@@ -1,6 +1,6 @@
 // 概況の 4 つの問い(効いているか・どこで効くか・何が効くか・信じてよいか)の出方(Playwright の Chromium。生成した atlas.html を file:// で開く)。
 //  a. タスクの記録があり、比べられる完了タスクが下限以上: 主役はタスク単位(比べられる完了タスクの合計の 2 つの時間と、その下の推定人手工数 ÷ AI の実働の小さな行・幅・実働が短いときの注意・件数・所要の参考の行・絞り込みに従わない文)。費用はタスクの等分で、絞り込みで変わらない
-//  b. タスクの記録が無い・判定あり・依頼ごとの判定あり・wiki を数えた: 主役はセッション単位と案内の 1 文。普段の工程の表が先・工程ごとの表が後、wiki の答えと差の 1 文、群の表と軸・工程の切り替え、「比べる」へ A ≠ B の条件で移る
+//  b. タスクの記録が無い・判定あり・依頼ごとの判定あり・wiki を数えた: 主役はセッション単位と案内の 1 文。比の分母が短いときの注意は、効いているか・AI 投入量 vs 推定人手工数・群の表で同じ判定。普段の工程の表が先・工程ごとの表が後、wiki の答えと差の 1 文、群の表と軸・工程の切り替え、「比べる」へ A ≠ B の条件で移る
 //  b2. 工程の選択が絞り込みで 0 件になったら「すべて」に戻る。人で絞ると人の評価に使わない旨の 1 文
 //  c. 依頼ごとの判定が無い: 普段の工程の表と採用率の列を出さず、信じてよいかに「未判定」
 //  d. wiki を数えていない: wiki の答えの代わりに理由の文、wiki の軸は理由の文
@@ -16,11 +16,12 @@ import { shotOnFailure } from './failure-shot.ts';
 import { buildFixtureHome, FIXTURE_WIKIS, FIXTURES, ROOT, cliCommand } from '../e2e/fixture-home.ts';
 import { extractEmbedded } from '../packages/report/src/lib/embed.ts';
 import { costTally, usdText } from '../packages/report/src/lib/cost.ts';
-import { SHORT_ACTIVE_TEXT, hoursRangeText, hoursText, ratioRangeText, ratioText, shortActive } from '../packages/report/src/lib/effort-ratio.ts';
+import { SHORT_ACTIVE_CELL, SHORT_ACTIVE_TEXT, hoursRangeText, hoursText, ratioRangeText, ratioText, shortActive, shortRatio } from '../packages/report/src/lib/effort-ratio.ts';
+import { aggregate } from '../packages/report/src/lib/aggregate.ts';
 import { int } from '../packages/report/src/lib/format.ts';
 import { mainPhaseOf } from '../packages/report/src/lib/main-phase.ts';
 import { COMPARE_MIN_SESSIONS } from '../packages/report/src/lib/compare.ts';
-import { diffVerdictText, wikiAnswer } from '../packages/report/src/lib/setting-groups.ts';
+import { diffVerdictText, settingTable, wikiAnswer } from '../packages/report/src/lib/setting-groups.ts';
 import { comparableShare, taskEffectState, taskRatioScopeText } from '../packages/report/src/lib/task-effect.ts';
 import { WIKI_NOT_COUNTED } from '../packages/report/src/lib/wiki.ts';
 import type { ReportData } from '../packages/report/src/lib/types.ts';
@@ -158,6 +159,10 @@ describe('概況の 4 つの問い', () => {
     expect(await page.getByTestId('effect-ratio-short').innerText()).toContain(SHORT_ACTIVE_TEXT);
     expect(await page.getByTestId('effect-ratio-short').locator('svg').count()).toBe(1);
     expect(await page.getByTestId('effect-ratio-line').getByTestId('effect-ratio-short').count()).toBe(1);
+    // 注意を出すときは、比を倍率として読む手がかりの文(1 を超えるほど…)を出さない
+    expect(await page.getByTestId('effect-ratio-hint').count()).toBe(0);
+    // 2 つの時間の値の直下に、母集団の短い 1 行(人手と AI で同じ言葉)
+    for (const id of ['effect-human-of', 'effect-ai-of']) expect(await page.getByTestId(id).innerText(), id).toBe(`比べられる完了タスク ${int(st.base)} 件分`);
     // タスクの所要は主役の組にも比にも入れない
     expect(await effect().locator('.times').innerText()).not.toContain(hoursText(t.summary.workMs / 3_600_000));
     expect(await page.getByTestId('effect-tasks-fixed').innerText()).toBe('タスクの値は集計したときのもので、上の絞り込みに従いません。');
@@ -213,6 +218,45 @@ describe('概況の 4 つの問い', () => {
   it('b. セッション単位(タスクなし・判定あり): 案内の 1 文、工程ごとの表、普段の工程の表、wiki の答え、群の表の切り替え、「比べる」へ条件つきで', async () => {
     await open(html.main);
     expect(await effect().getAttribute('data-mode')).toBe('sessions');
+    // 比の分母(AI の実働)が短い: 効いているかの比の行・AI 投入量 vs 推定人手工数の比の欄・何が効くかの群の表の比の列に、同じ判定で注意(比は消さない)
+    const vis = data.main!.sessions.filter((s) => !s.empty);
+    const o = aggregate(vis).overall;
+    expect(shortRatio(o)).toBe(true);
+    expect(await page.getByTestId('effect-ratio-short').innerText()).toContain(SHORT_ACTIVE_TEXT);
+    expect(await page.getByTestId('effect-ratio-hint').count()).toBe(0);
+    for (const id of ['effect-human-of', 'effect-ai-of']) expect(await page.getByTestId(id).innerText(), id).toBe(`推定のある ${int(o.ratioBase.sessions)} セッション分`);
+    const jShort = page.getByTestId('judgments-ratio-short');
+    expect(await jShort.innerText()).toContain(SHORT_ACTIVE_TEXT);
+    expect(await jShort.locator('svg').count()).toBe(1);
+    expect(await page.getByTestId('judgments-ratio').innerText()).toBe(ratioText(o.ratioBase.hours / (o.ratioBase.activeMs / 3_600_000)));
+    // 注意を出すときは、欄の補足に「1 を超えるほど…」を出さない(効いているかと同じ決まり)
+    expect(await page.getByTestId('judgments-ratio-hint').count()).toBe(0);
+    // プロジェクトごとの行も同じ判定(比を出す行だけ)
+    const projShort = aggregate(vis).byProject.filter((b) => b.judgedSessions > 0 && shortRatio(b)).length;
+    expect(await page.getByTestId('judgments-row-short').count()).toBe(projShort);
+    // 群の表(モデルと推論強度): 比を出し、分母が短い群に印と短い言葉。全文は title と読み上げで
+    const groups = settingTable(vis, 'model').rows;
+    const trs = page.getByTestId('what-table').locator('tbody tr');
+    let marked = 0;
+    for (let i = 0; i < (await trs.count()); i++) {
+      const tr = trs.nth(i);
+      const key = await tr.getAttribute('data-group');
+      const g = groups.find((r) => r.key === key)!;
+      expect(g, `群 ${i}`).toBeTruthy();
+      const mark = tr.getByTestId('what-ratio-short');
+      expect(await mark.count(), g.key).toBe(g.stats.ratioShort ? 1 : 0);
+      expect(await tr.getByTestId('what-ratio').innerText(), g.key).toContain(ratioText(g.stats.ratio.ratio));
+      if (g.stats.ratioShort) {
+        marked++;
+        // 見える言葉は短い言葉(読み上げは全文の側だけ)
+        expect(await mark.locator('[aria-hidden="true"]:not(svg)').innerText()).toBe(SHORT_ACTIVE_CELL);
+        expect(await mark.getAttribute('title')).toBe(SHORT_ACTIVE_TEXT);
+        expect(await mark.locator('.sr-only').textContent()).toBe(`、注意: ${SHORT_ACTIVE_TEXT}`);
+        expect(await mark.locator('svg').count()).toBe(1);
+      }
+    }
+    // この fixture は群の比の分母も短い(注意が出る側の確かめ)
+    expect(marked).toBeGreaterThan(0);
     expect(await page.getByTestId('effect-task-hint').innerText()).toContain('管理ツールのタスクの XML を設定すると、タスクごとの効果が出ます');
     expect(await page.getByTestId('effect-task-hint').locator('a').getAttribute('href')).toBe('glossary.html#task-tool');
     expect(await page.getByTestId('effect-quality-verdicts').count()).toBe(0);
@@ -345,6 +389,10 @@ describe('概況の 4 つの問い', () => {
     await open(html.unjudged);
     expect(await page.getByTestId('effect-human').innerText()).toBe('未判定');
     expect(await page.getByTestId('effect-ratio-line').count()).toBe(0);
+    // AI の時間の直下の母集団は表示中の全セッション(規模と推移の実働時間と同じ)。人手の側は値が無いので行も無い
+    expect(await page.getByTestId('effect-ai-of').innerText()).toBe('表示中の全セッション');
+    expect(await page.getByTestId('effect-human-of').count()).toBe(0);
+    expect(await page.getByTestId('judgments-ratio-short').count()).toBe(0);
     const tally = costTally(data.unjudged!.sessions.filter((s) => !s.empty));
     expect(await page.getByTestId('effect-cost-usd').innerText()).toBe(tally.usd == null ? '記録なし' : usdText(tally.usd));
     expect(await page.getByTestId('effect-cost-scope').innerText()).toBe(`表示中のセッション全体。AIU の記録がある ${int(tally.withAiu)} / ${int(tally.sessions)} セッション分${tally.premiumOnly > 0 ? `。premium request だけの ${int(tally.premiumOnly)} セッションは金額にしていません` : ''}`);

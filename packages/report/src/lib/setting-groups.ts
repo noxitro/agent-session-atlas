@@ -6,7 +6,7 @@
 import { bucket } from './aggregate.ts';
 import { COMPARE_MIN_SESSIONS, compareSide, newcombeDiff, reworkOfTurns } from './compare.ts';
 import { costTally } from './cost.ts';
-import { effortRatioRange, gatedEffortRatio, type GatedRatio } from './effort-ratio.ts';
+import { effortRatioRange, gatedEffortRatio, shortRatio, type GatedRatio } from './effort-ratio.ts';
 import { effortLabel } from './exec-labels.ts';
 import { modelLabel } from './format.ts';
 import { mainEffortOf } from './main-effort.ts';
@@ -33,6 +33,8 @@ export interface GroupStats {
   /** 推定人手工数 ÷ AI の実働(effort-ratio.ts の母集団と下限)と、その幅 */
   ratio: GatedRatio;
   range: { low: number; high: number } | null;
+  /** 比を出し、その分母(比の母集団の AI の実働)が短いか(effort-ratio.ts の shortRatio。効いているかの比の注意と同じ判定) */
+  ratioShort: boolean;
   /** 推定と実働の記録の両方があるセッション(比の母集団) */
   ratioSessions: number;
   /** 依頼の採用率(LLM の判定。そのまま採用 ÷ 判定できた作業の依頼。分母が VERDICT_RATE_MIN_TURNS に届かなければ null) */
@@ -55,6 +57,7 @@ export function groupStats(list: readonly SessionSummary[]): GroupStats {
     cost: { n: cost.withAiu, mean: cost.withAiu >= min && cost.usd != null ? cost.usd / cost.withAiu : null, premiumOnly: cost.premiumOnly },
     ratio,
     range: ratio.ratio != null ? effortRatioRange(b) : null,
+    ratioShort: shortRatio(b),
     ratioSessions: b.ratioBase.sessions,
     adopt: { workDecided: b.turnVerdicts.workDecided, rate: v.adoptRate },
   };

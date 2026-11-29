@@ -109,17 +109,29 @@ export const HOURS_TEXT_FLOOR = 1;
 /**
  * 1 時間以上として「n 時間」で書くか。境目は丸めた後の値で決める(duration で 60 分に丸まる値は「1時間」になるので、
  * 「1時間(1 時間)」と二重に書かないよう、時間の書き方にそろえる)。
- * 概況の「効いているか」で、AI の実働が短いときの比の注意を出す境目もこれ(主役の組の AI の時間が分・秒で書かれるときに出す)
+ * 比の分母(AI の実働)が短いときの注意を出す境目もこれ(AI の実働が分・秒で書かれるときに出す。shortActive)
  */
 export function asHours(h: number): boolean {
   return h >= HOURS_TEXT_FLOOR || Math.round(Math.round(h * 3600) / 60) >= HOURS_TEXT_FLOOR * 60;
 }
 
-/** 比の行の注意(AI の実働の合計が 1 時間に届かないとき。比そのものは消さない) */
+/** 比の注意(比の分母の AI の実働の合計が 1 時間に届かないとき。比そのものは消さない) */
 export const SHORT_ACTIVE_TEXT = 'AI の実働が短く、比は数十秒の違いで大きく動きます';
 
-/** AI の実働(時間)が短く、比の行に注意を出すか(時間の書き方が分・秒になる値) */
+/** 表のセルに印と並べる、短い言葉(全文の SHORT_ACTIVE_TEXT は title と読み上げで) */
+export const SHORT_ACTIVE_CELL = '実働が短い';
+
+/**
+ * 比の分母の AI の実働(時間)が短く、比に注意を添えるか(時間の書き方が分・秒になる値)。
+ * 比を出す所(効いているか・AI 投入量 vs 推定人手工数・何が効くか)は、どこもこの判定で注意を出す。
+ * 詳細ページの 1 セッションの比は Rust の effort_ratio.rs の short_active(同じ判定。境目の定数と言葉は parity で確かめる)
+ */
 export const shortActive = (h: number): boolean => !asHours(h);
+
+/** 下限を掛けた比を出し、その分母(比の母集団の AI の実働)が短いか。集計の単位(全体・プロジェクト・群)の比の注意はこれで決める */
+export function shortRatio(b: RatioInput, min: number = EFFORT_RATIO_MIN_SESSIONS): boolean {
+  return gatedEffortRatio(b, min).ratio != null && shortActive(b.ratioBase.activeMs / H);
+}
 
 /**
  * 時間の値の表示(主役の枠・プロジェクト上位・タスクの組の棒の値と、比と並べる推定人手工数・AI の実働)。1 時間以上は「n 時間」(100 時間以上は整数、

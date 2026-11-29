@@ -13,7 +13,7 @@ use atlas_core::js::{self, JsMap};
 use atlas_core::types::{SessionRecord, SessionsFile};
 use atlas_core::vcs_step::read_vcs_retention;
 use atlas_report::aggregate::{aggregate, bucket, coverage_breakdown, month_range, unused_skills};
-use atlas_report::effort_ratio::{hours_pair_text, hours_range_text, hours_share_text, hours_text, ratio_range_text, ratio_text};
+use atlas_report::effort_ratio::{hours_pair_text, hours_range_text, hours_share_text, hours_text, ratio_range_text, ratio_text, short_active, HOURS_TEXT_FLOOR, SHORT_ACTIVE_TEXT};
 use atlas_report::embed::{embed_data, extract_embedded, serialize_for_script};
 use atlas_report::exec::{exec_aggregate, quantiles_of};
 use atlas_report::exec_labels::*;
@@ -328,6 +328,10 @@ fn main() -> Result<()> {
         &json!({
             "hours": hours.iter().map(|&h| [hours_text(h), hours_pair_text(h, &[40.0]), hours_pair_text(h, &[0.5]), hours_range_text(h, h * 3.0), hours_share_text(h, 106.8), hours_share_text(h, h * 2.0 + 0.5)]).collect::<Vec<_>>(),
             "ratios": RATIOS.iter().map(|&r| [ratio_text(Some(r)), ratio_range_text(Some((r, r * 3.0))), ratio_range_text(Some((r / 2.0, r)))]).collect::<Vec<_>>(),
+            // 比の分母が短いときの注意(詳細ページの 1 セッションの比。概況は lib/effort-ratio.ts の shortActive)。境目の定数と言葉もそろえる
+            "short": hours.iter().map(|&h| short_active(h)).collect::<Vec<_>>(),
+            "floor": atlas_core::js::num_to_string(HOURS_TEXT_FLOOR),
+            "shortText": SHORT_ACTIVE_TEXT,
         }),
     )?;
 

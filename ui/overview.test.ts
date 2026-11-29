@@ -253,9 +253,15 @@ describe('概況の最初の節', () => {
     if (shortActive(active)) expect(ai).toMatch(/^\d+(秒|分)$/);
     else expect(ai).toMatch(/^[\d,.]+ 時間$/);
     expect(ai).not.toContain('時間未満');
-    // 限定の文は 2 つの時間の下に、比の読み方の文は比の行の補足に
+    // 限定の文は 2 つの時間の下に、比の読み方の文は比の行の補足に(分母が短く注意を出すときは、読み方の文を出さない)
     expect(await page.getByTestId('effect-ratio-note').innerText()).not.toContain('1 を超えるほど');
-    expect(await page.getByTestId('effect-ratio-hint').innerText()).toBe('1 を超えるほど、人手より短い時間で済んだと推定されます。');
+    if (shortActive(active)) expect(await page.getByTestId('effect-ratio-hint').count()).toBe(0);
+    else expect(await page.getByTestId('effect-ratio-hint').innerText()).toBe('1 を超えるほど、人手より短い時間で済んだと推定されます。');
+    // AI 投入量 vs 推定人手工数の比の欄も同じ判定で注意
+    expect(await page.getByTestId('judgments-ratio-short').count()).toBe(shortActive(active) ? 1 : 0);
+    expect(await page.getByTestId('judgments-ratio-hint').count()).toBe(shortActive(active) ? 0 : 1);
+    // 2 つの時間の値の直下に、母集団の短い 1 行(比の母集団のセッションの数)
+    for (const id of ['effect-human-of', 'effect-ai-of']) expect(await page.getByTestId(id).innerText(), id).toBe(`推定のある ${int(xs.length)} セッション分`);
     // 比の行の項目名は用語の説明(推定人手工数 ÷ AI の実働)へのリンク
     expect(await page.getByTestId('effect-ratio-line').locator('a.ratio-k').innerText()).toBe('推定人手工数 ÷ AI の実働');
     expect(await page.getByTestId('effect-ratio-line').locator('a.ratio-k').getAttribute('href')).toBe('glossary.html#human-vs-ai');
@@ -281,6 +287,14 @@ describe('概況の最初の節', () => {
     const r = withActive.judgment!;
     const aiHours = withActive.activeMs! / 3_600_000;
     expect(await page.getByTestId('detail-ratio').innerText()).toContain(`推定人手工数は AI の実働の${ratioText(r.hours! / aiHours)}(${ratioRangeText({ low: r.low! / aiHours, high: r.high! / aiHours })})。`);
+    // 1 セッションの AI の実働が分・秒で書く長さなら、比の文の横に注意の印と言葉(概況と同じ判定・同じ言葉)。「1 を超えるほど」の文は無い
+    const detailShort = page.getByTestId('detail-ratio').getByTestId('detail-ratio-short');
+    expect(await detailShort.count()).toBe(shortActive(aiHours) ? 1 : 0);
+    if (shortActive(aiHours)) {
+      expect(await detailShort.innerText()).toContain(SHORT_ACTIVE_TEXT);
+      expect(await detailShort.locator('svg').count()).toBe(1);
+    }
+    expect(await page.getByTestId('detail-ratio').innerText()).not.toContain('1 を超えるほど');
     const noActiveSession = all.find((s) => s.activeMs == null);
     if (noActiveSession) {
       await page.goto(fileUrl(join(out, noActiveSession.href)));
