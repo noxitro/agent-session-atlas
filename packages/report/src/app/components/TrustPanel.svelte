@@ -5,7 +5,7 @@
   // 確信度の低い推定・合計に入れた推定全体の合計)と、推定人手工数の偏り(中央値・上位のセッションへの偏り)を置く(主役の枠からここへ移したもの)。
   // 良し悪しの色は付けない(下限に届かない・比を出していない・記録が一部だけ・推定が偏っているときだけ、注意の印と言葉と warn の色)。値はどれも上の節と同じ計算から
   import Icon from './Icon.svelte';
-  import type { Aggregate } from '../../lib/aggregate.ts';
+  import { LOW_CONFIDENCE, type Aggregate } from '../../lib/aggregate.ts';
   import { dec, int, percent } from '../../lib/format.ts';
   import { COST_PARTIAL_TEXT, costPartial, perHourText } from '../../lib/cost.ts';
   import { gatedEffortRatio, hoursRangeText, hoursShareText, hoursText, ratioScopeText } from '../../lib/effort-ratio.ts';
@@ -166,7 +166,7 @@
           <th scope="row">依頼ごとの判定の割合</th>
           <td class="v">{#if verdicts}判定した依頼 {int(verdicts.judged)} / {int(turns.turns)} 依頼({percent(verdicts.judged, turns.turns)}){:else}<span class="missing-value">未判定</span>{/if}</td>
           <td>
-            {#if verdicts}採用率の分母(判定できた作業の依頼)は {int(vWork)} 件。{/if}
+            {#if verdicts}採用率の分母(判定できた作業の依頼)は {int(vWork)} 件。{#if verdicts.total.lowConfidence > 0}<span data-testid="trust-verdicts-low">確信度が {Math.round(LOW_CONFIDENCE * 100)}% 以下の判定 {int(verdicts.total.lowConfidence)} 件は、割合に入れていません。</span>{/if}{/if}
             {#if verdictWarn}<span class="warn-mark"><Icon name="warn" /><span class="sr-only">注意: </span>{verdictWarn}</span>{/if}
           </td>
         </tr>

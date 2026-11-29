@@ -295,7 +295,13 @@ describe('概況の 4 つの問い', () => {
     // どこで効くか: 判定があれば、普段の工程ごとの採用(効果の信号)が先、ツールから決める工程の表が「どこで動き、どこで詰まるか」の小見出しで後
     const where = page.getByTestId('where-table');
     expect(await where.locator('tbody tr').count()).toBeGreaterThan(0);
-    expect(await where.locator('thead th').allInnerTexts()).toEqual(['工程', '依頼', '実働(全体に占める割合)', 'AI の費用(目安)', '詰まりのあった依頼', '次の依頼で直し・差し戻し']);
+    // 判定があれば、規則の工程ごとの採用率(LLM の判定)の列を後ろに足し、普段の工程とは別の分け方であることを表の下に書く
+    expect(await where.locator('thead th').allInnerTexts()).toEqual(['工程', '依頼', '実働(全体に占める割合)', 'AI の費用(目安)', '詰まりのあった依頼', '次の依頼で直し・差し戻し', '採用率(LLM の判定)']);
+    expect(await where.getByTestId('where-rule-adopt').count()).toBe(await where.locator('tbody tr').count());
+    expect(await where.getByTestId('where-rule-adopt-total').innerText()).toMatch(/\d+ \/ \d+/);
+    const ruleNote = await page.getByTestId('where-rule-note').innerText();
+    expect(ruleNote).toContain('この表の工程(使ったツールから決めたもの)');
+    expect(ruleNote).toContain('「普段の工程」(LLM が当てはめたもの)とは別の分け方');
     const usualTable = page.getByTestId('where-usual-table');
     expect(await usualTable.locator('tbody tr').count()).toBeGreaterThan(0);
     expect(await page.evaluate(`!!(document.querySelector('[data-testid="where-usual-table"]').compareDocumentPosition(document.querySelector('[data-testid="where-table"]')) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);

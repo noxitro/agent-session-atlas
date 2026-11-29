@@ -149,5 +149,7 @@ describe('タスクの表示の言葉', () => {
     expect(rateText(null)).toBe('—');
     expect(rateText(1 / 3)).toBe('33%');
     expect(verdictBreakdown({ judged: 9, workDecided: 6, questionDecided: 2, fix: 2, rejected: 1, offTarget: 1, fixRate: 2 / 6, rejectedRate: 1 / 6, offTargetRate: null })).toBe('直し 2(33%)・不採用 1(17%)・的外れ 1(—)');
+    // 確信度の低い判定があれば、割合に入れない件数を後ろに足す
+    expect(verdictBreakdown({ judged: 12, lowConfidence: 3, workDecided: 6, questionDecided: 2, fix: 2, rejected: 1, offTarget: 1, fixRate: 2 / 6, rejectedRate: 1 / 6, offTargetRate: null })).toBe('直し 2(33%)・不採用 1(17%)・的外れ 1(—)・確信度が低い 3(割合に入れない)');
   });
 });

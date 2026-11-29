@@ -1,12 +1,13 @@
 // 概況の「どこで効くか」: 工程(使ったツールから決めるもの)ごとの依頼・実働・AI の費用・詰まり・次の依頼で直し、と、
-// 依頼ごとの LLM の判定があれば「普段の工程」ごとの採用。絞り込み後のセッションで集計し直す(既存の turnAggregate・verdictAggregate を使う)。
+// 依頼ごとの LLM の判定があれば「普段の工程」ごとの採用と、同じ判定を規則の工程で数えた採用率(2 つの分け方は混ぜない)。
+// 絞り込み後のセッションで集計し直す(既存の turnAggregate・verdictAggregate を使う)。
 // 推定人手工数はセッション単位の値で依頼に割り振れないので、ここでは出さない
-import { MISMATCHES, PHASE_LABEL, PHASES, type Mismatch, type Phase } from '../shared/turns.ts';
+import { MISMATCHES, OUTCOMES, PHASE_LABEL, PHASES, type Mismatch, type Outcome, type Phase } from '../shared/turns.ts';
 import { COMPARE_MIN_TURNS } from './compare.ts';
 import { aiuOfNano, usdOfAiu } from './cost.ts';
 import { inPhaseRange } from './main-phase.ts';
 import { turnAggregate, type TurnTuple } from './turns.ts';
-import { questionDecided, VERDICT_RATE_MIN_TURNS, verdictRate, workDecided, type VerdictAggregate } from './verdicts.ts';
+import { countedVerdicts, VERDICT_RATE_MIN_TURNS, verdictRates, type OutcomeCounts, type VerdictAggregate, type VerdictRates } from './verdicts.ts';
 
 export interface PhaseValueRow {
   phase: Phase;
@@ -94,13 +95,15 @@ export function phaseValue(input: readonly { turns: number; turnRows?: TurnTuple
 export interface UsualPhaseRow {
   name: string;
   judged: number;
+  /** 確信度が低く、割合といちばん多い合わなかった点から外した判定 */
+  lowConfidence: number;
   workDecided: number;
   /** そのまま採用 ÷ 判定できた作業の依頼(分母が VERDICT_RATE_MIN_TURNS に届かなければ null) */
   adoptRate: number | null;
   questionDecided: number;
   /** 役に立った ÷ 判定できた質問(分母が VERDICT_RATE_MIN_TURNS に届かなければ null) */
   helpfulRate: number | null;
-  /** いちばん多い合わなかった点(同じ数なら MISMATCHES の順)。判定した依頼が VERDICT_RATE_MIN_TURNS に届かない・1 件も無ければ null */
+  /** いちばん多い合わなかった点(同じ数なら MISMATCHES の順)。判定した依頼(確信度の低い判定を除く)が VERDICT_RATE_MIN_TURNS に届かない・1 件も無ければ null */
   topMismatch: { key: Mismatch; count: number } | null;
 }
 
@@ -109,10 +112,26 @@ export function usualPhaseRows(v: VerdictAggregate): UsualPhaseRow[] {
     .map((name, i) => ({ name, c: v.byPhase[i] }))
     .filter((r) => r.c && r.c.judged > 0)
     .map(({ name, c }) => {
-      const wd = workDecided(c);
-      const qd = questionDecided(c);
+      const r = verdictRates(c);
       let top: UsualPhaseRow['topMismatch'] = null;
-      if (c.judged >= VERDICT_RATE_MIN_TURNS) for (const m of MISMATCHES) if (c.byMismatch[m] > 0 && (!top || c.byMismatch[m] > top.count)) top = { key: m, count: c.byMismatch[m] };
-      return { name, judged: c.judged, workDecided: wd, adoptRate: verdictRate(c.byOutcome.as_is, wd), questionDecided: qd, helpfulRate: verdictRate(c.byOutcome.helpful, qd), topMismatch: top };
+      if (countedVerdicts(c) >= VERDICT_RATE_MIN_TURNS) for (const m of MISMATCHES) if (c.byMismatch[m] > 0 && (!top || c.byMismatch[m] > top.count)) top = { key: m, count: c.byMismatch[m] };
+      return { name, judged: c.judged, lowConfidence: c.lowConfidence, workDecided: r.workDecided, adoptRate: r.adoptRate, questionDecided: r.questionDecided, helpfulRate: r.helpfulRate, topMismatch: top };
     });
+}
+
+/** 規則の工程(使ったツールから決めるもの)ごとの採用(LLM の判定)。定義と分母の下限は普段の工程の表と同じ(verdictRates) */
+export interface RulePhaseVerdicts {
+  /** 工程ごと(判定した依頼が無い工程は judged 0) */
+  byPhase: Record<Phase, VerdictRates & { judged: number; lowConfidence: number }>;
+  /** 規則の工程に結べた判定の合計(依頼ごとの記録と結べない判定・工程の番号が範囲外の依頼は入れない) */
+  total: VerdictRates & { judged: number; lowConfidence: number };
+}
+
+export function rulePhaseVerdicts(v: VerdictAggregate): RulePhaseVerdicts {
+  const of = (c: OutcomeCounts) => ({ ...verdictRates(c), judged: c.judged, lowConfidence: c.lowConfidence });
+  const byOutcome = Object.fromEntries(OUTCOMES.map((o) => [o, PHASES.reduce((n, p) => n + v.byRulePhase[p].byOutcome[o], 0)])) as Record<Outcome, number>;
+  return {
+    byPhase: Object.fromEntries(PHASES.map((p) => [p, of(v.byRulePhase[p])])) as RulePhaseVerdicts['byPhase'],
+    total: { ...verdictRates({ byOutcome }), judged: PHASES.reduce((n, p) => n + v.byRulePhase[p].judged, 0), lowConfidence: PHASES.reduce((n, p) => n + v.byRulePhase[p].lowConfidence, 0) },
+  };
 }

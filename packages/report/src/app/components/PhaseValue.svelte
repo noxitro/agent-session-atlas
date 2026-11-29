@@ -7,7 +7,8 @@
   import Explain from './Explain.svelte';
   import { activeTotal, int, percent } from '../../lib/format.ts';
   import { usdText, type CostTally } from '../../lib/cost.ts';
-  import { phaseValue, usualPhaseRows } from '../../lib/phase-value.ts';
+  import { LOW_CONFIDENCE } from '../../lib/aggregate.ts';
+  import { phaseValue, rulePhaseVerdicts, usualPhaseRows } from '../../lib/phase-value.ts';
   import type { TurnTuple } from '../../lib/turns.ts';
   import { VERDICT_RATE_MIN_TURNS, type VerdictAggregate } from '../../lib/verdicts.ts';
   import { MISMATCH_LABEL } from '../../shared/turns.ts';
@@ -31,6 +32,11 @@
 
   const pv = $derived(phaseValue(sessions));
   const usual = $derived(verdicts ? usualPhaseRows(verdicts) : []);
+  /** 規則の工程(この表の工程)ごとの採用(LLM の判定)。判定が無ければ列を出さない */
+  const rule = $derived(verdicts && verdicts.judged > 0 ? rulePhaseVerdicts(verdicts) : null);
+  /** 依頼ごとの記録と結べず、規則の工程の列に入らなかった判定 */
+  const unlinked = $derived(verdicts && rule ? verdicts.judged - rule.total.judged : 0);
+  const lowPercent = `${Math.round(LOW_CONFIDENCE * 100)}%`;
   const rateText = (x: number | null): string => (x == null ? '—' : percent(x, 1));
   const pctW = (x: number | null): string => `${Math.max(0, Math.min(100, (x ?? 0) * 100))}%`;
 </script>
@@ -52,7 +58,7 @@
       <p class="note lead" data-testid="where-no-verdicts">依頼ごとの採用(LLM の判定)はまだありません。{judgeHint('依頼ごとの採用', { editable })}</p>
     {:else if usual.length > 0}
       <h3 class="sub-h" id="where-usual-h">普段の工程ごとの採用(LLM の判定)</h3>
-      <p class="note">「普段の工程」は、設定した工程名に LLM が当てはめたもので、下の表の工程とは別です。割合は分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かなければ「—」です。</p>
+      <p class="note">「普段の工程」は、設定した工程名に LLM が当てはめたもので、下の表の工程とは別です。割合は分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かなければ「—」です。確信度が {lowPercent} 以下の判定は、割合といちばん多い合わなかった点に入れていません{#if verdicts.total.lowConfidence > 0}(<span data-testid="where-usual-low">{int(verdicts.total.lowConfidence)} 件</span>){/if}。</p>
       <div class="table-scroll">
         <table class="ledger" data-testid="where-usual-table" aria-labelledby="where-usual-h">
           <thead>
@@ -90,6 +96,7 @@
             <th scope="col" class="num">AI の費用(目安)</th>
             <th scope="col" class="num" title="ツールの失敗・拒否・中断・エラー・前の依頼で編集したファイルの再編集・文脈圧縮のどれかがあった依頼">詰まりのあった依頼</th>
             <th scope="col" class="num" title="次の依頼が「直して」「戻して」などだった依頼 / 次の依頼があった依頼">次の依頼で直し・差し戻し</th>
+            {#if rule}<th scope="col" class="num" title="依頼ごとの LLM の判定を、この表の工程(使ったツールから決めたもの)で数えた採用率。そのまま採用 ÷ 判定できた作業の依頼">採用率(LLM の判定)</th>{/if}
           </tr>
         </thead>
         <tbody>
@@ -104,6 +111,7 @@
               <td class="num">{#if r.usd == null}<span class="missing-value">記録なし</span>{:else}{usdText(r.usd)}<span class="part"><span class="sr-only">、</span>記録あり {int(r.aiuTurns)} / {int(r.turns)} 依頼</span>{/if}</td>
               <td class="num">{rateText(r.stuckRate)}<span class="part"><span class="sr-only">、</span>{int(r.stuck)} / {int(r.turns)}</span></td>
               <td class="num">{rateText(r.fixRate)}<span class="part"><span class="sr-only">、</span>{int(r.followedByFix)} / {int(r.withNext)}</span></td>
+              {#if rule}{@const v = rule.byPhase[r.phase]}<td class="num" data-testid="where-rule-adopt">{rateText(v.adoptRate)}<span class="part"><span class="sr-only">、</span>{int(v.asIs)} / {int(v.workDecided)}</span></td>{/if}
             </tr>
           {/each}
         </tbody>
@@ -115,10 +123,17 @@
             <td class="num" data-testid="where-total-cost">{#if pv.total.usd == null}<span class="missing-value">記録なし</span>{:else}{usdText(pv.total.usd)}<span class="part"><span class="sr-only">、</span>依頼に割り振れた分(記録のある {int(pv.total.aiuTurns)} / {int(pv.total.turns)} 依頼)</span>{/if}</td>
             <td class="num">{rateText(pv.total.stuckRate)}<span class="part"><span class="sr-only">、</span>{int(pv.total.stuck)} / {int(pv.total.turns)}</span></td>
             <td class="num">{rateText(pv.total.fixRate)}<span class="part"><span class="sr-only">、</span>{int(pv.total.followedByFix)} / {int(pv.total.withNext)}</span></td>
+            {#if rule}<td class="num" data-testid="where-rule-adopt-total">{rateText(rule.total.adoptRate)}<span class="part"><span class="sr-only">、</span>{int(rule.total.asIs)} / {int(rule.total.workDecided)}</span></td>{/if}
           </tr>
         </tfoot>
       </table>
     </div>
+    {#if rule}
+      <!-- 規則の工程ごとの採用率は、普段の工程(LLM が当てはめたもの)とは別の分け方(混ぜない) -->
+      <p class="note" data-testid="where-rule-note">
+        採用率(LLM の判定)の列は、依頼ごとの LLM の判定を、この表の工程(使ったツールから決めたもの)で数え直したものです。上の「普段の工程」(LLM が当てはめたもの)とは別の分け方なので、同じ依頼が上と下で別の工程の行に入ることがあります。定義と下限は上の表と同じ(そのまま採用 ÷ 判定できた作業の依頼。分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かなければ「—」)で、確信度が {lowPercent} 以下の判定{#if rule.total.lowConfidence > 0}({int(rule.total.lowConfidence)} 件){/if}は入れていません。{#if unlinked > 0}依頼ごとの記録と結べない判定 {int(unlinked)} 件は、この列に入れていません。{/if}
+      </p>
+    {/if}
     <!-- 依頼ごとの費用の合計は、セッション全体の費用と違う(母集団と数え方の違いを 1 文で) -->
     <p class="note" data-testid="where-cost-note">
       費用の合計は依頼に割り振れた分 {pv.total.usd == null ? '記録なし' : usdText(pv.total.usd)}(記録のある {int(pv.total.aiuTurns)} / {int(pv.total.turns)} 依頼)です。{#if sessionCost}表示中のセッション全体の費用は {sessionCost.usd == null ? '記録なし' : usdText(sessionCost.usd)}(AIU の記録がある {int(sessionCost.withAiu)} / {int(sessionCost.sessions)} セッション分){#if sameAsEffect}で、<a href="#effect">効いているか</a>の費用と同じです{/if}。{/if}依頼ごとの AIU は、その依頼の間に記録されたリクエストの分だけで、最初の依頼より前と 201 依頼目以降の分、依頼ごとの記録が無いセッションの分を含まないので、セッション全体より少なく出ます。

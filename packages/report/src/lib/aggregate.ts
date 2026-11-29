@@ -106,9 +106,13 @@ export interface Bucket {
   turnVerdicts: BucketVerdicts;
 }
 
-/** 依頼ごとの判定の数(判定した依頼・判定できた作業の依頼・そのまま採用・直し(中身・体裁)・合わなかった点ごと) */
+/**
+ * 依頼ごとの判定の数(判定した依頼・判定できた作業の依頼・そのまま採用・直し(中身・体裁)・合わなかった点ごと)。
+ * judged は確信度の低い判定も含む。lowConfidence はそのうち確信度の低い判定(isLowVerdict)で、ほかの数には入れない
+ */
 export interface BucketVerdicts {
   judged: number;
+  lowConfidence: number;
   workDecided: number;
   asIs: number;
   fix: number;
@@ -255,6 +259,13 @@ export const LOW_CONFIDENCE = 0.3;
 /** 確信度の低い推定か(確信度の記録が無い古い判定は、低いとはみなさない) */
 export const isLowConfidence = (j: { confidence: number | null } | null | undefined): boolean => j?.confidence != null && j.confidence <= LOW_CONFIDENCE;
 
+/**
+ * 依頼ごとの判定(VerdictTuple。確信度は 0〜100 の整数)の確信度が低いか。セッションの判定と同じ LOW_CONFIDENCE を使う。
+ * 依頼ごとの判定の指示も、材料が足りず判断できないときは確信度を 0.3 以下にさせている(judge の turn_bundle の「材料が足りないとき」)。
+ * 確信度の低い判定は、採用率・役に立った率・直しの割合・合わなかった点の割合の分子と分母に入れず、件数を別に出す
+ */
+export const isLowVerdict = (confidencePct: number): boolean => isLowConfidence({ confidence: confidencePct / 100 });
+
 /** 推定人手工数の合計の偏り: 推定の大きい上位 sessions 件(計 hours 時間)が、合計の share(0〜1)を占める */
 export interface EffortSkew {
   sessions: number;
@@ -329,7 +340,7 @@ export function bucket(key: string, label: string, sessions: SessionSummary[]): 
     judgedAi: { activeMs: 0, activeKnown: 0, output: 0, input: 0, inputKnown: 0, premiumRequests: 0 },
     ratioBase: { sessions: 0, hours: 0, low: 0, high: 0, activeMs: 0 },
     judgedActive: { ms: 0, known: 0 },
-    turnVerdicts: { judged: 0, workDecided: 0, asIs: 0, fix: 0, byMismatch: Object.fromEntries(MISMATCHES.map((m) => [m, 0])) as Record<Mismatch, number> },
+    turnVerdicts: { judged: 0, lowConfidence: 0, workDecided: 0, asIs: 0, fix: 0, byMismatch: Object.fromEntries(MISMATCHES.map((m) => [m, 0])) as Record<Mismatch, number> },
   };
   let confSum = 0;
   let confN = 0;
@@ -428,6 +439,11 @@ export function bucket(key: string, label: string, sessions: SessionSummary[]): 
       const outcome = OUTCOMES[v[2]];
       if (!outcome) continue;
       tv.judged++;
+      // 確信度の低い判定は、割合の分子にも分母にも入れない(件数だけ数える)
+      if (isLowVerdict(v[5])) {
+        tv.lowConfidence++;
+        continue;
+      }
       if (outcome === 'as_is' || outcome === 'fix_content' || outcome === 'fix_style' || outcome === 'rejected') tv.workDecided++;
       if (outcome === 'as_is') tv.asIs++;
       if (outcome === 'fix_content' || outcome === 'fix_style') tv.fix++;

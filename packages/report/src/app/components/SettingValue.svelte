@@ -14,6 +14,8 @@
   import { wikiStateNote, type WikiState } from '../../lib/wiki.ts';
   import { PHASE_LABEL, PHASES, type Phase } from '../../shared/turns.ts';
   import type { SessionSummary } from '../../lib/types.ts';
+  import { LOW_CONFIDENCE } from '../../lib/aggregate.ts';
+  import { lowConfidenceVerdicts } from '../../lib/verdicts.ts';
 
   let {
     sessions,
@@ -56,6 +58,8 @@
   const parts = $derived(table && !table.empty ? splitFolded(table.rows, verdicts) : { shown: [], folded: [] });
   const answer = $derived(wiki === 'counted' ? wikiAnswer(pool, wikiPageNames) : null);
   const min = COMPARE_MIN_SESSIONS;
+  /** 確信度が低く、採用率(LLM)から外した依頼ごとの判定(この工程の選び方のセッション) */
+  const lowVerdicts = $derived(verdicts ? lowConfidenceVerdicts(pool) : 0);
 
   const rateText = (x: number | null): string => (x == null ? '—' : percent(x, 1));
   /** 割合の差の符号つきの書き方(ポイント。丸めて 0 なら符号を付けない) */
@@ -125,7 +129,7 @@
       <p>どの値もセッションの単位です。手戻りのないセッションは「比べる」と同じ定義(依頼の記録が 2 件以上あるセッションのうち、2 件目以降に直し・差し戻しが無く、中断も無いもの)で、差はこの群とほかの群(使った / 使わなかったでは、使わなかった側)の差、幅は Newcombe の方法の 95% です。幅が 0 をまたがない差には「差あり(相関)」と印を付けます。どの値も、群のセッション(割る数)が {int(min)} 件に届かなければ「—」です。手戻りなし・人手 ÷ 実働{verdicts ? '・採用率' : ''}のどれも出ない群は、実働・費用だけでは群を比べられないので、表の下に畳みます(開けば、実働・費用の値も同じ列で見えます)。使った / 使わなかったの組は割らず、使った側にこれらの値が出ないときに組ごと畳みます。</p>
       <p>モデルと推論強度は、本体のリクエストの 90% 以上が同じ組なら、その組の群に入れます(決まらないものは「混在」、本体のリクエストの記録が無いものは「記録なし」)。skill・agent・MCP は、使ったセッションが {int(min)} 件以上ある名前を、使ったセッションの多い順に {int(SETTING_NAMES_MAX)} つまで並べます。群の「比べる」は、そのモデルにほかの推論強度の群があれば推論強度どうし、無ければモデルどうしで開きます。</p>
       <p>工程を選ぶと、主な工程(依頼ごとの工程のうち、実働のいちばん長い工程)がその工程のセッションだけで数えます。主な工程が決まらない(依頼ごとの記録か実働の記録が無い)セッションは {int(counts.none)} 件です(<a href="glossary.html#main-phase">用語の説明</a>)。{#if dropped > 0}工程の番号が分からない依頼 {int(dropped)} 件は、主な工程を決めるのに使っていません。{/if}</p>
-      <p>依頼の採用率は LLM の判定で、手戻り(記録)とは別の列に置き、1 つの点数にしません。AI の変更の残存は、比べる版と日数をそろえる必要があるので、この表には並べません(「比べる」の節で、条件をそろえて比べられます)。</p>
+      <p>依頼の採用率は LLM の判定で、手戻り(記録)とは別の列に置き、1 つの点数にしません。確信度が {Math.round(LOW_CONFIDENCE * 100)}% 以下の判定は、分子と分母に入れません{#if lowVerdicts > 0}(<span data-testid="what-verdict-low">{int(lowVerdicts)} 件</span>){/if}。AI の変更の残存は、比べる版と日数をそろえる必要があるので、この表には並べません(「比べる」の節で、条件をそろえて比べられます)。</p>
     </Explain>
   </div>
 

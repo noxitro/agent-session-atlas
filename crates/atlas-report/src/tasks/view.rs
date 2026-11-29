@@ -71,7 +71,7 @@ pub struct TasksView {
 
 /// セッションの工数に使う値。human はセッション id → (推定人手工数, 確信度)、verdicts はセッション id → 依頼ごとの判定の扱いごとの数
 /// (extras::verdict_counts_by_session)
-pub fn session_facts(sessions: &[&SessionRecord], human: &HashMap<String, (f64, Option<f64>)>, verdicts: &HashMap<String, [i64; 8]>) -> HashMap<String, SessionFacts> {
+pub fn session_facts(sessions: &[&SessionRecord], human: &HashMap<String, (f64, Option<f64>)>, verdicts: &HashMap<String, super::extras::VerdictCounts>) -> HashMap<String, SessionFacts> {
     sessions
         .iter()
         .map(|s| {

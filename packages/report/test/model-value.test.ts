@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { OUTCOMES } from '../src/shared/turns.ts';
 import { COMPARE_MIN_SESSIONS } from '../src/lib/compare.ts';
-import { effortFindings, keptShare, mean, MIN_SESSIONS, modelValue, ratio } from '../src/lib/model-value.ts';
+import { adoptRate, effortFindings, helpfulRate, keptShare, mean, MIN_SESSIONS, modelValue, ratio } from '../src/lib/model-value.ts';
+import { verdictAggregate, verdictRates, VERDICT_RATE_MIN_TURNS, type VerdictTuple } from '../src/lib/verdicts.ts';
 import { RETENTION_MIN_SESSIONS } from '../src/lib/retention.ts';
 import type { EffortTuple, JudgmentSummary, SessionSummary } from '../src/lib/types.ts';
 
@@ -19,8 +20,8 @@ function sess(id: string, modelEfforts: Record<string, Record<string, EffortTupl
 }
 const judged = (j: Partial<JudgmentSummary>): JudgmentSummary =>
   ({ taskCategory: null, hours: null, low: null, high: null, confidence: null, taskSummary: null, completed: null, quality: null, rework: null, effects: { instructions: null, wiki: null, skillsAgents: null }, rationale: null, backend: null, ...j }) as JudgmentSummary;
-/** 依頼の判定(扱いだけ意味を持つ) */
-const verdict = (turn: number, outcome: (typeof OUTCOMES)[number]): [number, number, number, null, number, number] => [turn, 0, OUTCOMES.indexOf(outcome), null, -1, 90];
+/** 依頼の判定(扱いと確信度だけ意味を持つ) */
+const verdict = (turn: number, outcome: (typeof OUTCOMES)[number], confidence = 90): VerdictTuple => [turn, 0, OUTCOMES.indexOf(outcome), null, -1, confidence];
 
 describe('モデルと推論強度の効果', () => {
   it('セッションの効果はリクエストの割合で按分し、コストは実数を足す', () => {
@@ -44,15 +45,44 @@ describe('モデルと推論強度の効果', () => {
     // 割合・平均は按分しても元の値のまま
     expect(mean(high.quality)).toBeCloseTo(4);
     expect(mean(low.completed)).toBeCloseTo(1);
-    // 依頼の判定: 判定不能を除く 3 件のうち採用 2・そのまま 1・使えなかった 1
-    expect(ratio(high.turns.adopted, high.turns.judged)).toBeCloseTo(2 / 3);
-    expect(ratio(high.turns.asIs, high.turns.judged)).toBeCloseTo(1 / 3);
+    // 依頼の判定(按分): 判定できた作業の依頼 3 件(そのまま 1・不採用 1・中身の直し 1)。判定不能は分母に入れない
+    expect(high.turns.judged).toBeCloseTo(3);
+    expect(ratio(high.turns.asIs, high.turns.workDecided)).toBeCloseTo(1 / 3);
+    // 按分した分母が下限(5 件分)に届かないので、採用率は出さない
+    expect(adoptRate(high)).toBeNull();
     expect(ratio(high.tools.failures, high.tools.calls)).toBeCloseTo(0.25);
     // モデルごとにまとめると 1 行(重み 1)
     const [m] = modelValue([s], false);
     expect(m).toMatchObject({ model: 'm', sessions: 1, requests: 4, nanoAiu: 7e9 });
     expect(m.effort).toBeUndefined();
     expect(m.weight).toBeCloseTo(1);
+  });
+
+  it('採用率と役に立った率は「採用(LLM の判定)」の表(verdicts.ts)と同じ定義・下限で、確信度の低い判定は分子と分母に入れない', () => {
+    // 作業: そのまま 3・中身の直し 1・不採用 1・判定不能 1。質問: 役に立った 2・追加で聞いた 1・的外れ 2。確信度の低い判定 3 件(そのまま 2・役に立った 1)
+    const vs: VerdictTuple[] = [
+      ...['as_is', 'as_is', 'as_is', 'fix_content', 'rejected', 'unknown', 'helpful', 'helpful', 'follow_up', 'off_target', 'off_target'].map((o, i) => verdict(i + 1, o as (typeof OUTCOMES)[number])),
+      verdict(20, 'as_is', 30),
+      verdict(21, 'as_is', 10),
+      verdict(22, 'helpful', 0),
+    ];
+    const s = sess('s', { m: { high: [1, 0, 0, 0] } }, { turnVerdicts: vs });
+    const [r] = modelValue([s], false);
+    const ref = verdictRates(verdictAggregate([{ turnVerdicts: vs }], []).total);
+    expect(r.turns).toMatchObject({ judged: 14, lowConfidence: 3, workDecided: 5, asIs: 3, questionDecided: 5, helpful: 2, weight: 1 });
+    expect(adoptRate(r)).toBeCloseTo(3 / 5);
+    expect(helpfulRate(r)).toBeCloseTo(2 / 5);
+    // 依頼ごとの判定の表と同じ値
+    expect([adoptRate(r), helpfulRate(r)]).toEqual([ref.adoptRate, ref.helpfulRate]);
+    // 修正して採用を分子に入れず、質問を分母に入れない(前の数え方 = 修正して採用・役に立ったも採用に数え、質問も分母に入れる、なら 5 / 6)
+    const fixes = sess('f', { m: { high: [1, 0, 0, 0] } }, { turnVerdicts: ['as_is', 'fix_content', 'fix_style', 'fix_style', 'rejected', 'helpful'].map((o, i) => verdict(i + 1, o as (typeof OUTCOMES)[number])) });
+    const [f] = modelValue([fixes], false);
+    expect(adoptRate(f)).toBeCloseTo(1 / 5);
+    expect(helpfulRate(f)).toBeNull();
+    // 確信度の低い判定だけのセッションは、割合に入れるセッションの重みに入らない
+    const [lowOnly] = modelValue([sess('l', { m: { high: [1, 0, 0, 0] } }, { turnVerdicts: [verdict(1, 'as_is', 30)] })], false);
+    expect(lowOnly.turns).toMatchObject({ judged: 1, lowConfidence: 1, workDecided: 0, weight: 0 });
+    expect(VERDICT_RATE_MIN_TURNS).toBe(5);
   });
 
   it('確信度の低い推定(0.3 以下)は人手工数とその分母の AIU に入れない(達成・品質は入れる)', () => {

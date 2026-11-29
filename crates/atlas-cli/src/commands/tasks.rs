@@ -179,7 +179,7 @@ pub fn judgment_hours(path: &Path) -> HashMap<String, (f64, Option<f64>)> {
 
 /// セッション id → 依頼ごとの判定の扱いごとの数(turn-judgments.json をレポートと同じ読み方で読む。無い・読めなければ空)。
 /// タスクの表の依頼ごとの判定の列に使う
-pub fn turn_verdict_counts(path: &Path) -> HashMap<String, [i64; 8]> {
+pub fn turn_verdict_counts(path: &Path) -> HashMap<String, atlas_report::tasks::extras::VerdictCounts> {
     let Ok(bytes) = std::fs::read(path) else { return HashMap::new() };
     let Ok(v) = atlas_core::js::parse_json(&String::from_utf8_lossy(&bytes)) else { return HashMap::new() };
     atlas_report::tasks::extras::verdict_counts_by_session(atlas_report::verdicts::parse_verdicts(&v).as_ref())
@@ -658,7 +658,7 @@ mod tests {
         // 詰まりを見る列は後ろに足す。人の記録・依頼ごとの判定が無ければ空、摩擦は 0
         let head: Vec<&str> = lines[0].trim_start_matches('\u{feff}').split(',').collect();
         let col = |name: &str| head.iter().position(|h| *h == name).unwrap_or_else(|| panic!("{name}"));
-        assert_eq!(&head[col("比べない理由") + 1..], ["人数", "主なモデル", "主なモデルの割合", "ツールの失敗・拒否", "中断", "文脈圧縮", "判定した依頼", "判定できた作業の依頼", "直し", "不採用", "判定できた質問", "的外れ", "直しの割合", "不採用の割合", "的外れの割合"]);
+        assert_eq!(&head[col("比べない理由") + 1..], ["人数", "主なモデル", "主なモデルの割合", "ツールの失敗・拒否", "中断", "文脈圧縮", "判定した依頼", "確信度が低い判定", "判定できた作業の依頼", "直し", "不採用", "判定できた質問", "的外れ", "直しの割合", "不採用の割合", "的外れの割合"]);
         let row: Vec<&str> = lines.iter().find(|l| l.starts_with("DEMO-101,")).unwrap().split(',').collect();
         assert_eq!((row[col("人数")], row[col("ツールの失敗・拒否")], row[col("判定した依頼")], row[col("直しの割合")]), ("", "0", "", ""));
         // 依頼ごとの判定(turn-judgments.json)があれば、紐づいたセッションの判定を数える(割合は分母が下限に届いたときだけ)

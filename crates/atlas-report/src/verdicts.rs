@@ -2,6 +2,7 @@
 //! 読みは軽い検証だけ(形の合わない項目は捨てる。正しい形にして書くのは judge の取り込み側)。
 //! 埋め込みは 1 依頼 1 つの数値の組(VerdictTuple)。判定の理由(note)は HTML 本体に入れず、詳細ページにだけ出す。
 
+use crate::aggregate::is_low_verdict;
 use crate::turns::{from_tuple, TurnTuple};
 use atlas_core::js::{self, JsMap};
 use atlas_core::tables::{turn_key, TurnVerdict, TurnVerdicts, VerdictMap};
@@ -84,20 +85,23 @@ pub fn verdict_tuples(m: Option<&TurnVerdicts>, phases: &[String]) -> Vec<Verdic
         .collect()
 }
 
-/// 扱いの数え方(1 つの工程・種類ごと)
+/// 扱いの数え方(1 つの工程・種類ごと)。judged は確信度の低い判定も含む判定した依頼の数。
+/// low_confidence はそのうち確信度の低い判定(is_low_verdict)で、by_outcome・by_mismatch には入れない(割合の分子と分母から外す)
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutcomeCounts {
     pub judged: i64,
+    pub low_confidence: i64,
     pub by_outcome: JsMap<i64>,
     pub by_mismatch: JsMap<i64>,
-    /// 同じ依頼の規則の集計(詰まり・失敗など)
+    /// 同じ依頼の規則の集計(詰まり・失敗など。確信度の低い判定の依頼も含む)
     pub turns: TurnBucket,
 }
 
 fn empty_counts() -> OutcomeCounts {
     OutcomeCounts {
         judged: 0,
+        low_confidence: 0,
         by_outcome: JsMap(OUTCOMES.iter().map(|o| (o.to_string(), 0)).collect()),
         by_mismatch: JsMap(MISMATCHES.iter().map(|m| (m.to_string(), 0)).collect()),
         turns: empty_turn_bucket(),
@@ -115,7 +119,7 @@ pub struct VerdictAggregate {
     pub total: OutcomeCounts,
     /// 普段の工程別(phases の並び)
     pub by_phase: Vec<OutcomeCounts>,
-    /// 規則の工程別
+    /// 規則の工程別(依頼ごとの記録と結べた判定だけ。工程の番号が範囲外の依頼は、phaseValue と同じくどの工程にも入れない)
     pub by_rule_phase: JsMap<OutcomeCounts>,
 }
 
@@ -148,11 +152,16 @@ pub fn verdict_aggregate<'a>(sessions: impl IntoIterator<Item = (Option<&'a [Tur
             let idx = v.0 - 1.0;
             let row = if idx >= 0.0 && idx.fract() == 0.0 { rows.and_then(|r| r.get(idx as usize)) } else { None };
             let facts = row.map(from_tuple);
+            let low = is_low_verdict(v.5);
             let add = |c: &mut OutcomeCounts| {
                 c.judged += 1;
-                c.by_outcome.inc(outcome, 1);
-                if let Some(m) = mismatch {
-                    c.by_mismatch.inc(m, 1);
+                if low {
+                    c.low_confidence += 1;
+                } else {
+                    c.by_outcome.inc(outcome, 1);
+                    if let Some(m) = mismatch {
+                        c.by_mismatch.inc(m, 1);
+                    }
                 }
                 if let Some((_, f)) = &facts {
                     add_turn(&mut c.turns, f);
@@ -162,7 +171,9 @@ pub fn verdict_aggregate<'a>(sessions: impl IntoIterator<Item = (Option<&'a [Tur
             add(&mut total);
             let pi = if v.4 >= 0 && (v.4 as usize) < phases.len() { v.4 as usize } else { phases.len() };
             add(&mut by_phase[pi]);
-            if let Some((phase, _)) = &facts {
+            // 工程の番号が範囲外の依頼(from_tuple は調査に寄せる)は、phaseValue と同じくどの工程にも入れない
+            let in_range = row.is_some_and(|r| at(&PHASES, r.phase).is_some());
+            if let Some((phase, _)) = facts.as_ref().filter(|_| in_range) {
                 add(by_rule_phase.get_mut(*phase).expect("PHASES の工程"));
             }
         }
@@ -224,5 +235,26 @@ mod tests {
         assert_eq!(a.total.by_mismatch["requirement"], 1);
         assert_eq!(a.by_rule_phase["implement"].judged, 2);
         assert_eq!(work_decided(&a.total), 2);
+        assert_eq!(a.total.low_confidence, 0);
+    }
+
+    // turns-report.test.ts の「確信度が LOW_CONFIDENCE 以下の判定は…入れない」と「規則の工程ごとの採用率」
+    #[test]
+    fn sets_aside_low_confidence_and_out_of_range_rule_phase() {
+        let row = |phase: i64| TurnTuple { phase, active_ms: Some(1000.0), tools: 1, ..Default::default() };
+        // 確信度 30 は低い、31 は低くない。依頼 4 の工程の番号は範囲外、依頼 5 は依頼ごとの記録と結べない
+        let v: Vec<VerdictTuple> = vec![(1.0, 0, 0, None, 0, 80.0), (2.0, 0, 1, Some(1), 0, 30.0), (3.0, 0, 3, Some(0), 0, 31.0), (4.0, 0, 0, None, 0, 80.0), (5.0, 0, 0, None, 0, 80.0)];
+        let rows = [row(2), row(2), row(3), row(42)];
+        let phases = vec!["実装".to_string()];
+        let a = verdict_aggregate([(Some(&rows[..]), Some(&v[..]))], &phases);
+        assert_eq!((a.judged, a.total.judged, a.total.low_confidence), (5, 5, 1));
+        assert_eq!((a.total.by_outcome["as_is"], a.total.by_outcome["fix_content"], a.total.by_outcome["rejected"]), (3, 0, 1));
+        assert_eq!((a.total.by_mismatch["defect"], a.total.by_mismatch["requirement"]), (0, 1));
+        assert_eq!(work_decided(&a.total), 4);
+        let imp = &a.by_rule_phase["implement"];
+        assert_eq!((imp.judged, imp.low_confidence, work_decided(imp)), (2, 1, 1));
+        assert_eq!(a.by_rule_phase["verify"].judged, 1);
+        // 範囲外の工程の依頼は、from_tuple が寄せる調査にも入れない
+        assert_eq!(a.by_rule_phase["research"].judged, 0);
     }
 }

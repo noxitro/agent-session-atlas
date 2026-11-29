@@ -410,7 +410,10 @@ export interface TaskFriction {
 
 /** タスクの依頼ごとの判定。割合(0〜1)は分母(直しと不採用は判定できた作業の依頼、的外れは判定できた質問)が TaskSummary.verdictMin に届かなければ null */
 export interface TaskVerdicts {
+  /** 判定した依頼(判定不能・確信度の低い判定を含む) */
   judged: number;
+  /** 確信度の低い判定(扱いの数と割合に入れない)。前の版の tasks.json には無い */
+  lowConfidence?: number;
   workDecided: number;
   questionDecided: number;
   fix: number;

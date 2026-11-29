@@ -153,11 +153,13 @@ pub struct Bucket {
     pub turn_verdicts: BucketVerdicts,
 }
 
-/// 依頼ごとの判定の数(判定した依頼・判定できた作業の依頼・そのまま採用・直し(中身・体裁)・合わなかった点ごと)
+/// 依頼ごとの判定の数(判定した依頼・判定できた作業の依頼・そのまま採用・直し(中身・体裁)・合わなかった点ごと)。
+/// judged は確信度の低い判定も含む。low_confidence はそのうち確信度の低い判定(is_low_verdict)で、ほかの数には入れない
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BucketVerdicts {
     pub judged: i64,
+    pub low_confidence: i64,
     pub work_decided: i64,
     pub as_is: i64,
     pub fix: i64,
@@ -167,7 +169,7 @@ pub struct BucketVerdicts {
 
 impl Default for BucketVerdicts {
     fn default() -> Self {
-        BucketVerdicts { judged: 0, work_decided: 0, as_is: 0, fix: 0, by_mismatch: JsMap(MISMATCHES.iter().map(|m| (m.to_string(), 0)).collect()) }
+        BucketVerdicts { judged: 0, low_confidence: 0, work_decided: 0, as_is: 0, fix: 0, by_mismatch: JsMap(MISMATCHES.iter().map(|m| (m.to_string(), 0)).collect()) }
     }
 }
 
@@ -331,6 +333,13 @@ pub fn is_low_confidence(confidence: Option<f64>) -> bool {
     confidence.is_some_and(|c| c <= LOW_CONFIDENCE)
 }
 
+/// 依頼ごとの判定(VerdictTuple。確信度は 0〜100 の整数)の確信度が低いか(aggregate.ts の isLowVerdict と同じ)。
+/// セッションの判定と同じ LOW_CONFIDENCE を使う。依頼ごとの判定の指示も、材料が足りず判断できないときは確信度を 0.3 以下にさせている。
+/// 確信度の低い判定は、採用率・役に立った率・直しの割合・合わなかった点の割合の分子と分母に入れず、件数を別に出す
+pub fn is_low_verdict(confidence_pct: f64) -> bool {
+    is_low_confidence(Some(confidence_pct / 100.0))
+}
+
 /// 偏りを見る判定済みセッションの数の下限(これより少ないと、1 件が半分を超えるのは珍しくない)
 pub const SKEW_MIN_SESSIONS: usize = 5;
 /// 上位として数える割合(判定済みセッションの 5%。1 件に満たなければ 1 件)
@@ -491,6 +500,11 @@ pub fn bucket(key: &str, label: &str, sessions: &[&SessionSummary]) -> Bucket {
         for v in s.turn_verdicts.as_deref().unwrap_or(&[]) {
             let Some(outcome) = usize::try_from(v.2).ok().and_then(|i| OUTCOMES.get(i)).copied() else { continue };
             tv.judged += 1;
+            // 確信度の低い判定は、割合の分子にも分母にも入れない(件数だけ数える)
+            if is_low_verdict(v.5) {
+                tv.low_confidence += 1;
+                continue;
+            }
             if matches!(outcome, "as_is" | "fix_content" | "fix_style" | "rejected") {
                 tv.work_decided += 1;
             }

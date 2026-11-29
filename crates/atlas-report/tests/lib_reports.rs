@@ -386,7 +386,7 @@ fn low_confidence_effort_kept_apart() {
     assert_eq!(v["ratioBase"], json!({ "sessions": 0, "hours": 0.0, "low": 0.0, "high": 0.0, "activeMs": 0.0 }));
     assert_eq!(v["humanUncertain"], json!({ "sessions": 1, "hours": 2500.0, "low": 1000.0, "high": 6000.0 }));
     assert_eq!(v["humanSkew"], Value::Null);
-    assert_eq!(v["turnVerdicts"], json!({ "judged": 0, "workDecided": 0, "asIs": 0, "fix": 0, "byMismatch": { "requirement": 0, "defect": 0, "quality": 0, "scope": 0, "environment": 0, "other": 0 } }));
+    assert_eq!(v["turnVerdicts"], json!({ "judged": 0, "lowConfidence": 0, "workDecided": 0, "asIs": 0, "fix": 0, "byMismatch": { "requirement": 0, "defect": 0, "quality": 0, "scope": 0, "environment": 0, "other": 0 } }));
 }
 
 /// 人別・プロジェクト別の集計の、依頼ごとの判定の数(aggregate.ts と同じ。扱いの番号の合わないものは数えない)
@@ -399,7 +399,12 @@ fn bucket_counts_turn_verdicts() {
     s[1].turn_verdicts = Some(vec![(1.0, 0, 2, Some(1), 0, 80.0)]);
     let o = aggregate(&refs(&s), None).overall;
     let v = serde_json::to_value(&o.turn_verdicts).unwrap();
-    assert_eq!(v, json!({ "judged": 4, "workDecided": 3, "asIs": 1, "fix": 2, "byMismatch": { "requirement": 1, "defect": 2, "quality": 0, "scope": 0, "environment": 0, "other": 0 } }));
+    assert_eq!(v, json!({ "judged": 4, "lowConfidence": 0, "workDecided": 3, "asIs": 1, "fix": 2, "byMismatch": { "requirement": 1, "defect": 2, "quality": 0, "scope": 0, "environment": 0, "other": 0 } }));
+    // 確信度が 30 以下の判定は判定した依頼に数え、ほかの数には入れない(aggregate.ts と同じ)
+    s[1].turn_verdicts = Some(vec![(1.0, 0, 2, Some(1), 0, 30.0), (2.0, 0, 0, None, 0, 31.0), (3.0, 0, 0, None, 0, 0.0)]);
+    let o = aggregate(&refs(&s), None).overall;
+    let v = serde_json::to_value(&o.turn_verdicts).unwrap();
+    assert_eq!(v, json!({ "judged": 6, "lowConfidence": 2, "workDecided": 3, "asIs": 2, "fix": 1, "byMismatch": { "requirement": 1, "defect": 1, "quality": 0, "scope": 0, "environment": 0, "other": 0 } }));
 }
 
 #[test]
