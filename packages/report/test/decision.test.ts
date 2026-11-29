@@ -9,7 +9,8 @@ import { mainPhaseCounts, mainPhaseOf, outOfRangeTurns } from '../src/lib/main-p
 import { phaseValue, usualPhaseRows } from '../src/lib/phase-value.ts';
 import { keptSummary, RETENTION_MIN_SESSIONS, type RetentionItem } from '../src/lib/retention.ts';
 import { diffVerdict, diffVerdictText, groupStats, rowHasValue, SETTING_NAMES_MAX, settingTable, splitFolded, usedNames, wikiAnswer } from '../src/lib/setting-groups.ts';
-import { comparableShare, effectCost, taskEffectState, taskQuality, taskRangeWhyText, taskRatio, taskRatioScopeText, taskRetention } from '../src/lib/task-effect.ts';
+import { EFFORT_RATIO_MIN_SESSIONS } from '../src/lib/effort-ratio.ts';
+import { comparableShare, effectCost, taskEffectState, taskQuality, taskRangeWhyText, taskRatio, taskRatioScopeText, taskRetention, taskSessionsFewText } from '../src/lib/task-effect.ts';
 import type { TurnTuple } from '../src/lib/turns.ts';
 import type { SessionSummary, TaskRow, TasksReport } from '../src/lib/types.ts';
 import { VERDICT_RATE_MIN_TURNS, verdictAggregate, type VerdictTuple } from '../src/lib/verdicts.ts';
@@ -235,7 +236,51 @@ describe('何が効くか(設定の群)', () => {
     for (const r of settingTable([session('a')], 'model').rows) expect('retention' in r.stats).toBe(false);
   });
 
-  it('「使った / 使わなかった」の組は割らずに畳む(2 行とも値が出ないときだけ)', () => {
+  it('判断に使える列(手戻りなし・人手 ÷ 実働・採用率)のどれも出ない群は、実働・費用の平均が出ていても畳む', () => {
+    const min = COMPARE_MIN_SESSIONS;
+    const asIs = (n: number): VerdictTuple[] => times(n, (i) => [i + 1, 0, OUTCOMES.indexOf('as_is'), null, -1, 80]);
+    const xs = [
+      // 実働と費用だけ(依頼の記録が無いので手戻りを採点できず、判定も無い)
+      ...times(min, (i) => session(`act${i}`, { ...effort('m-a', 'high'), nano: NANO })),
+      // 推定人手工数 ÷ AI の実働だけ
+      ...times(min, (i) => session(`rat${i}`, { ...effort('m-b', 'high'), hours: 2 })),
+      // 採用率だけ(LLM の判定)
+      ...times(min, (i) => session(`adp${i}`, { ...effort('m-c', 'high'), turnVerdicts: asIs(VERDICT_RATE_MIN_TURNS) })),
+    ];
+    const rows = settingTable(xs, 'model').rows;
+    const act = rows.find((r) => r.label === 'm-a · high')!;
+    expect(act.stats.active.mean).not.toBeNull();
+    expect(act.stats.cost.mean).not.toBeNull();
+    expect(rowHasValue(act, true)).toBe(false);
+    expect(rowHasValue(rows.find((r) => r.label === 'm-b · high')!, false)).toBe(true);
+    const adp = rows.find((r) => r.label === 'm-c · high')!;
+    expect(adp.stats.adopt.rate).not.toBeNull();
+    // 採用率は、依頼ごとの判定を出すときだけ判断に使える列に入る
+    expect(rowHasValue(adp, true)).toBe(true);
+    expect(rowHasValue(adp, false)).toBe(false);
+    const parts = splitFolded(rows, true);
+    expect(parts.shown.map((r) => r.label).sort()).toEqual(['m-b · high', 'm-c · high']);
+    // 畳んだ群も、開けば実働・費用の値はそのまま
+    expect(parts.folded.map((r) => r.label)).toEqual(['m-a · high']);
+    expect(parts.folded[0].stats.active.mean).toBe(act.stats.active.mean);
+    // 使った / 使わなかったの組(割らない): 2 行とも実働だけなら組ごと畳む
+    const onlyActive = times(min * 2, (i) => session(`k${i}`, i < min ? { skills: { a: [1, 0, 0] } } : {}));
+    const pair = splitFolded(settingTable(onlyActive, 'skill').rows, false);
+    expect(pair.shown).toEqual([]);
+    expect(pair.folded.map((r) => r.side)).toEqual(['used', 'unused']);
+    // 使わなかった側(比べる相手)にだけ判断に使える値があっても、使った側に無ければ組ごと畳む
+    const judged = session('j', { hours: 2 }).judgment;
+    const unusedOnly = onlyActive.map((s, i) => (i >= min ? { ...s, judgment: judged } : s));
+    const u = splitFolded(settingTable(unusedOnly, 'skill').rows, false);
+    expect(u.shown).toEqual([]);
+    expect(u.folded.map((r) => r.side)).toEqual(['used', 'unused']);
+    expect(rowHasValue(u.folded[1], false)).toBe(true);
+    // 使った側に値があれば組ごと残す
+    const usedOnly = onlyActive.map((s, i) => (i < min ? { ...s, judgment: judged } : s));
+    expect(splitFolded(settingTable(usedOnly, 'skill').rows, false).shown.map((r) => r.side)).toEqual(['used', 'unused']);
+  });
+
+  it('「使った / 使わなかった」の組は割らずに畳む(使った側に値があれば、使わなかった側が 0 件でも残す)', () => {
     const min = COMPARE_MIN_SESSIONS;
     const xs = times(min * 2, (i) => session(`s${i}`, { skills: { all: [1, 0, 0] }, turnRows: reworkRows(true) }));
     const t = settingTable(xs, 'skill');
@@ -300,20 +345,26 @@ describe('タスク単位(効いているか)', () => {
     ({ items, links, summary: { tasks: items.length, included: items.filter((t) => t.comparable).length, ratioMin: 2, ratio: 3, verdictMin: VERDICT_RATE_MIN_TURNS, workMs: 100 * H, ...s } }) as unknown as TasksReport;
   const link = (counted: string[]): TasksReport['links'][string] => ({ taskIds: counted, countedTaskIds: counted, source: 'manual', reason: '' });
 
+  /** K のタスクに数えるセッションを下限まで足すための、T5 だけに紐づいたセッションの数(a・b と合わせて下限ちょうど) */
+  const pad = EFFORT_RATIO_MIN_SESSIONS - 2;
+
   /**
-   * 比べられる完了タスク T1・T2・T3 と、比べないタスク T4。
-   * a(T1 だけ。推定 4 時間、実働 1 時間)・b(T1 と T2 に等分。推定 6 時間、実働 2 時間)・c(T3。実働の記録なし)・d(T2。確信度の低い推定、実働 1 時間)。
+   * 比べられる完了タスク T1・T2・T3・T5 と、比べないタスク T4。
+   * a(T1 だけ。推定 4 時間、実働 1 時間)・b(T1 と T2 に等分。推定 6 時間、実働 2 時間)・c(T3。実働の記録なし)・d(T2。確信度の低い推定、実働 1 時間)・
+   * f0〜(T5 だけ。推定 2 時間、実働 1 時間、AIU の記録なし。K のタスクに数える推定と実働の記録の両方があるセッションを、a・b と合わせて下限ちょうどにする)。
    * タスクの値(集計の humanHours・aiActiveMs)は、Rust の決まり(等分・確信度の低い推定は入れない・実働の記録なしは 0)で足したもの
    */
   const fixture = () => {
+    const fillers = times(pad, (i) => `f${i}`);
     const tasks = report(
       [
         row('T1', true, null, { humanHours: 4 + 3, aiActiveMs: H + H }),
         row('T2', true, null, { humanHours: 3, aiActiveMs: H + H }),
         row('T3', true, null, { humanHours: 2, aiActiveMs: 0 }),
         row('T4', false, null, { humanHours: 50, aiActiveMs: 10 * H }),
+        row('T5', true, null, { humanHours: 2 * pad, aiActiveMs: pad * H }),
       ],
-      { a: link(['T1']), b: link(['T1', 'T2']), c: link(['T3']), d: link(['T2']), e: link(['T4']) },
+      { a: link(['T1']), b: link(['T1', 'T2']), c: link(['T3']), d: link(['T2']), e: link(['T4']), ...Object.fromEntries(fillers.map((id) => [id, link(['T5'])])) },
     );
     const all = [
       session('a', { hours: 4, activeMs: H, nano: 100 * NANO }),
@@ -321,6 +372,7 @@ describe('タスク単位(効いているか)', () => {
       session('c', { hours: 2, activeMs: null, nano: 100 * NANO }),
       session('d', { hours: 10, confidence: 0.1, activeMs: H, nano: 100 * NANO }),
       session('e', { hours: 50, activeMs: 10 * H, nano: 100 * NANO }),
+      ...fillers.map((id) => session(id, { hours: 2, activeMs: H })),
     ];
     return { tasks, all };
   };
@@ -328,20 +380,22 @@ describe('タスク単位(効いているか)', () => {
   it('主役の比は、比べられる完了タスクのうち実働の記録があるタスク(K)の推定人手工数 ÷ AI の実働。幅は等分で足し、確信度の低い推定は入れない', () => {
     const { tasks, all } = fixture();
     const r = taskRatio(tasks, all);
-    // T3 は紐づいたセッション c に実働の記録が無いので入れない(N = 3、K = 2)
-    expect(r).toMatchObject({ included: 3, base: 2, hours: 10, activeMs: 4 * H, rangeWhy: null });
-    expect([...r.baseIds].sort()).toEqual(['T1', 'T2']);
-    // 幅: a(2〜8)+ b の半分ずつ(1.5〜6)を T1 と T2 に、d は確信度が低いので入れない
-    expect(r.low).toBeCloseTo(2 + 1.5 + 1.5);
-    expect(r.high).toBeCloseTo(8 + 6 + 6);
+    // T3 は紐づいたセッション c に実働の記録が無いので入れない(N = 4、K = 3)
+    expect(r).toMatchObject({ included: 4, base: 3, hours: 10 + 2 * pad, activeMs: (4 + pad) * H, rangeWhy: null });
+    expect([...r.baseIds].sort()).toEqual(['T1', 'T2', 'T5']);
+    // K のタスクに数える推定と実働の記録の両方があるセッション: a・b・f0〜(d は確信度が低い、c は K のタスクに数えない。b は 2 つのタスクに数えても 1 件)
+    expect(r.sessions).toBe(EFFORT_RATIO_MIN_SESSIONS);
+    // 幅: a(2〜8)+ b の半分ずつ(1.5〜6)を T1 と T2 に + f0〜(1〜4 ずつ)、d は確信度が低いので入れない
+    expect(r.low).toBeCloseTo(2 + 1.5 + 1.5 + pad);
+    expect(r.high).toBeCloseTo(8 + 6 + 6 + 4 * pad);
     const st = taskEffectState(tasks, all);
     expect(st.mode).toBe('tasks');
     if (st.mode !== 'tasks') throw new Error('タスク単位になっていません');
-    expect(st.ratio).toBeCloseTo(10 / 4);
-    expect(st.range!.low).toBeCloseTo(5 / 4);
-    expect(st.range!.high).toBeCloseTo(20 / 4);
+    expect(st.ratio).toBeCloseTo((10 + 2 * pad) / (4 + pad));
+    expect(st.range!.low).toBeCloseTo((5 + pad) / (4 + pad));
+    expect(st.range!.high).toBeCloseTo((20 + 4 * pad) / (4 + pad));
     // N と K の言い分け(セッション単位の文と同じ形)
-    expect(taskRatioScopeText(st)).toBe('実働の記録がある 2 件で比べています(比べられる完了タスク 3 件のうち。紐づいたセッションのどれかに実働の記録が無いタスクは除外。紐づいたタスクは 4 件)。');
+    expect(taskRatioScopeText(st)).toBe('実働の記録がある 3 件で比べています(比べられる完了タスク 4 件のうち。紐づいたセッションのどれかに実働の記録が無いタスクは除外。紐づいたタスクは 5 件)。');
     // K = N なら summary と同じ母集団(紐づいたタスクの件数つき)
     expect(taskRatioScopeText({ included: 3, base: 3, linked: 5 })).toBe('比べられる完了タスク 3 件の合計どうしで比べています(紐づいたタスク 5 件のうち)。');
   });
@@ -349,12 +403,55 @@ describe('タスク単位(効いているか)', () => {
   it('K が下限に届かなければセッション単位に戻し、理由を分ける。比べられる完了タスクが下限に届かないとき・実働が 0 のときも', () => {
     const { tasks, all } = fixture();
     expect(taskEffectState(null)).toMatchObject({ mode: 'sessions', why: 'none' });
-    expect(taskEffectState({ ...tasks, summary: { ...tasks.summary, ratioMin: 3 } }, all)).toMatchObject({ mode: 'sessions', why: 'fewActive', included: 3, base: 2, min: 3 });
-    expect(taskEffectState({ ...tasks, summary: { ...tasks.summary, ratioMin: 4 } }, all)).toMatchObject({ mode: 'sessions', why: 'few', included: 3 });
-    const zero = report([row('T1', true), row('T2', true)], { a: link(['T1']), b: link(['T2']) });
-    expect(taskEffectState(zero, [session('a', { hours: 1 }), session('b', { hours: 1 })])).toMatchObject({ mode: 'sessions', why: 'noRatio' });
+    expect(taskEffectState({ ...tasks, summary: { ...tasks.summary, ratioMin: 4 } }, all)).toMatchObject({ mode: 'sessions', why: 'fewActive', included: 4, base: 3, sessions: EFFORT_RATIO_MIN_SESSIONS, min: 4 });
+    expect(taskEffectState({ ...tasks, summary: { ...tasks.summary, ratioMin: 5 } }, all)).toMatchObject({ mode: 'sessions', why: 'few', included: 4, sessions: null });
+    const ids = times(EFFORT_RATIO_MIN_SESSIONS, (i) => `z${i}`);
+    const zero = report([row('T1', true), row('T2', true)], Object.fromEntries(ids.map((id, i) => [id, link([i % 2 ? 'T2' : 'T1'])])));
+    expect(taskEffectState(zero, ids.map((id) => session(id, { hours: 1 })))).toMatchObject({ mode: 'sessions', why: 'noRatio' });
     // 所要で割った比(summary.ratio)は主役の比に使わない: 所要の比が無くても主役は出る
     expect(taskEffectState({ ...tasks, summary: { ...tasks.summary, ratio: null } }, all).mode).toBe('tasks');
+  });
+
+  it('1 つのセッションをいくつかのタスクに等分しても、K のタスクに数える重ならないセッションが下限に届かなければタスク単位にしない(件数と理由を出す)', () => {
+    // 実働 30 秒・推定 10 時間の 1 セッションを 5 つのタスクに紐づける(タスクの数は下限 5 件に届く)
+    const ids = times(5, (i) => `T${i + 1}`);
+    const tasks = report(
+      ids.map((id) => row(id, true, null, { humanHours: 10 / 5, aiActiveMs: 30_000 / 5 })),
+      { x: link(ids) },
+      { ratioMin: 5 },
+    );
+    const all = [session('x', { hours: 10, activeMs: 30_000 })];
+    const r = taskRatio(tasks, all);
+    expect(r).toMatchObject({ included: 5, base: 5, sessions: 1 });
+    // 下限を見なければ、この 1 件の推定だけで約 1,200 倍の比が出てしまう
+    expect(r.hours / (r.activeMs / H)).toBeCloseTo(1200);
+    const st = taskEffectState(tasks, all);
+    expect(st).toMatchObject({ mode: 'sessions', why: 'fewSessions', included: 5, base: 5, sessions: 1, sessionMin: EFFORT_RATIO_MIN_SESSIONS });
+    expect(taskSessionsFewText(st as { sessions: number; sessionMin: number })).toBe(`比べられる完了タスクに数えるセッション(推定と実働の記録の両方があるもの)が 1 件で、下限 ${EFFORT_RATIO_MIN_SESSIONS} 件に届きません`);
+    // セッションが主役のときの費用(1 時間あたりも、セッション単位の比の母集団で数える)
+    expect(effectCost(st, all, all, tasks).mode).toBe('sessions');
+  });
+
+  it('K のタスクに数える重ならないセッションが下限ちょうどならタスク単位で出す。確信度の低い推定・実働の記録が無いセッション・K に入らないタスクのセッションは数えない', () => {
+    const min = EFFORT_RATIO_MIN_SESSIONS;
+    const ids = times(5, (i) => `T${i + 1}`);
+    const at = (n: number) => {
+      const sids = times(n, (i) => `s${i}`);
+      // どのセッションも 5 つのタスクすべてに等分する(セッションの数は 1 件ずつ)
+      const tasks = report(
+        [...ids.map((id) => row(id, true, null, { humanHours: (2 * n) / 5, aiActiveMs: (n * H) / 5 })), row('T9', true, null, { humanHours: 3, aiActiveMs: 0 })],
+        { ...Object.fromEntries(sids.map((id) => [id, link(ids)])), low: link(['T1']), off: link(['T9']) },
+        { ratioMin: 5 },
+      );
+      const all = [...sids.map((id) => session(id, { hours: 2, activeMs: H })), session('low', { hours: 50, confidence: 0.1, activeMs: H }), session('off', { hours: 3, activeMs: null })];
+      return { tasks, all };
+    };
+    const ok = at(min);
+    expect(taskRatio(ok.tasks, ok.all).sessions).toBe(min);
+    const st = taskEffectState(ok.tasks, ok.all);
+    expect(st).toMatchObject({ mode: 'tasks', base: 5, included: 6, sessions: min, sessionMin: min });
+    const few = at(min - 1);
+    expect(taskEffectState(few.tasks, few.all)).toMatchObject({ mode: 'sessions', why: 'fewSessions', sessions: min - 1 });
   });
 
   it('セッションの推定がタスクの集計と合わない・幅の記録が無い推定があるときは、幅を出さず理由を書く', () => {
@@ -385,9 +482,9 @@ describe('タスク単位(効いているか)', () => {
     const st = taskEffectState(f.tasks, f.all);
     const cost = effectCost(st, [], f.all, f.tasks);
     expect(cost.mode).toBe('tasks');
-    expect(cost.tally).toMatchObject({ sessions: 4, withAiu: 4, premiumOnly: 0 });
+    expect(cost.tally).toMatchObject({ sessions: 4 + pad, withAiu: 4, premiumOnly: 0 });
     expect(cost.tally.aiu).toBeCloseTo(400);
-    expect(cost.base).toBe(2);
+    expect(cost.base).toBe(3);
     // K のタスクに数え、推定(確信度の低い d を除く)と AIU の両方がある a と b の 2 セッションは下限に届かない
     expect(cost.perHour).toMatchObject({ why: 'few', sessions: 2 });
   });

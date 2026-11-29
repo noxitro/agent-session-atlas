@@ -186,6 +186,9 @@ describe('概況の 4 つの問い', () => {
     expect(await page.getByTestId('trust-table').locator('tbody tr').first().getAttribute('data-testid')).toBe('trust-tasks');
     expect(await page.getByTestId('trust-tasks').innerText()).toContain('手動 6');
     expect(await page.getByTestId('trust-tasks').innerText()).toContain(`比べられる完了タスク ${int(t.summary.included)} / 紐づいたタスク ${int(t.summary.tasks)} 件`);
+    // 比に入れるタスクに数える、推定と実働の記録の両方があるセッション(重ならない数)と下限
+    expect(st.sessions).toBeGreaterThanOrEqual(st.sessionMin);
+    expect(await page.getByTestId('trust-tasks-sessions').innerText()).toBe(`。比に入れるタスクに数えるセッション(推定と実働の記録の両方があるもの)${int(st.sessions)} 件(下限 ${int(st.sessionMin)} 件)`);
     expect(await page.getByTestId('effect-trust-link').getAttribute('href')).toBe('#trust');
     await firstViewport();
     // 絞り込んでもタスクの値と費用は変わらない

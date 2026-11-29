@@ -8,7 +8,7 @@
   import { COST_PARTIAL_TEXT, costPartial, costRecordText, perHourText, usdText } from '../../lib/cost.ts';
   import { REASON_LABEL, RETENTION_MIN_SESSIONS } from '../../lib/retention.ts';
   import { doneAtSourceText, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
-  import { effectCost, taskEffectState, taskQuality, taskRangeWhyText, taskRatioScopeText, taskRetention } from '../../lib/task-effect.ts';
+  import { effectCost, taskEffectState, taskQuality, taskRangeWhyText, taskRatioScopeText, taskRetention, taskSessionsFewText } from '../../lib/task-effect.ts';
   import type { ReportData, SessionSummary, TasksReport } from '../../lib/types.ts';
   import Explain from './Explain.svelte';
 
@@ -112,6 +112,7 @@
     if (tm.mode !== 'sessions' || tm.why === 'none' || !ts) return '';
     if (tm.why === 'few') return `管理ツールのタスクは、比べられる完了タスクが ${int(tm.included)} 件で下限 ${int(tm.min)} 件に届かないので、セッションの単位で出しています(${taskIncludedNote(ts)})。`;
     if (tm.why === 'fewActive') return `管理ツールのタスクは、比べられる完了タスク ${int(tm.included)} 件のうち、紐づいたセッションのすべてに実働の記録があるものが ${int(tm.base)} 件で下限 ${int(tm.min)} 件に届かないので、セッションの単位で出しています。`;
+    if (tm.why === 'fewSessions') return `管理ツールのタスクは、${taskSessionsFewText(tm)}。数件のセッションの推定で比が決まるので、セッションの単位で出しています(比に入れるタスクは ${int(tm.base)} 件。いくつかのタスクに紐づいたセッションは、タスクの数で等分しています)。`;
     return `管理ツールのタスクは、比べられる完了タスク ${int(tm.included)} 件の AI の実働の合計が 0 なので、セッションの単位で出しています。`;
   });
 
@@ -151,7 +152,7 @@
     <h2 id="effect-h">効いているか</h2>
     <Explain of="効いているか" testid="effect-explain">
       {#if tm.mode === 'tasks'}
-        <p>管理ツールのタスクのうち、比べられる完了タスク(完了の時刻が分かり、紐づいたセッションに確信度の低くない推定人手工数があるもの)について、推定人手工数(紐づいたセッションの LLM の推定)の合計を、AI の実働(同じセッションの実働の記録)の合計で割った比です。セッションの単位の比と同じ物差しです。紐づいたセッションのどれかに実働の記録が無いタスクは比に入れません(実働の記録が無いセッションの推定を分子に入れると、比が膨らむため)。いくつかのタスクに数えるセッションの値は、タスクの数で等分します。比べられる完了タスク(と、そのうち比に入れるタスク)が下限({int(ts?.ratioMin ?? 0)} 件)に届かないときは、セッションの単位で出します。</p>
+        <p>管理ツールのタスクのうち、比べられる完了タスク(完了の時刻が分かり、紐づいたセッションに確信度の低くない推定人手工数があるもの)について、推定人手工数(紐づいたセッションの LLM の推定)の合計を、AI の実働(同じセッションの実働の記録)の合計で割った比です。セッションの単位の比と同じ物差しです。紐づいたセッションのどれかに実働の記録が無いタスクは比に入れません(実働の記録が無いセッションの推定を分子に入れると、比が膨らむため)。いくつかのタスクに数えるセッションの値は、タスクの数で等分します。比べられる完了タスク(と、そのうち比に入れるタスク)が下限({int(ts?.ratioMin ?? 0)} 件)に届かないときと、比に入れるタスクに数えるセッション(推定と実働の記録の両方があるもの。いくつかのタスクに数えるセッションも 1 件)がセッションの単位の比と同じ下限({int(EFFORT_RATIO_MIN_SESSIONS)} 件)に届かないときは、セッションの単位で出します(1 つのセッションをいくつかのタスクに等分すると、タスクの数が足りても、数件のセッションの推定で比が決まるため)。</p>
         <p>比の幅は、比に入れたタスクに数えるセッションの推定の幅の下端・上端を、同じ決まり(タスクの数で等分。確信度の低い推定は入れない)で足し、同じ AI の実働で割ったものです。</p>
         <p>タスクの所要(最初のセッションの開始から完了を確認した時刻までの、稼働時間帯に入る時間)は、AI を使っていない時間(待ち・ほかの作業)と並行したタスクの時間を含み、工数ではないので比に入れず、参考として出します。所要で割った比は<a href="#tasks">管理ツールのタスク</a>の節にあります。</p>
       {:else}

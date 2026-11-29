@@ -9,7 +9,7 @@
   import { gatedEffortRatio, hoursShareText } from '../../lib/effort-ratio.ts';
   import { judgmentOrigins, judgmentOriginText } from '../../lib/judgment-labels.ts';
   import { doneAtSourceText, LINK_SOURCE_LABEL, linkTaskIds } from '../../lib/tasks.ts';
-  import type { EffectCost, TaskEffectState } from '../../lib/task-effect.ts';
+  import { taskSessionsFewText, type EffectCost, type TaskEffectState } from '../../lib/task-effect.ts';
   import type { TurnAggregate } from '../../lib/turns.ts';
   import { VERDICT_RATE_MIN_TURNS, workDecided, type VerdictAggregate } from '../../lib/verdicts.ts';
   import type { ReportData, SessionSummary, TaskLinkSource, TasksReport } from '../../lib/types.ts';
@@ -80,6 +80,7 @@
     const s = tasks.summary;
     if (s.included < s.ratioMin) return `比べられる完了タスクが ${int(s.included)} 件で、下限 ${int(s.ratioMin)} 件に届きません`;
     if (taskState?.mode === 'sessions' && taskState.why === 'fewActive') return `比べられる完了タスク ${int(s.included)} 件のうち、実働の記録があるものが ${int(taskState.base)} 件で、下限 ${int(taskState.min)} 件に届きません`;
+    if (taskState?.mode === 'sessions' && taskState.why === 'fewSessions') return taskSessionsFewText(taskState);
     if (taskState?.mode === 'sessions' && taskState.why === 'noRatio') return '比べられる完了タスクの AI の実働の合計が 0 なので、タスク単位の比を出していません';
     return '';
   });
@@ -90,7 +91,7 @@
     {@const s = tasks.summary}
     <tr data-testid="trust-tasks">
       <th scope="row">{taskMode ? 'タスクの母集団(主役の比)' : 'タスクの紐づけ'}</th>
-      <td class="v">比べられる完了タスク {int(s.included)} / 紐づいたタスク {int(s.tasks)} 件{#if taskState?.mode === 'tasks' && taskState.base < taskState.included}(比に入れたのは、実働の記録がある {int(taskState.base)} 件){/if}</td>
+      <td class="v">比べられる完了タスク {int(s.included)} / 紐づいたタスク {int(s.tasks)} 件{#if taskState?.mode === 'tasks' && taskState.base < taskState.included}(比に入れたのは、実働の記録がある {int(taskState.base)} 件){/if}{#if taskState && taskState.sessions != null}<span data-testid="trust-tasks-sessions">。比に入れるタスクに数えるセッション(推定と実働の記録の両方があるもの){int(taskState.sessions)} 件(下限 {int(taskState.sessionMin)} 件)</span>{/if}</td>
       <td>
         紐づいたセッション {int(link.linked)} / {int(scoped.length)} セッション({percent(link.linked, scoped.length)})。紐づけの出所: {link.src}。{#if doneAtSourceText(s.includedSources)}{doneAtSourceText(s.includedSources)}。{/if}値は集計したときのもので、絞り込みに従いません。
         {#if taskWarn}<span class="warn-mark"><Icon name="warn" /><span class="sr-only">注意: </span>{taskWarn}</span>{/if}

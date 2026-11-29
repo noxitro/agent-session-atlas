@@ -6,6 +6,7 @@
 // どれも集計したときのタスクの記録から決まり、上の絞り込みに従わない(タスクの節と同じ)
 import { isLowConfidence } from './aggregate.ts';
 import { costPerHumanHour, costTally, ratioBaseSessions, type CostPerHour, type CostTally } from './cost.ts';
+import { EFFORT_RATIO_MIN_SESSIONS } from './effort-ratio.ts';
 import { int } from './format.ts';
 import { keptSummary, type KeptSummary } from './retention.ts';
 import { linkTaskIds } from './tasks.ts';
@@ -40,6 +41,9 @@ function countedSessions(links: TasksReport['links']): Map<string, { sid: string
  * - 比べられる完了タスク(N)のうち、工数を数えるセッションのすべてに実働の記録があるタスク(K)だけで数える
  *   (セッション単位の比の母集団と同じ決まり。実働の記録が無いセッションは AI の実働に 0 として入るので、その推定を分子に入れると比が膨らむ)。
  * - 推定人手工数・AI の実働は、タスクごとの値(集計の humanHours・aiActiveMs)を K のタスクで足したもの(K = N なら summary の値と同じ)。
+ * - sessions は、K のタスクに工数を数えるセッションのうち、推定(確信度の低いものを除く)と実働の記録の両方があるもの(セッション単位の比の母集団と同じ決まり)の数。
+ *   1 つのセッションをいくつかのタスクに等分するので、タスクの数が下限に届いても、推定を出したセッションは数件しか無いことがある(その数件の推定で比が決まる)。
+ *   重なりは 1 件に数える
  * - 幅は、K のタスクに数えるセッションの推定の幅(low・high)を、タスクの工数と同じ決まり(countedTaskIds の数で等分。判定なしと確信度の低い推定は入れない)で足したもの。
  *   セッションの推定から足した値がタスクの集計の推定人手工数と合わない(判定を取り込み直したなど)か、幅の記録が無い推定があれば、幅は出さない(rangeWhy)
  */
@@ -50,6 +54,8 @@ export interface TaskRatio {
   base: number;
   /** K のタスクの id */
   baseIds: ReadonlySet<string>;
+  /** K のタスクに数える、推定と実働の記録の両方があるセッションの数(重ならない数) */
+  sessions: number;
   /** K のタスクの推定人手工数(時間)と AI の実働(ミリ秒)の合計 */
   hours: number;
   activeMs: number;
@@ -65,6 +71,7 @@ export function taskRatio(tasks: Pick<TasksReport, 'items' | 'links'>, all: read
   const counted = countedSessions(tasks.links);
   const comparable = tasks.items.filter((t) => t.comparable);
   const baseIds = new Set<string>();
+  const baseSessions = new Set<string>();
   let hours = 0;
   let activeMs = 0;
   let low = 0;
@@ -79,7 +86,9 @@ export function taskRatio(tasks: Pick<TasksReport, 'items' | 'links'>, all: read
     // 幅: タスクの工数と同じ決まりで、セッションの推定を等分して足す
     let h = 0;
     for (const x of xs) {
-      const j = byId.get(x.sid)?.judgment;
+      const s = byId.get(x.sid);
+      if (s && ratioBaseSessions([s]).length) baseSessions.add(x.sid);
+      const j = s?.judgment;
       if (j?.hours == null || isLowConfidence(j)) continue;
       h += j.hours / x.k;
       if (j.low == null || j.high == null) {
@@ -92,31 +101,42 @@ export function taskRatio(tasks: Pick<TasksReport, 'items' | 'links'>, all: read
     if (Math.abs(h - t.humanHours) > 1e-6 * Math.max(1, Math.abs(t.humanHours))) rangeWhy ??= 'mismatch';
   }
   const ok = rangeWhy == null && baseIds.size > 0;
-  return { included: comparable.length, base: baseIds.size, baseIds, hours, activeMs, low: ok ? low : null, high: ok ? high : null, rangeWhy: baseIds.size > 0 ? rangeWhy : null };
+  return { included: comparable.length, base: baseIds.size, baseIds, sessions: baseSessions.size, hours, activeMs, low: ok ? low : null, high: ok ? high : null, rangeWhy: baseIds.size > 0 ? rangeWhy : null };
 }
 
 /**
  * タスク単位で出すか。出すのは、タスクの記録があり、比べられる完了タスク(N)が下限(summary.ratioMin)以上で、
- * そのうち実働の記録がそろったタスク(K)も下限以上で、AI の実働が 0 でないとき。
+ * そのうち実働の記録がそろったタスク(K)も下限以上で、K のタスクに数える推定と実働の記録の両方があるセッション(重ならない数)が
+ * セッション単位の比と同じ下限(EFFORT_RATIO_MIN_SESSIONS)以上で、AI の実働が 0 でないとき。
  * 出さないときの理由: none = タスクの記録が無い、few = 比べられる完了タスクが下限に届かない、
- * fewActive = 実働の記録がそろったタスクが下限に届かない、noRatio = AI の実働の合計が 0
+ * fewActive = 実働の記録がそろったタスクが下限に届かない、fewSessions = K のタスクに数えるセッションが下限に届かない、
+ * noRatio = AI の実働の合計が 0。
+ * sessions(K のタスクに数えるセッションの数)は taskRatio を数えたときだけ(none・few は null)。sessionMin はそのセッションの下限
  */
 export type TaskEffectState =
-  | ({ mode: 'tasks'; linked: number; min: number; ratio: number; range: { low: number; high: number } | null; workMs: number } & TaskRatio)
-  | { mode: 'sessions'; why: 'none' | 'few' | 'fewActive' | 'noRatio'; included: number; base: number; linked: number; min: number };
+  | ({ mode: 'tasks'; linked: number; min: number; sessionMin: number; ratio: number; range: { low: number; high: number } | null; workMs: number } & TaskRatio)
+  | { mode: 'sessions'; why: 'none' | 'few' | 'fewActive' | 'fewSessions' | 'noRatio'; included: number; base: number; sessions: number | null; linked: number; min: number; sessionMin: number };
 
 export function taskEffectState(tasks: TasksReport | null | undefined, all: readonly TaskSession[] = []): TaskEffectState {
-  if (!tasks) return { mode: 'sessions', why: 'none', included: 0, base: 0, linked: 0, min: 0 };
+  const sessionMin = EFFORT_RATIO_MIN_SESSIONS;
+  if (!tasks) return { mode: 'sessions', why: 'none', included: 0, base: 0, sessions: null, linked: 0, min: 0, sessionMin };
   const s = tasks.summary;
   const linked = s.tasks;
   const min = s.ratioMin;
-  if (s.included < min) return { mode: 'sessions', why: 'few', included: s.included, base: 0, linked, min };
+  if (s.included < min) return { mode: 'sessions', why: 'few', included: s.included, base: 0, sessions: null, linked, min, sessionMin };
   const r = taskRatio(tasks, all);
-  if (r.base < min) return { mode: 'sessions', why: 'fewActive', included: s.included, base: r.base, linked, min };
-  if (!(r.activeMs > 0)) return { mode: 'sessions', why: 'noRatio', included: s.included, base: r.base, linked, min };
+  const off = (why: 'fewActive' | 'fewSessions' | 'noRatio'): TaskEffectState => ({ mode: 'sessions', why, included: s.included, base: r.base, sessions: r.sessions, linked, min, sessionMin });
+  if (r.base < min) return off('fewActive');
+  if (r.sessions < sessionMin) return off('fewSessions');
+  if (!(r.activeMs > 0)) return off('noRatio');
   const ah = r.activeMs / H;
   const range = r.low != null && r.high != null ? { low: r.low / ah, high: r.high / ah } : null;
-  return { mode: 'tasks', ...r, linked, min, ratio: r.hours / ah, range, workMs: s.workMs };
+  return { mode: 'tasks', ...r, linked, min, sessionMin, ratio: r.hours / ah, range, workMs: s.workMs };
+}
+
+/** K のタスクに数えるセッションが下限に届かないときの 1 文(「。」なし。主役の枠の案内と信じてよいかの注意で同じ言葉) */
+export function taskSessionsFewText(t: { sessions: number | null; sessionMin: number }): string {
+  return `比べられる完了タスクに数えるセッション(推定と実働の記録の両方があるもの)が ${int(t.sessions ?? 0)} 件で、下限 ${int(t.sessionMin)} 件に届きません`;
 }
 
 /** どのタスクの比かの 1 文(「。」まで)。セッション単位の ratioScopeText と同じ形で、K と N を言い分ける */

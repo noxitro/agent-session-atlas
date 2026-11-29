@@ -236,14 +236,19 @@ function modelPreset(model: string, effort: string, groups: readonly { model?: s
   return other ? { kind: 'model', a: model, b: other[0], effort: '' } : null;
 }
 
-/** 群の行に、表の列(手戻りなし・差・実働・費用・比・採用率)の値が 1 つでも出るか */
+/**
+ * 群の行に、判断に使える列(手戻りのないセッションの割合・推定人手工数 ÷ AI の実働・依頼の採用率)の値が 1 つでも出るか。
+ * 差は手戻りのないセッションの割合が出る群にしか出ないので、割合で見る。実働・費用の平均は群の大きさの目安で、それだけでは群を比べられないので見ない
+ */
 export function rowHasValue(r: SettingRow, verdicts: boolean): boolean {
   const s = r.stats;
-  return s.noRework.rate != null || r.diff != null || s.active.mean != null || s.cost.mean != null || s.ratio.ratio != null || (verdicts && s.adopt.rate != null);
+  return s.noRework.rate != null || s.ratio.ratio != null || (verdicts && s.adopt.rate != null);
 }
 
 /**
- * 値が 1 つも出ない群を、表の下に畳む群に分ける。「使った / 使わなかった」の組は、2 行とも値が出ないときだけ組ごと畳む(組を割らない)。
+ * 判断に使える列の値が 1 つも出ない群を、表の下に畳む群に分ける(畳んだ表を開けば、実働・費用などの値も同じ列で見える)。
+ * 「使った / 使わなかった」の組は割らず、使った側(llm-wiki は参照あり)の行に判断に使える値が出ないときに組ごと畳む
+ * (使わなかった側は比べる相手で、使った側に値が無ければ、その設定について読める値が無い。使わなかった側が 0 件でも、使った側に値があれば組ごと残す)。
  * 並びは元のまま
  */
 export function splitFolded(rows: readonly SettingRow[], verdicts: boolean): { shown: SettingRow[]; folded: SettingRow[] } {
@@ -256,7 +261,7 @@ export function splitFolded(rows: readonly SettingRow[], verdicts: boolean): { s
     if (name != null) {
       const pair = rows.filter((x) => pairOf(x) === name);
       if (pair[0] !== r) continue;
-      (pair.some((x) => rowHasValue(x, verdicts)) ? shown : folded).push(...pair);
+      (pair.some((x) => x.side === 'used' && rowHasValue(x, verdicts)) ? shown : folded).push(...pair);
       continue;
     }
     (rowHasValue(r, verdicts) ? shown : folded).push(r);
