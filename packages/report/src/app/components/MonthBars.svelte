@@ -1,7 +1,19 @@
 <script lang="ts">
   // 指標のカードの月ごとの小さな縦棒(直近 12 か月まで)。過去の月は控えめな灰、最後の月だけ AI の記録の色。
   // 値が欠測の月(missing が true)は棒を描かず、根元に灰の斜線の短い印を置く(0 と欠測を分ける)。月が 2 つ未満なら何も描かない
-  let { months, what, fmt }: { months: { key: string; value: number; missing?: boolean }[]; /** 読み上げの「月別の〇〇」 */ what: string; fmt: (v: number) => string } = $props();
+  let {
+    months,
+    what,
+    fmt,
+    partial = null,
+  }: {
+    months: { key: string; value: number; missing?: boolean }[];
+    /** 読み上げの「月別の〇〇」 */
+    what: string;
+    fmt: (v: number) => string;
+    /** 最後の月が途中までのときの印(「11 月は 23 日まで」。lib/aggregate.ts の partialMonthText)。月の範囲の横に出す */
+    partial?: string | null;
+  } = $props();
 
   const LIMIT = 12;
   const shown = $derived(months.slice(-LIMIT));
@@ -9,7 +21,7 @@
   const peak = $derived(shown.reduce<{ key: string; value: number; missing?: boolean } | null>((a, m) => (!m.missing && (!a || m.value > a.value) ? m : a), null));
   const label = $derived(
     shown.length
-      ? `月別の${what}。${shown[0].key} から ${shown[shown.length - 1].key}${peak && max > 0 ? `、最大は ${peak.key} の ${fmt(peak.value)}` : ''}${shown.some((m) => m.missing) ? '。記録の無い月があります' : ''}`
+      ? `月別の${what}。${shown[0].key} から ${shown[shown.length - 1].key}${peak && max > 0 ? `、最大は ${peak.key} の ${fmt(peak.value)}` : ''}${shown.some((m) => m.missing) ? '。記録の無い月があります' : ''}${partial ? `。${partial}` : ''}`
       : '',
   );
 </script>
@@ -27,7 +39,7 @@
         </span>
       {/each}
     </div>
-    <span class="cap">月別 {shown[0].key}〜{shown[shown.length - 1].key}</span>
+    <span class="cap">月別 {shown[0].key}〜{shown[shown.length - 1].key}{#if partial}<span class="partial" data-testid="month-partial">({partial})</span>{/if}</span>
   </div>
 {/if}
 
@@ -76,6 +88,9 @@
     font-size: 0.6875rem;
     color: var(--ink-3);
     font-variant-numeric: tabular-nums;
+  }
+  .partial {
+    white-space: nowrap;
   }
   /* ハイコントラスト(forced-colors): 塗りが消えるので、棒は文字の色で塗る(最後の月は枠だけにして区別する) */
   @media (forced-colors: active) {

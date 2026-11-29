@@ -786,13 +786,13 @@
 
         <div class="tab-panel" data-tab-panel="overview" hidden={tab !== 'overview'}>
           <!-- 概況の順: AI の効果(推定。主役)→ 規模と推移(指標の 4 枚)→ プロジェクト上位と要点(横に並べる)→ 根拠の節 -->
-          <Effect {agg} {judged} meta={data.judgments} {editable} {tasks} />
-          <Overview part="cover" {agg} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} />
+          <Effect {agg} sessions={filtered} {judged} meta={data.judgments} {editable} {tasks} />
+          <Overview part="cover" {agg} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} periodEnd={all.overall.lastAt} />
           <div class="pair">
             <TopProjects rows={agg.byProject} {judged} current={filter.project} onpick={(p) => setFilter({ project: p })} />
             <Highlights groups={points} />
           </div>
-          {#if judged}<JudgmentPanel {agg} meta={data.judgments} />{/if}
+          {#if judged}<JudgmentPanel {agg} sessions={filtered} meta={data.judgments} />{/if}
           {#if tasks}<TaskPanel {tasks} current={filter.task} noneCount={taskOpts?.none ?? 0} onpick={(t) => setFilter({ task: t })} />{/if}
           {#if data.retention}<Retention sessions={filtered} meta={data.retention} />{/if}
           <TurnPhases agg={turnAgg} verdicts={verdictAgg} verdictModel={data.turnJudgments?.model ?? null} verdictRanAt={data.turnJudgments?.ranAt ?? null} overLimit={turnsOverLimit(filtered)} {editable} />

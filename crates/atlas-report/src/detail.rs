@@ -1,7 +1,8 @@
 //! セッション詳細ページ(out/sessions/<id>.html。packages/report/src/detail.ts の移植)。軽量な静的 HTML(スクリプトは配色の選択を読む数行だけ)。
 //! atlas.html と同じ base.css を埋め込み、同じ見た目(共通のトークンと部品)にする。
 
-use crate::aggregate::friction_total;
+use crate::aggregate::{friction_total, is_low_confidence, LOW_CONFIDENCE};
+use crate::effort_ratio::{hours_pair_text, ratio_range_text, ratio_text, NB};
 use crate::exec::{quantiles_of, EFFORT_ORDER, INITIATOR_ORDER, MODE_ORDER, UNKNOWN_KEY};
 use crate::exec_labels::{effort_label, error_type_label, initiator_label, mode_label, subagent_failure_label, todo_status_label, TODO_STATUS_ORDER};
 use crate::filter::{coverage_of, encode_uri_component};
@@ -782,21 +783,22 @@ fn num_str(v: Option<f64>) -> String {
     }
 }
 
-/// 数と単位の間の、改行しない空白(lib/effort-ratio.ts の NB と同じ。「約 26 倍」が「約 26 / 倍」と割れないように)
-const NB: &str = "\u{a0}";
-
-/// 比の数(10 以上は整数、10 未満は小数 1 桁。lib/effort-ratio.ts の ratioNum と同じ丸め。推定に幅があるので細かい桁は出さない)
-fn ratio_num(r: f64) -> String {
-    dec_n(if r >= 10.0 { js::round(r) } else { js::round(r * 10.0) / 10.0 })
-}
-
-/// 時間の値(棒の横の値。lib/effort-ratio.ts の hoursText と同じ丸め。丸めて 0 になる小さな値を「0 時間」と書かない)
-fn hours_text(h: f64) -> String {
-    if h > 0.0 && h < 0.005 {
-        return "0.01 時間未満".into();
+/// 1 セッションの「推定人手工数 ÷ AI の実働」を出さない理由(出すときは None)。概況の合計と比に入れない推定(確信度が
+/// LOW_CONFIDENCE 以下)・推定人手工数が 0・実働が分からない・実働が 0 のときは、比の文を出さずにこの理由を出す
+fn ratio_why(j: &JudgmentSummary, active_ms: Option<f64>) -> Option<String> {
+    if is_low_confidence(j.confidence) {
+        return Some(format!("この推定は確信度が低い({}% 以下)ため、概況の合計と比には入れていません。このセッションの比も出していません。", js::round(LOW_CONFIDENCE * 100.0)));
     }
-    let a = h.abs();
-    format!("{} 時間", dec_n(if a >= 100.0 { js::round(h) } else if a >= 1.0 { js::round(h * 10.0) / 10.0 } else { js::round(h * 100.0) / 100.0 }))
+    match j.hours.filter(|h| h.is_finite()) {
+        None => return Some("推定人手工数の記録が無いため、比は出していません。".into()),
+        Some(h) if h <= 0.0 => return Some("推定人手工数が 0 時間のため、比は出していません。".into()),
+        Some(_) => {}
+    }
+    match active_ms.filter(|a| a.is_finite()) {
+        None => Some("このセッションには AI の実働の記録が無いため、比は出していません。".into()),
+        Some(a) if a <= 0.0 => Some("AI の実働が 0 のため、比は出していません。".into()),
+        Some(_) => None,
+    }
 }
 
 /// 推定人手工数の幅(「幅 4〜9 時間」)。下端・上端のどちらかが無ければ空
@@ -808,7 +810,9 @@ fn hours_range(j: &JudgmentSummary) -> String {
 }
 
 /// 人手の推定と AI の実働の対比の棒(概況の「AI の効果(推定)」と同じ描き分け: 推定 = 淡い塗りと線と幅のひげと「推定」の札、記録 = 濃い塗り)。
-/// どちらかの値が無い・実働が 0 なら描かない(None)。1 セッションの値なので、比は小さな字の 1 文にとどめる
+/// どちらかの値が無い・実働が 0 なら描かない(None)。1 セッションの値なので、比は小さな字の 1 文にとどめる。
+/// 値の書き方と比の丸めは概況と同じ(effort_ratio.rs。lib/effort-ratio.ts の hoursPairText・ratioText・ratioRangeText)。
+/// 比を出さない推定(ratio_why)では、比の文の代わりに理由を書く
 fn compare_block(j: &JudgmentSummary, active_ms: Option<f64>) -> Option<String> {
     let h = j.hours.filter(|h| h.is_finite() && *h >= 0.0)?;
     let ai = active_ms.filter(|a| a.is_finite() && *a > 0.0)? / 3_600_000.0;
@@ -825,22 +829,25 @@ fn compare_block(j: &JudgmentSummary, active_ms: Option<f64>) -> Option<String> 
     let range = hours_range(j);
     let conf = esc(&confidence_label(j.confidence));
     let human_sub = if range.is_empty() { conf } else { format!("{range}・{conf}") };
-    let ratio = h / ai;
-    let ratio_range = match (low, high) {
-        (Some(l), Some(x)) => format!("(幅{NB}約{NB}{}〜{}{NB}倍)", ratio_num(l / ai), ratio_num(x / ai)),
-        _ => String::new(),
+    let ratio_line = match ratio_why(j, active_ms) {
+        Some(why) => format!("<p class=\"cmp-ratio\" data-testid=\"detail-ratio-why\">{}</p>", esc(&why)),
+        None => {
+            let ratio_range = match (low, high) {
+                (Some(l), Some(x)) => format!("({})", ratio_range_text(Some((l / ai, x / ai)))),
+                _ => String::new(),
+            };
+            format!("<p class=\"cmp-ratio\" data-testid=\"detail-ratio\">推定人手工数は AI の実働の{}{}。LLM の推定で、実測でも削減できた量そのものでもありません。</p>", esc(&ratio_text(Some(h / ai))), esc(&ratio_range))
+        }
     };
     Some(format!(
         "<div class=\"cmp-card\" data-testid=\"detail-compare\"><div class=\"cmp\">\
 <div class=\"cmp-row\"><span class=\"name\">人手でやった場合(LLM の推定)<span class=\"est-tag\">推定</span></span><span class=\"track\" aria-hidden=\"true\"><span class=\"bar est\" style=\"width:{}%\"></span>{whisker}</span><span class=\"val\"><strong>{}</strong><span class=\"sub\">{human_sub}</span></span></div>\
-<div class=\"cmp-row\"><span class=\"name\">AI の実働(記録)</span><span class=\"track\" aria-hidden=\"true\"><span class=\"bar rec\" style=\"width:{}%\"></span></span><span class=\"val\"><strong>{}</strong><span class=\"sub\">{}</span></span></div>\
-</div><p class=\"cmp-ratio\">推定人手工数は AI の実働の約{NB}{}{NB}倍{ratio_range}。LLM の推定で、実測でも削減できた量そのものでもありません。</p></div>",
+<div class=\"cmp-row\"><span class=\"name\">AI の実働(記録)</span><span class=\"track\" aria-hidden=\"true\"><span class=\"bar rec\" style=\"width:{}%\"></span></span><span class=\"val\"><strong>{}</strong></span></div>\
+</div>{ratio_line}</div>",
         pct(h),
-        esc(&hours_text(h)),
+        esc(&hours_pair_text(h, &[ai])),
         pct(ai),
-        esc(&hours_text(ai)),
-        esc(&duration(active_ms, "不明")),
-        ratio_num(ratio),
+        esc(&hours_pair_text(ai, &[h])),
     ))
 }
 
@@ -886,9 +893,14 @@ fn judgment_section(sec: &mut Sections, j: &JudgmentSummary, active_ms: Option<f
         None => String::new(),
     };
     let wiki_pages = wiki_pages_block(j);
+    // 対比の棒を描けない(実働が分からない・0)ときも、比を出さない理由は欄の下に書く(棒があるときは棒の下に書いてある)
+    let why = match (&compare, ratio_why(j, active_ms)) {
+        (None, Some(w)) => format!("<p class=\"note\" data-testid=\"detail-ratio-why\">{}</p>", esc(&w)),
+        _ => String::new(),
+    };
     sec.section(
         "LLM による判定(推定)",
-        &format!("{}<div class=\"fields\" style=\"--cols:{cols}\">{fields}</div>{summary}{rationale}{wiki_pages}", compare.unwrap_or_default()),
+        &format!("{}<div class=\"fields\" style=\"--cols:{cols}\">{fields}</div>{why}{summary}{rationale}{wiki_pages}", compare.unwrap_or_default()),
         "人が AI なしで同じ成果を出す場合の工数を LLM に推定させた値です。実測ではありません。",
     )
 }
@@ -993,6 +1005,39 @@ mod wiki_pages_tests {
         assert_eq!(judged_note(&j(Some("m365"), None)), "m365");
         assert_eq!(judged_note(&j(None, None)), "判定した日時の記録なし");
         assert_eq!(judged_note(&j(Some("<b>"), None)), "&lt;b&gt;");
+    }
+
+    /// 1 セッションの比: 概況の合計と比に入れない推定・推定が 0・実働が分からない・実働が 0 なら比の文を出さず、理由を出す。
+    /// 出すときは概況と同じ書き方(「約 20 倍(幅 約 10〜30 倍)」、1 時間未満の値は「1分(0.02 時間)」)
+    #[test]
+    fn single_session_ratio() {
+        let nb = crate::effort_ratio::NB;
+        let j = |hours: f64, conf: Option<f64>| JudgmentSummary { hours: Some(hours), low: Some(hours / 2.0), high: Some(hours * 2.0), confidence: conf, ..Default::default() };
+        let h = 3_600_000.0;
+        // 出す: 推定 20 時間 ÷ 実働 1 時間
+        let ok = compare_block(&j(20.0, Some(0.6)), Some(h)).unwrap();
+        assert!(ok.contains(&format!("推定人手工数は AI の実働の約{nb}20{nb}倍(幅{nb}約{nb}10〜40{nb}倍)。")), "{ok}");
+        assert!(!ok.contains("detail-ratio-why"));
+        // 実働が 1 分: 人手は 1 時間以上なので、実働の値に時間を括弧で添える(概況の棒と同じ形)
+        let small = compare_block(&j(1.0, Some(0.6)), Some(60_000.0)).unwrap();
+        assert!(small.contains("<strong>1分(0.02 時間)</strong>"), "{small}");
+        assert!(!small.contains("0.02 時間 1分"));
+        // 確信度が下限以下: 棒は描くが比は出さない
+        let low = compare_block(&j(20.0, Some(LOW_CONFIDENCE)), Some(h)).unwrap();
+        assert!(low.contains("data-testid=\"detail-ratio-why\"") && low.contains("この推定は確信度が低い(30% 以下)ため、概況の合計と比には入れていません"), "{low}");
+        assert!(!low.contains("倍"), "{low}");
+        // 推定が 0 時間
+        let zero = compare_block(&j(0.0, Some(0.6)), Some(h)).unwrap();
+        assert!(zero.contains("推定人手工数が 0 時間のため、比は出していません") && !zero.contains("倍"), "{zero}");
+        // 実働が分からない・0: 棒は描かず、理由だけ(欄の下に出す)
+        assert!(compare_block(&j(20.0, Some(0.6)), None).is_none());
+        assert!(compare_block(&j(20.0, Some(0.6)), Some(0.0)).is_none());
+        assert_eq!(ratio_why(&j(20.0, Some(0.6)), None).unwrap(), "このセッションには AI の実働の記録が無いため、比は出していません。");
+        assert_eq!(ratio_why(&j(20.0, Some(0.6)), Some(0.0)).unwrap(), "AI の実働が 0 のため、比は出していません。");
+        assert_eq!(ratio_why(&j(20.0, None), Some(h)), None);
+        // ごく小さい比は「約 0 倍」と書かない
+        let tiny = compare_block(&j(0.01, Some(0.6)), Some(h)).unwrap();
+        assert!(tiny.contains(&format!("AI の実働の0.1{nb}倍未満")), "{tiny}");
     }
 }
 

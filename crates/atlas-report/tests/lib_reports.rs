@@ -363,6 +363,17 @@ fn low_confidence_effort_kept_apart() {
     let counted: Vec<&SessionSummary> = s.iter().filter(|x| x.id == "b" || x.id == "c").collect();
     assert_eq!(o.judged_ai.output, counted.iter().fold(0.0, |n, x| n + x.tokens.output));
     assert_eq!(o.judged_ai.active_ms, counted.iter().fold(0.0, |n, x| n + x.active_ms.unwrap_or(0.0)));
+    // 比の母集団は、合計に入れた推定のうち実働の記録もあるセッションだけ(分子と分母を同じセッションで数える)
+    let base: Vec<&&SessionSummary> = counted.iter().filter(|x| x.active_ms.is_some()).collect();
+    assert_eq!(o.ratio_base.sessions, base.len() as i64);
+    assert_eq!(o.ratio_base.sessions, o.judged_ai.active_known);
+    assert_eq!(o.ratio_base.active_ms, o.judged_ai.active_ms);
+    assert_eq!(o.ratio_base.hours, base.iter().fold(0.0, |n, x| n + x.judgment.as_ref().unwrap().hours.unwrap()));
+    // 推定が覆う範囲を実働で見る値は、確信度の低い推定も含めた判定済みのセッション
+    let judged: Vec<&SessionSummary> = s.iter().filter(|x| x.judgment.is_some() && x.active_ms.is_some()).collect();
+    assert_eq!(o.judged_active.known, judged.len() as i64);
+    assert_eq!(o.judged_active.ms, judged.iter().fold(0.0, |n, x| n + x.active_ms.unwrap()));
+    assert_eq!(o.sessions_with_active, s.iter().filter(|x| x.active_ms.is_some()).count() as i64);
     // 確信度の低い推定しか無いときは、合計が 0 件
     let only: Vec<SessionSummary> = rs.iter().map(|r| summ(r, if r.id == "a" { pick("a") } else { None })).collect();
     let o = aggregate(&refs(&only), None).overall;
@@ -371,7 +382,8 @@ fn low_confidence_effort_kept_apart() {
     // 書き出す JSON のキーと形は画面の TS(aggregate.ts)と同じ
     let v = serde_json::to_value(&o).unwrap();
     let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).skip_while(|k| *k != "judgedSessions").collect();
-    assert_eq!(keys, ["judgedSessions", "humanSessions", "humanUncertain", "humanHours", "humanLow", "humanHigh", "humanMedian", "humanSkew", "judgedConfidence", "judgedAi", "turnVerdicts"]);
+    assert_eq!(keys, ["judgedSessions", "humanSessions", "humanUncertain", "humanHours", "humanLow", "humanHigh", "humanMedian", "humanSkew", "judgedConfidence", "judgedAi", "ratioBase", "judgedActive", "turnVerdicts"]);
+    assert_eq!(v["ratioBase"], json!({ "sessions": 0, "hours": 0.0, "low": 0.0, "high": 0.0, "activeMs": 0.0 }));
     assert_eq!(v["humanUncertain"], json!({ "sessions": 1, "hours": 2500.0, "low": 1000.0, "high": 6000.0 }));
     assert_eq!(v["humanSkew"], Value::Null);
     assert_eq!(v["turnVerdicts"], json!({ "judged": 0, "workDecided": 0, "asIs": 0, "fix": 0, "byMismatch": { "requirement": 0, "defect": 0, "quality": 0, "scope": 0, "environment": 0, "other": 0 } }));

@@ -12,6 +12,7 @@ pub mod aggregate;
 pub mod build;
 pub mod coverage;
 pub mod detail;
+pub mod effort_ratio;
 pub mod embed;
 pub mod exec;
 pub mod exec_labels;

@@ -4,23 +4,24 @@
   import { duration, int, pathParts } from '../../lib/format.ts';
   import { hoursText } from '../../lib/effort-ratio.ts';
 
-  // 概況の「プロジェクト上位 5」。判定があれば推定人手工数(合計に入るもの)の多い順に、推定人手と AI の実働の 2 本の棒を同じ物差しで並べる。
-  // 判定が無ければ(合計に入る推定のあるプロジェクトが無ければ)実働時間の多い順に、実働の棒 1 本。
+  // 概況の「プロジェクト上位 5」。判定があれば推定人手工数の多い順に、推定人手と AI の実働の 2 本の棒を同じ物差しで並べる。
+  // 2 本の棒は、主役の枠と同じく、合計に入れた推定と実働の記録の両方があるセッション(集計の ratioBase)だけで数える(母集団をそろえる)。
+  // そのセッションのあるプロジェクトが無ければ、実働時間の多い順に、実働の棒 1 本。
   // 名前を押すとそのプロジェクトで絞り込む(プロジェクト別の表の名前と同じ動き。もう一度押すと解除)
   let { rows, judged, current, onpick }: { rows: Bucket[]; judged: boolean; current: string; onpick: (project: string) => void } = $props();
 
   const TOP = 5;
   const H = 3_600_000;
-  const byEffort = $derived(judged ? rows.filter((b) => b.humanSessions > 0) : []);
+  const byEffort = $derived(judged ? rows.filter((b) => b.ratioBase.sessions > 0) : []);
   const mode = $derived<'effort' | 'active'>(byEffort.length > 0 ? 'effort' : 'active');
   const top = $derived(
     mode === 'effort'
-      ? [...byEffort].sort((a, b) => b.humanHours - a.humanHours || a.key.localeCompare(b.key)).slice(0, TOP)
+      ? [...byEffort].sort((a, b) => b.ratioBase.hours - a.ratioBase.hours || a.key.localeCompare(b.key)).slice(0, TOP)
       : [...rows].sort((a, b) => b.activeMs - a.activeMs || a.key.localeCompare(b.key)).slice(0, TOP),
   );
-  const aiH = (b: Bucket): number => (mode === 'effort' ? b.judgedAi.activeMs : b.activeMs) / H;
+  const aiH = (b: Bucket): number => (mode === 'effort' ? b.ratioBase.activeMs : b.activeMs) / H;
   /** 物差しの最大(全行で同じ。推定の幅のひげの上端が収まるように) */
-  const max = $derived(Math.max(0, ...top.flatMap((b) => (mode === 'effort' ? [b.humanHours, b.humanHigh, aiH(b)] : [aiH(b)]))) || 1);
+  const max = $derived(Math.max(0, ...top.flatMap((b) => (mode === 'effort' ? [b.ratioBase.hours, b.ratioBase.high, aiH(b)] : [aiH(b)]))) || 1);
   const pct = (v: number): number => Math.max(0, Math.min(100, (v / max) * 100));
   /** 棒の幅。0 より大きい値は、物差しに比べて小さくても 2px は描く(0 と、ごく小さい値を分ける) */
   const w = (v: number): string => (v > 0 ? `max(2px, ${pct(v)}%)` : '0');
@@ -37,7 +38,7 @@
   <div class="card">
     <div class="head">
       <h2 id="top-projects-h">プロジェクト上位 {TOP}</h2>
-      {#if mode === 'active'}<span class="order">実働時間の多い順</span>{:else}<span class="order">推定人手工数の多い順</span>{/if}
+      {#if mode === 'active'}<span class="order">実働時間の多い順</span>{:else}<span class="order" data-testid="top-projects-scope">推定人手工数の多い順(推定と実働の記録の両方があるセッション)</span>{/if}
     </div>
     {#if top.length === 0}
       <p class="note">この条件のプロジェクトはありません。</p>
@@ -56,10 +57,10 @@
               {#if current === b.key}<span class="part">絞り込み中(もう一度押すと解除)</span>{/if}
             </div>
             <div class="bars" aria-hidden="true">
-              {#if mode === 'effort'}<span class="track"><span class="bar est" style="width:{w(b.humanHours)}"></span><span class="whisker" style="left:{pct(b.humanLow)}%;width:{pct(b.humanHigh) - pct(b.humanLow)}%"></span></span>{/if}
+              {#if mode === 'effort'}<span class="track"><span class="bar est" style="width:{w(b.ratioBase.hours)}"></span><span class="whisker" style="left:{pct(b.ratioBase.low)}%;width:{pct(b.ratioBase.high) - pct(b.ratioBase.low)}%"></span></span>{/if}
               <span class="track"><span class="bar rec" style="width:{w(aiH(b))}"></span></span>
             </div>
-            <span class="val">{#if mode === 'effort'}推定 {hoursText(b.humanHours)} / AI {hoursText(aiH(b))}{:else}{duration(b.activeMs, '—')}{/if}</span>
+            <span class="val">{#if mode === 'effort'}推定 {hoursText(b.ratioBase.hours)} / AI {hoursText(aiH(b))}{:else}{duration(b.activeMs, '—')}{/if}</span>
           </li>
         {/each}
       </ol>
@@ -67,18 +68,18 @@
         <summary class="disc"><Icon name="chevron" />表で見る</summary>
         <div class="table-scroll bare">
           <table class="ledger">
-            <caption class="sr-only">プロジェクト上位 {TOP}({mode === 'effort' ? '推定人手工数の多い順' : '実働時間の多い順'})</caption>
+            <caption class="sr-only">プロジェクト上位 {TOP}({mode === 'effort' ? '推定人手工数の多い順。推定と実働の記録の両方があるセッション' : '実働時間の多い順'})</caption>
             <thead>
               <tr>
                 <th scope="col">プロジェクト</th>
-                {#if mode === 'effort'}<th scope="col" class="num">推定人手工数(LLM の推定)</th><th scope="col" class="num">AI の実働(同じセッション)</th><th scope="col" class="num">判定済み</th>{:else}<th scope="col" class="num">実働時間</th><th scope="col" class="num">セッション</th>{/if}
+                {#if mode === 'effort'}<th scope="col" class="num">推定人手工数(LLM の推定)</th><th scope="col" class="num">AI の実働(同じセッション)</th><th scope="col" class="num" title="推定と実働の記録の両方があるセッション / 表示中のセッション">比べたセッション</th>{:else}<th scope="col" class="num">実働時間</th><th scope="col" class="num">セッション</th>{/if}
               </tr>
             </thead>
             <tbody>
               {#each top as b (b.key)}
                 <tr>
                   <th scope="row" class="proj" title={b.key}>{b.label}</th>
-                  {#if mode === 'effort'}<td class="num">{hoursText(b.humanHours)}</td><td class="num">{duration(b.judgedAi.activeMs, '—')}</td><td class="num">{int(b.humanSessions)} / {int(b.sessions)}</td>{:else}<td class="num">{duration(b.activeMs, '—')}</td><td class="num">{int(b.sessions)}</td>{/if}
+                  {#if mode === 'effort'}<td class="num">{hoursText(b.ratioBase.hours)}</td><td class="num">{hoursText(b.ratioBase.activeMs / H)}</td><td class="num">{int(b.ratioBase.sessions)} / {int(b.sessions)}</td>{:else}<td class="num">{duration(b.activeMs, '—')}</td><td class="num">{int(b.sessions)}</td>{/if}
                 </tr>
               {/each}
             </tbody>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import type { Aggregate, Bucket } from '../../lib/aggregate.ts';
+  import { partialMonthText, type Aggregate, type Bucket } from '../../lib/aggregate.ts';
   import { activeTotal, date, dec, duration, int, percent } from '../../lib/format.ts';
   import { wikiStateNote, type WikiState } from '../../lib/wiki.ts';
   import Explain from './Explain.svelte';
@@ -15,6 +15,7 @@
     emptyInFilter,
     part = 'cover',
     wiki = 'counted',
+    periodEnd = null,
   }: {
     agg: Aggregate;
     warnings: { unknownEventTypes: number; badLines: number; notes: string[] };
@@ -29,6 +30,8 @@
     part?: 'cover' | 'detail';
     /** llm-wiki の参照を数えた集計か(数えていなければ、wiki の欄を出さずに理由を出す) */
     wiki?: WikiState;
+    /** 記録期間の最後(全セッションのうち、いちばん後に始まったものの開始日時)。月ごとの値の最後の月が途中までかを決める */
+    periodEnd?: string | null;
   } = $props();
   const wikiNote = $derived(wikiStateNote(wiki));
 
@@ -44,6 +47,8 @@
   /** 月別の値の表(カードの棒と同じ月。直近 MONTHS_SHOWN か月まで) */
   const MONTHS_SHOWN = 12;
   const tableMonths = $derived(months.slice(-MONTHS_SHOWN));
+  /** 最後の月が途中までなら、その印(「11 月は 23 日まで」)。棒の月の範囲の横と、月別の表の最後の行に出す */
+  const partial = $derived(partialMonthText(months[months.length - 1]?.key, periodEnd));
   const series = (get: (b: Bucket) => number, missing?: (b: Bucket) => boolean): { key: string; value: number; missing?: boolean }[] =>
     months.map((b) => ({ key: b.key, value: get(b), missing: missing?.(b) }));
   const segments = $derived([
@@ -83,26 +88,26 @@
       <span class="k">セッション</span>
       <span class="v">{int(o.sessions)}</span>
       <span class="n">依頼 {int(o.turns)} 回{#if includeEmpty}・うち空 {int(o.emptySessions)}{/if}</span>
-      <MonthBars months={series((b) => b.sessions)} what="セッション数" fmt={(v) => int(v)} />
+      <MonthBars months={series((b) => b.sessions)} what="セッション数" fmt={(v) => int(v)} {partial} />
     </div>
     <div class="metric" data-testid="metric-active">
       <span class="k">実働時間</span>
       <span class="v">{activeTotal(o.activeMs)}</span>
       <!-- 主役の枠の AI の実働(判定済みのセッションだけ)と母集団が違うので、表示中の全セッションの合計であることを書く -->
       <span class="n" data-testid="metric-active-scope">表示中 {int(o.sessions)} 件の合計・中央値 {duration(o.activeMedianMs, '—')}</span>
-      <MonthBars months={series((b) => b.activeMs)} what="実働時間" fmt={(v) => activeTotal(v)} />
+      <MonthBars months={series((b) => b.activeMs)} what="実働時間" fmt={(v) => activeTotal(v)} {partial} />
     </div>
     <div class="metric" data-testid="metric-aiu">
       <span class="k">AI 使用量(AIU)</span>
       {#if o.sessionsWithNanoAiu > 0}<span class="v">{dec(o.tokens.nanoAiu / 1e9)}</span>{:else}<span class="v missing">記録なし</span>{/if}
       <span class="n">記録あり {int(o.sessionsWithNanoAiu)} / {int(o.sessions)} セッション({percent(o.sessionsWithNanoAiu, o.sessions)})</span>
-      <MonthBars months={series((b) => b.tokens.nanoAiu / 1e9, (b) => b.sessions > 0 && b.sessionsWithNanoAiu === 0)} what="AI 使用量(AIU)" fmt={(v) => dec(Math.round(v * 100) / 100)} />
+      <MonthBars months={series((b) => b.tokens.nanoAiu / 1e9, (b) => b.sessions > 0 && b.sessionsWithNanoAiu === 0)} what="AI 使用量(AIU)" fmt={(v) => dec(Math.round(v * 100) / 100)} {partial} />
     </div>
     <div class="metric" data-testid="metric-friction">
       <span class="k">摩擦</span>
       <span class="v">{int(o.friction)}</span>
       <span class="n">ツールの失敗率 {failureText}(失敗 {int(toolResults.failure)}・拒否 {int(toolResults.denied)})<a class="inline-link" href="#exec">内訳<Icon name="arrow-right" class="trail" /></a></span>
-      <MonthBars months={series((b) => b.friction)} what="摩擦" fmt={(v) => int(v)} />
+      <MonthBars months={series((b) => b.friction)} what="摩擦" fmt={(v) => int(v)} {partial} />
     </div>
   </div>
   {#if tableMonths.length > 0}
@@ -122,9 +127,9 @@
             </tr>
           </thead>
           <tbody>
-            {#each tableMonths as b (b.key)}
+            {#each tableMonths as b, i (b.key)}
               <tr>
-                <th scope="row" class="num-key">{b.key}</th>
+                <th scope="row" class="num-key">{b.key}{#if partial && i === tableMonths.length - 1}<span class="month-partial" data-testid="months-table-partial">({partial})</span>{/if}</th>
                 <td class="num">{int(b.sessions)}</td>
                 <td class="num">{activeTotal(b.activeMs)}</td>
                 <td class="num">{#if b.sessions > 0 && b.sessionsWithNanoAiu === 0}<span class="missing-value">記録なし</span>{:else}{dec(Math.round((b.tokens.nanoAiu / 1e9) * 100) / 100)}{/if}</td>
@@ -336,6 +341,11 @@
     font-weight: normal;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+  .month-partial {
+    margin-left: 0.4em;
+    font-size: var(--fs-note);
+    color: var(--ink-3);
   }
   .inline-link {
     display: inline-flex;

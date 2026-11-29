@@ -12,8 +12,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { shotOnFailure } from './failure-shot.ts';
 import { buildFixtureHome, FIXTURES, ROOT, cliCommand } from '../e2e/fixture-home.ts';
 import { extractEmbedded } from '../packages/report/src/lib/embed.ts';
-import { isLowConfidence } from '../packages/report/src/lib/aggregate.ts';
-import { EFFORT_RATIO_MIN_SESSIONS, ratioRangeText, ratioText } from '../packages/report/src/lib/effort-ratio.ts';
+import { isLowConfidence, partialMonthText } from '../packages/report/src/lib/aggregate.ts';
+import { EFFORT_RATIO_MIN_SESSIONS, ratioRangeText, ratioScopeText, ratioText } from '../packages/report/src/lib/effort-ratio.ts';
 import { int } from '../packages/report/src/lib/format.ts';
 import type { ReportData, SessionSummary } from '../packages/report/src/lib/types.ts';
 
@@ -116,20 +116,36 @@ describe('概況の最初の節', () => {
     expect(await table.locator('thead th').allInnerTexts()).toEqual(['月', 'セッション', '実働時間', 'AI 使用量(AIU)', '摩擦']);
     expect(await table.locator('tbody tr').count()).toBe(await plot.locator('[title]').count());
     expect(await table.locator('tbody tr th').first().innerText()).toBe(months[0]);
+    // 記録期間の最後の日が月の途中なら、最後の月が途中までであることを、月の範囲の横と表の最後の行に出す
+    const end = data.unjudged!.sessions.map((s) => s.createdAt ?? s.updatedAt ?? '').filter(Boolean).sort().at(-1);
+    const mark = partialMonthText(months[months.length - 1], end);
+    const caps = page.getByTestId('metric-sessions').getByTestId('month-partial');
+    if (mark) {
+      expect(mark).toMatch(/^\d+ 月は \d+ 日まで$/);
+      expect(await caps.innerText()).toBe(`(${mark})`);
+      expect(await plot.getAttribute('aria-label')).toContain(mark);
+      expect(await table.locator('tbody tr').last().getByTestId('months-table-partial').innerText()).toBe(`(${mark})`);
+    } else {
+      expect(await caps.count()).toBe(0);
+    }
     // 判定が無いレポート: 上の帯は「LLM は使っていません」のまま
     expect(await page.getByTestId('mast-llm').innerText()).toBe('GitHub Copilot のセッションログの集計(LLM は使っていません)');
   });
 
   it('b. 判定済みが下限未満: 比は「—」と件数・下限。AI 投入量 vs 推定人手工数の比も「—」', async () => {
-    const n = counted(visible(data.few!)).length;
+    const xs = counted(visible(data.few!));
+    const n = xs.length;
+    const k = xs.filter((s) => s.activeMs != null).length;
     expect(n).toBeGreaterThan(0);
     expect(n).toBeLessThan(EFFORT_RATIO_MIN_SESSIONS);
     await page.goto(fileUrl(html.few));
     await effect().waitFor({ state: 'visible' });
-    expect(await effect().getAttribute('data-state')).toBe('few');
+    expect(await effect().getAttribute('data-state')).toBe(k === 0 ? 'noActive' : 'few');
     expect(await page.getByTestId('effect-ratio').innerText()).toBe('—');
-    // 件数は合計に入れた推定の数(推定が覆う範囲の「判定済み」と言葉を分ける)
-    expect(await page.getByTestId('effect-ratio-why').innerText()).toBe(`合計に入れた推定が ${n} 件のため、比は出していません(下限 ${EFFORT_RATIO_MIN_SESSIONS} 件)。`);
+    // 件数は合計に入れた推定の数と、そのうち実働の記録がある数(推定が覆う範囲の「判定済み」と言葉を分ける)
+    expect(await page.getByTestId('effect-ratio-why').innerText()).toBe(
+      k === n ? `合計に入れた推定が ${n} 件のため、比は出していません(下限 ${EFFORT_RATIO_MIN_SESSIONS} 件)。` : `実働の記録がある推定が ${k} 件のため(合計に入れた推定 ${n} 件のうち)、比は出していません(下限 ${EFFORT_RATIO_MIN_SESSIONS} 件)。`,
+    );
     // 限定の文(用語の説明の言い方)は出し、比の読み方の文は比が無いので出さない
     const note = await page.getByTestId('effect-ratio-note').innerText();
     expect(note).toContain('人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です');
@@ -148,17 +164,29 @@ describe('概況の最初の節', () => {
     expect(await page.getByTestId('effect-cover').innerText()).toContain(`判定済み ${judged} / ${int(visible(data.few!).length)} セッション`);
     // 確信度の低い推定の札(fixture には 1 件ある)
     expect(await effect().getByTestId('effort-uncertain').innerText()).toMatch(/^確信度の低い推定 \d+ セッション/);
+    // プロジェクトごとの表: 合計に入れる推定が無い行(確信度の低い推定だけ)の AI の実働は「0秒」ではなく「—」
+    const bases = await page.getByTestId('judgments-row-base').allInnerTexts();
+    const ais = await page.getByTestId('judgments-row-ai').allInnerTexts();
+    expect(bases.length).toBe(ais.length);
+    expect(bases.some((b) => b.startsWith('0 /'))).toBe(true);
+    bases.forEach((b, i) => {
+      if (b.startsWith('0 /')) expect(ais[i]).toBe('—');
+    });
+    expect(ais).not.toContain('0秒');
   });
 
   it('c. 判定済みが下限以上: 比を主役の数字に出し、AI 投入量 vs 推定人手工数の欄と同じ値。行ごとの比は下限未満なら「—」と注記', async () => {
-    const xs = counted(visible(data.ratio!));
+    const all = counted(visible(data.ratio!));
+    // 比の母集団: 合計に入れた推定のうち、実働の記録もあるセッション(分子と分母を同じセッションで数える)
+    const xs = all.filter((s) => s.activeMs != null);
     expect(xs.length).toBeGreaterThanOrEqual(EFFORT_RATIO_MIN_SESSIONS);
     const human = xs.reduce((a, s) => a + s.judgment!.hours!, 0);
-    const active = xs.reduce((a, s) => a + (s.activeMs ?? 0), 0) / 3_600_000;
+    const active = xs.reduce((a, s) => a + s.activeMs!, 0) / 3_600_000;
     const expected = ratioText(human / active);
     const low = xs.reduce((a, s) => a + (s.judgment!.low ?? s.judgment!.hours!), 0);
     const high = xs.reduce((a, s) => a + (s.judgment!.high ?? s.judgment!.hours!), 0);
     const expectedRange = ratioRangeText({ low: low / active, high: high / active });
+    const judgedN = visible(data.ratio!).filter((s) => s.judgment?.hours != null).length;
     // 「約」付きで、10 以上は整数(推定の幅があるので細かい桁を出さない)
     expect(expected).toMatch(/^約 [\d,.]+ 倍$/);
     await page.goto(fileUrl(html.ratio));
@@ -169,10 +197,26 @@ describe('概況の最初の節', () => {
     // 比の幅(推定の幅の下端・上端 ÷ AI の実働)を主役の数字の下と、AI 投入量 vs 推定人手工数の欄に同じ書き方で
     expect(await page.getByTestId('effect-ratio-range').innerText()).toBe(expectedRange);
     expect(await page.getByTestId('judgments-ratio-range').innerText()).toBe(expectedRange);
-    // 主役の数字の近くに、どのセッションの比かを書く(大きな数字だけを読む人が全体の比と受け取らないように)
-    expect(await page.getByTestId('effect-ratio-scope').innerText()).toBe(`判定済み ${int(xs.length)} / ${int(visible(data.ratio!).length)} セッションの比`);
+    // 主役の数字の近くに、どのセッションの比かを書く(大きな数字だけを読む人が全体の比と受け取らないように)。
+    // 比の母集団・合計に入れた推定・判定済みの違いを 1 文で
+    expect(await page.getByTestId('effect-ratio-scope').innerText()).toBe(
+      ratioScopeText({ judgedSessions: judgedN, humanSessions: all.length, ratioBase: { sessions: xs.length, hours: human, low, high, activeMs: active * 3_600_000 } }),
+    );
+    if (xs.length < all.length) {
+      expect(await page.getByTestId('effect-ratio-scope').innerText()).toContain(`実働の記録がある ${int(xs.length)} 件で比べています(合計に入れた推定 ${int(all.length)} 件のうち`);
+      // 合計に入れた推定全体の合計は、棒と別の札に
+      expect(await page.getByTestId('effort-total').innerText()).toContain(`合計に入れた推定 ${int(all.length)} セッションの推定人手工数は計`);
+    }
     // AI の実働は母集団を添え、指標カードの実働時間(表示中の全セッション)と言葉で分ける
-    expect(await page.getByTestId('effect-ai-scope').innerText()).toContain(`判定済み ${int(xs.length)} セッションの合計`);
+    expect(await page.getByTestId('effect-ai-scope').innerText()).toBe(`2 本とも、推定と実働の記録がある ${int(xs.length)} セッションの合計`);
+    // 判定の出所は、各判定の記録から数えた件数
+    expect(await effect().locator('.hero-src').innerText()).toMatch(/^(判定: .+ \d+ 件|最後の判定: )/);
+    // 推定が覆う範囲を実働でも(判定済みの実働 ÷ 表示中の実働。実働の記録が無いセッションはどちらにも入れない)
+    const vis = visible(data.ratio!);
+    const noActive = vis.filter((s) => s.activeMs == null).length;
+    const cover = await page.getByTestId('effect-cover-active').innerText();
+    expect(cover).toMatch(/^実働では .+ \/ .+\(\d+(\.\d)?%\)/);
+    if (noActive > 0) expect(cover).toContain(`。実働の記録が無い ${int(noActive)} セッションは除く)`);
     expect(await page.getByTestId('metric-active-scope').innerText()).toContain(`表示中 ${int(visible(data.ratio!).length)} 件の合計`);
     // 1 時間未満の時間は、表や指標と同じ分・秒の書き方(「0.01 時間未満」「0.16 時間」とは書かない)。人手が 1 時間以上なら時間を括弧で添える
     const ai = await page.getByTestId('effect-ai').innerText();
@@ -191,10 +235,22 @@ describe('概況の最初の節', () => {
     expect(sizes.filter((x) => x.s === max).map((x) => x.t)).toEqual(['effect-ratio']);
     expect(max).toBeGreaterThanOrEqual(48);
     // fixture のプロジェクトはどれも 1 セッション: 行の比は下限未満なので —
-    const rows = await page.locator('#judgments table.ledger tbody tr td:nth-child(6)').allInnerTexts();
+    const rows = await page.getByTestId('judgments-row-ratio').allInnerTexts();
     expect(rows.length).toBeGreaterThan(0);
     expect(new Set(rows)).toEqual(new Set(['—']));
     expect(await page.getByTestId('judgments-ratio-few').innerText()).toContain(`${EFFORT_RATIO_MIN_SESSIONS} 件に届かない行`);
+    // 詳細ページの 1 セッションの比: 実働が分かるセッションは概況と同じ書き方、実働の記録が無いセッションは比を出さずに理由
+    const withActive = xs.find((s) => s.activeMs! > 0)!;
+    await page.goto(fileUrl(join(out, withActive.href)));
+    const r = withActive.judgment!;
+    const aiHours = withActive.activeMs! / 3_600_000;
+    expect(await page.getByTestId('detail-ratio').innerText()).toContain(`推定人手工数は AI の実働の${ratioText(r.hours! / aiHours)}(${ratioRangeText({ low: r.low! / aiHours, high: r.high! / aiHours })})。`);
+    const noActiveSession = all.find((s) => s.activeMs == null);
+    if (noActiveSession) {
+      await page.goto(fileUrl(join(out, noActiveSession.href)));
+      expect(await page.getByTestId('detail-ratio-why').innerText()).toBe('このセッションには AI の実働の記録が無いため、比は出していません。');
+      expect(await page.getByTestId('detail-ratio').count()).toBe(0);
+    }
   });
 
   it('d. プロジェクト上位の名前で絞り込み、もう一度押すと解除。判定済みの無いプロジェクトでは主役の枠がその旨を出す', async () => {

@@ -1,25 +1,29 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import type { Aggregate } from '../../lib/aggregate.ts';
-  import { activeTotal, dateTime, dec, int, percent } from '../../lib/format.ts';
-  import { backendLabel } from '../../lib/judgment-labels.ts';
+  import { activeTotal, dec, int, percent } from '../../lib/format.ts';
+  import { judgmentOrigins, judgmentOriginText } from '../../lib/judgment-labels.ts';
   import { judgeHint } from '../../lib/hints.ts';
-  import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, hoursPairText, hoursRangeText, ratioRangeText, ratioText, ratioWhyText } from '../../lib/effort-ratio.ts';
+  import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, hoursPairText, hoursRangeText, hoursShareText, hoursText, ratioRangeText, ratioScopeText, ratioText, ratioWhyText } from '../../lib/effort-ratio.ts';
   import { doneAtSourceText, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
-  import type { ReportData, TasksReport } from '../../lib/types.ts';
+  import type { ReportData, SessionSummary, TasksReport } from '../../lib/types.ts';
   import Explain from './Explain.svelte';
 
   // 概況の最初の節「AI の効果(推定)」。推定人手工数と、同じセッションの AI の実働を同じ物差しの棒で並べ、その比を主役の数字にする。
+  // 比と 2 本の棒は、合計に入れた推定と実働の記録の両方があるセッション(集計の ratioBase)だけで数える(分子と分母の母集団をそろえる)。
   // 値はどれも絞り込み後の集計(agg)から。管理ツールのタスクの組だけは集計したときの値(tasks.summary)をそのまま出す(タスクの節と同じ)。
   // AI の変更の残存は LLM の判定と別の数なので、ここには混ぜない(AGENTS.md)
   let {
     agg,
+    sessions = [],
     judged,
     meta,
     editable = false,
     tasks = null,
   }: {
     agg: Aggregate;
+    /** 絞り込み後のセッション(判定の出所を、各判定の記録から数える) */
+    sessions?: readonly SessionSummary[];
     judged: boolean;
     meta: ReportData['judgments'];
     /** serve から開き、判定のボタンがある(案内の文を分ける) */
@@ -39,20 +43,33 @@
   const gated = $derived(gatedEffortRatio(o));
   /** 比の幅(推定の幅の下端・上端 ÷ AI の実働)。比を出すときだけ */
   const range = $derived(gated.ratio != null ? effortRatioRange(o) : null);
-  /** 但し書きの札があるか(偏り・確信度の低い推定・中央値。推定のあるときだけ) */
-  const hasChips = $derived(mode === 'estimate' && (!!o.humanSkew || o.humanUncertain.sessions > 0 || o.humanMedian != null));
-  const aiH = $derived(o.judgedAi.activeMs / H);
+  const rb = $derived(o.ratioBase);
+  /** 比の母集団(推定と実働の記録の両方がある)が、合計に入れた推定より少ないか(少なければ、合計に入れた推定の合計を別の札で出す) */
+  const partial = $derived(rb.sessions < o.humanSessions);
+  /**
+   * 2 本の棒の値。比の母集団(推定と実働の記録の両方があるセッション)で数え、比と同じ棒に母集団の違う値を並べない。
+   * 母集団が無い(合計に入れた推定のどれにも実働の記録が無い)ときは、人手の推定は合計に入れた推定の合計で、AI の実働は記録なし
+   */
+  const bar = $derived.by((): { human: number; low: number; high: number; ai: number | null } =>
+    rb.sessions > 0 ? { human: rb.hours, low: rb.low, high: rb.high, ai: rb.activeMs / H } : { human: o.humanHours, low: o.humanLow, high: o.humanHigh, ai: null },
+  );
+  /** 但し書きの札があるか(偏り・確信度の低い推定・中央値・合計に入れた推定の合計。推定のあるときだけ) */
+  const hasChips = $derived(mode === 'estimate' && (!!o.humanSkew || o.humanUncertain.sessions > 0 || o.humanMedian != null || partial));
+  const aiH = $derived(bar.ai ?? 0);
   /** 物差しの最大(幅の上端が収まるように) */
-  const max = $derived(Math.max(o.humanHigh, o.humanHours, aiH) || 1);
+  const max = $derived(Math.max(bar.high, bar.human, aiH) || 1);
   const pct = (v: number, m: number): number => Math.max(0, Math.min(100, (v / m) * 100));
   /** 棒の幅。0 より大きい値は、物差しに比べて小さくても 2px は描く(0 と、ごく小さい値を分ける) */
   const w = (v: number, m: number): string => (v > 0 ? `max(2px, ${pct(v, m)}%)` : '0');
-  const provenance = $derived(`判定: ${backendLabel(meta.backend)}${meta.model ? `・${meta.model}` : ''}${meta.ranAt ? `・${dateTime(meta.ranAt)}` : ''}`);
+  /** 判定の出所(表示中の判定済みセッションの、各判定の記録から数えた件数) */
+  const provenance = $derived(judgmentOriginText(judgmentOrigins(sessions), meta));
   const coverShare = $derived(o.sessions > 0 ? o.judgedSessions / o.sessions : 0);
-  const unjudged = $derived(Math.max(0, o.sessions - o.judgedSessions));
+  /** 実働の記録が無いセッション(推定が覆う範囲を実働で見るときは、分母にも分子にも入れない) */
+  const noActive = $derived(Math.max(0, o.sessions - o.sessionsWithActive));
+  const aiScope = $derived(rb.sessions > 0 ? `2 本とも、推定と実働の記録がある ${int(rb.sessions)} セッションの合計` : `合計に入れた推定 ${int(o.humanSessions)} セッションのどれにも実働の記録がありません`);
   const barsLabel = $derived(
-    `人手でやった場合の推定 ${hoursPairText(o.humanHours, [aiH])}(幅 ${hoursRangeText(o.humanLow, o.humanHigh)})、AI の実働 ${hoursPairText(aiH, [o.humanHours])}(判定済み ${o.humanSessions} セッションの合計。実働の記録あり ${o.judgedAi.activeKnown} セッション)。` +
-      (gated.ratio != null ? `推定人手工数 ÷ AI の実働は ${ratioText(gated.ratio)}(${ratioRangeText(range)})。` : ratioWhyText(gated, o.humanSessions)),
+    `人手でやった場合の推定 ${hoursPairText(bar.human, [aiH])}(幅 ${hoursRangeText(bar.low, bar.high)})、AI の実働 ${bar.ai == null ? '記録なし' : hoursPairText(aiH, [bar.human])}(${aiScope})。` +
+      (gated.ratio != null ? `推定人手工数 ÷ AI の実働は ${ratioText(gated.ratio)}(${ratioRangeText(range)})。` : ratioWhyText(gated, o)),
   );
 
   // 管理ツールのタスクの組(比べられる完了タスクの 3 つの時間。比は出さない)
@@ -75,7 +92,8 @@
     <h2 id="effect-h">AI の効果(推定)</h2>
     <Explain of="AI の効果(推定)" testid="effect-explain">
       <p>推定人手工数は、同じ成果を人が AI なしで出す場合の時間を LLM に推定させた値です(推定であり実測ではありません)。AI の実働は記録から数えた、同じセッションの実働時間です。</p>
-      <p>未判定のセッションは両側の比較から除いています。比は、合計に入れた推定が {int(EFFORT_RATIO_MIN_SESSIONS)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。比の幅は、推定の幅の下端と上端を同じ AI の実働で割ったものです。</p>
+      <p>未判定のセッションは両側の比較から除いています。比と 2 本の棒は、合計に入れた推定と実働の記録の両方があるセッションだけで数えます(実働の記録が無いセッションの推定を分子に入れると、比が膨らむため)。比は、そのセッションが {int(EFFORT_RATIO_MIN_SESSIONS)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。比の幅は、推定の幅の下端と上端を同じ AI の実働で割ったものです。</p>
+      <p>推定が覆う範囲の「実働では」は、判定済みのセッションの実働 ÷ 表示中のセッションの実働です(実働の記録が無いセッションは、どちらにも入れません)。件数の割合と大きく違えば、判定が実働の長い(または短い)セッションに偏っています。</p>
       <p>確信度の低い推定は、合計にも比にも入れていません。それぞれの値は、セッション一覧と詳細ページにそのまま出ています。</p>
     </Explain>
   </div>
@@ -88,11 +106,12 @@
         {#if mode === 'estimate'}
           {#if gated.ratio != null}
             <span class="hero-v" data-testid="effect-ratio">{ratioText(gated.ratio)}</span>
-            <!-- 大きな数字だけを読む人が全体の比と受け取らないよう、どのセッションの比かを幅と同じ行に置く -->
-            <span class="hero-range">{#if range}<span data-testid="effect-ratio-range">{ratioRangeText(range)}</span><span class="sep" aria-hidden="true">・</span>{/if}<span class="hero-scope" data-testid="effect-ratio-scope">判定済み {int(o.humanSessions)} / {int(o.sessions)} セッションの比</span></span>
+            {#if range}<span class="hero-range" data-testid="effect-ratio-range">{ratioRangeText(range)}</span>{/if}
+            <!-- 大きな数字だけを読む人が全体の比と受け取らないよう、どのセッションの比か(比の母集団・合計に入れた推定・判定済みの違い)を幅のすぐ下に置く -->
+            <p class="hero-scope" data-testid="effect-ratio-scope">{ratioScopeText(o)}</p>
           {:else}
             <span class="hero-v off" data-testid="effect-ratio">—</span>
-            <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o.humanSessions)}</p>
+            <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o)}</p>
           {/if}
           <!-- 限定の文は用語の説明(human-vs-ai)の言い方のまま。比を出さないときは、比の読み方の文を出さない -->
           <p class="hero-note" data-testid="effect-ratio-note">LLM の推定で、実測ではありません。人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です。{#if gated.ratio != null}1 を超えるほど、人手より短い時間で済んだと推定されます。{/if}</p>
@@ -117,15 +136,15 @@
             <div class="row">
               <span class="name">人手でやった場合(LLM の推定)<span class="est-tag">推定</span></span>
               <span class="track">
-                <span class="bar est" style="width:{w(o.humanHours, max)}"></span>
-                <span class="whisker" style="left:{pct(o.humanLow, max)}%;width:{pct(o.humanHigh, max) - pct(o.humanLow, max)}%"></span>
+                <span class="bar est" style="width:{w(bar.human, max)}"></span>
+                <span class="whisker" style="left:{pct(bar.low, max)}%;width:{pct(bar.high, max) - pct(bar.low, max)}%"></span>
               </span>
-              <span class="val"><strong data-testid="effect-human">{hoursPairText(o.humanHours, [aiH])}</strong><span class="sub">幅 {hoursRangeText(o.humanLow, o.humanHigh)}</span></span>
+              <span class="val"><strong data-testid="effect-human">{hoursPairText(bar.human, [aiH])}</strong><span class="sub">幅 {hoursRangeText(bar.low, bar.high)}</span></span>
             </div>
             <div class="row">
               <span class="name">AI の実働(記録)</span>
               <span class="track"><span class="bar rec" style="width:{w(aiH, max)}"></span></span>
-              <span class="val"><strong data-testid="effect-ai">{hoursPairText(aiH, [o.humanHours])}</strong><span class="sub" data-testid="effect-ai-scope">判定済み {int(o.humanSessions)} セッションの合計(実働の記録あり {int(o.judgedAi.activeKnown)})</span></span>
+              <span class="val"><strong class:off={bar.ai == null} data-testid="effect-ai">{bar.ai == null ? '記録なし' : hoursPairText(aiH, [bar.human])}</strong><span class="sub" data-testid="effect-ai-scope">{aiScope}</span></span>
             </div>
           </div>
         {:else}
@@ -140,7 +159,7 @@
           <div class="cover" data-testid="effect-cover">
             <span class="cover-k">推定が覆う範囲</span>
             <span class="band" aria-hidden="true"><span class="band-fill" style="width:{pct(coverShare, 1)}%"></span></span>
-            <span class="cover-v">判定済み <strong>{int(o.judgedSessions)}</strong> / {int(o.sessions)} セッション({percent(o.judgedSessions, o.sessions)}){#if unjudged > 0}。未判定の {int(unjudged)} セッションは比べていません{/if}</span>
+            <span class="cover-v">判定済み <strong>{int(o.judgedSessions)}</strong> / {int(o.sessions)} セッション({percent(o.judgedSessions, o.sessions)})<span class="sep" aria-hidden="true">・</span><span data-testid="effect-cover-active">{#if o.sessionsWithActive > 0}実働では {hoursShareText(o.judgedActive.ms / H, o.activeMs / H, noActive > 0 ? `実働の記録が無い ${int(noActive)} セッションは除く` : '')}{:else}実働の記録はありません{/if}</span></span>
           </div>
         {/if}
 
@@ -154,6 +173,10 @@
                 <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.8 15 14H1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /><path d="M8 6.2v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><circle cx="8" cy="11.8" r="0.9" fill="currentColor" /></svg>
                 <span><span class="sr-only">注意: </span><span data-testid="effort-skew">合計の {percent(o.humanSkew.hours, o.humanHours)} は上位 {int(o.humanSkew.sessions)} セッションの推定です</span></span>
               </li>
+            {/if}
+            {#if mode === 'estimate' && partial}
+              <!-- 比の母集団より広い、合計に入れた推定全体の合計(棒とは母集団が違うので、棒の行に並べず札にする) -->
+              <li class="chip"><span data-testid="effort-total">合計に入れた推定 {int(o.humanSessions)} セッションの推定人手工数は計 {hoursText(o.humanHours)}(幅 {hoursRangeText(o.humanLow, o.humanHigh)})</span></li>
             {/if}
             {#if mode === 'estimate' && o.humanUncertain.sessions > 0}
               <li class="chip"><span data-testid="effort-uncertain">確信度の低い推定 {int(o.humanUncertain.sessions)} セッション(計 {dec(o.humanUncertain.hours)} 時間)は入れていません</span></li>
@@ -259,16 +282,13 @@
     font-weight: 600;
     color: var(--ink-2);
   }
-  /* 比の幅の横の、どのセッションの比か(幅より 1 段弱く。数と単位は折らない) */
-  .hero-range .sep {
-    margin: 0 0.4em;
-    color: var(--ink-3);
-    font-weight: 400;
-  }
+  /* 比の幅の下の、どのセッションの比か(幅より 1 段弱く) */
   .hero-scope {
+    margin: 2px 0 0;
     font-size: var(--fs-table);
     font-weight: 400;
     color: var(--ink-2);
+    max-width: 44ch;
   }
   /* この画面でいちばん大きい字(1 画面に 1 つ)。等幅数字にしない */
   .hero-v {
@@ -499,6 +519,14 @@
   }
   .cover-v strong {
     color: var(--ink);
+  }
+  .cover-v .sep {
+    margin: 0 0.3em;
+    color: var(--ink-3);
+  }
+  /* 実働の記録が無いときの「記録なし」(値の場所に淡墨で) */
+  .val strong.off {
+    color: var(--ink-3);
   }
   .chips {
     display: flex;

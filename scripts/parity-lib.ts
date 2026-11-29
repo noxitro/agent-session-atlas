@@ -57,6 +57,7 @@ import { turnAggregate } from '../packages/report/src/lib/turns.ts';
 import { parseVerdicts, verdictAggregate, verdictTuples } from '../packages/report/src/lib/verdicts.ts';
 import { REPORT_DATA_VERSION } from '../packages/report/src/lib/types.ts';
 import { mainEffortOf } from '../packages/report/src/lib/main-effort.ts';
+import { hoursPairText, hoursRangeText, hoursShareText, hoursText, ratioRangeText, ratioText } from '../packages/report/src/lib/effort-ratio.ts';
 import { PHASES, sessionTurns } from '../packages/report/src/shared/turns.ts';
 import type { SessionRecord, SessionTests } from '../packages/report/src/shared/types.ts';
 import { cmpJson, firstTextDiff } from './parity-common.ts';
@@ -125,6 +126,9 @@ function turnStarts(r: SessionRecord): TurnStart[] {
 }
 
 /** 数の表示の確かめに使う値(Rust 側と同じ並び) */
+/** 比と時間の書き方を比べる値(丸めの境目: 0.1 倍未満・丸めて 60 分・100 時間)。Rust は examples/libdump.rs の同じ名前 */
+const RATIO_HOURS = [0, 0.002, 0.02, 0.15, 0.99, 0.995, 0.9999, 1, 1.04, 9.95, 30.1, 99.96, 100.4, 1000.4];
+const RATIOS = [0, 0.04, 0.0999, 0.1, 0.149, 9.149, 9.96, 26.12, 458.8];
 const NUMBERS = [0, -0, 0.5, 1.005, 0.125, 2.5, -2.5, 1.45, 0.015, 8.345, 1234567.891, 1e21, 2 ** 70, 999.995, 1e-7, 12345, 99999, 1e8 + 5, -123456789, 59_499, 59_500, 3_599_000, 172_800_000, 86_399_999, 850, 1234, 125_000, 7_200_000, Infinity, -Infinity, NaN];
 const MEMO_TEXTS = ['\n\n# 見出し\n本文', '- [ ] **やること** と [リンク](x)', '```\ncode\n```\n\nあと', '![図](a/b.png)', '   \n\n', 'session_id の調査、2*3、~/.copilot', '---\ntitle: x\n---\n\n本文', '---\n\n本文', '> 引用 `code` ~~消し~~ __強調__', '1. 番号付き\n2. 次', '***\n\n___\n本文\r\n次', `${'あ'.repeat(100)}\n![a](x/1.png) ![b](x/2.png)`];
 /** テストの結果の要約を確かめる形(実行なし / 未達 / 1 回目で通る / 通った後に不合格で AI 使用量の記録なし / 番号が実行の数を外れている / 番号が 0 / 番号が負)。crates/atlas-report/examples/libdump.rs の TESTS_CASES と同じ中身 */
@@ -309,6 +313,12 @@ function dumpWith(
     'format-text',
     records.map((r) => [truncate(r.firstUserMessage, 48), r.cwd ? pathParts(r.cwd) : null, detailFileName(r.id), r.models.map(modelLabel), shortProjectLabel(r.project)]),
   );
+  // 比と時間の書き方(概況は lib/effort-ratio.ts、詳細ページは crates/atlas-report/src/effort_ratio.rs)
+  const hours = [...RATIO_HOURS, ...plain.slice(0, 200).map((s) => (s.activeMs ?? 0) / 3_600_000)];
+  write('format-ratio', {
+    hours: hours.map((h) => [hoursText(h), hoursPairText(h, [40]), hoursPairText(h, [0.5]), hoursRangeText(h, h * 3), hoursShareText(h, 106.8), hoursShareText(h, h * 2 + 0.5)]),
+    ratios: RATIOS.map((r) => [ratioText(r), ratioRangeText({ low: r, high: r * 3 }), ratioRangeText({ low: r / 2, high: r })]),
+  });
 
   // 表示名・メモ・用語
   const keys = (m: Record<string, unknown>): string[] => Object.keys(m);

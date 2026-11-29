@@ -13,6 +13,7 @@ use atlas_core::js::{self, JsMap};
 use atlas_core::types::{SessionRecord, SessionsFile};
 use atlas_core::vcs_step::read_vcs_retention;
 use atlas_report::aggregate::{aggregate, bucket, coverage_breakdown, month_range, unused_skills};
+use atlas_report::effort_ratio::{hours_pair_text, hours_range_text, hours_share_text, hours_text, ratio_range_text, ratio_text};
 use atlas_report::embed::{embed_data, extract_embedded, serialize_for_script};
 use atlas_report::exec::{exec_aggregate, quantiles_of};
 use atlas_report::exec_labels::*;
@@ -36,6 +37,10 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+/// 比と時間の書き方を比べる値(TS 側の RATIO_HOURS・RATIOS と同じ並び。丸めの境目: 0.1 倍未満・丸めて 60 分・100 時間)
+const RATIO_HOURS: [f64; 14] = [0.0, 0.002, 0.02, 0.15, 0.99, 0.995, 0.9999, 1.0, 1.04, 9.95, 30.1, 99.96, 100.4, 1000.4];
+const RATIOS: [f64; 9] = [0.0, 0.04, 0.0999, 0.1, 0.149, 9.149, 9.96, 26.12, 458.8];
 
 /// 数の表示の確かめに使う値(TS 側と同じ並び)
 const NUMBERS: [f64; 31] = [
@@ -316,6 +321,15 @@ fn main() -> Result<()> {
         .map(|r| json!([truncate(r.first_user_message.as_deref(), 48), r.cwd.as_deref().filter(|x| !x.is_empty()).map(path_parts), detail_file_name(&r.id), r.models.iter().map(|m| model_label(m)).collect::<Vec<_>>(), short_project_label(&r.project)]))
         .collect();
     d.write("format-text", &text)?;
+    // 比と時間の書き方(詳細ページは effort_ratio.rs、概況は lib/effort-ratio.ts)
+    let hours: Vec<f64> = RATIO_HOURS.iter().copied().chain(plain.iter().take(200).map(|s| s.active_ms.unwrap_or(0.0) / 3_600_000.0)).collect();
+    d.write(
+        "format-ratio",
+        &json!({
+            "hours": hours.iter().map(|&h| [hours_text(h), hours_pair_text(h, &[40.0]), hours_pair_text(h, &[0.5]), hours_range_text(h, h * 3.0), hours_share_text(h, 106.8), hours_share_text(h, h * 2.0 + 0.5)]).collect::<Vec<_>>(),
+            "ratios": RATIOS.iter().map(|&r| [ratio_text(Some(r)), ratio_range_text(Some((r, r * 3.0))), ratio_range_text(Some((r / 2.0, r)))]).collect::<Vec<_>>(),
+        }),
+    )?;
 
     // 表示名・メモ・用語
     // 本体の (モデル, 推論強度)。画面は要約から、Rust(sessions.csv)は sessions.json の記録から決める
