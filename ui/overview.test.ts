@@ -3,7 +3,8 @@
 //  b. 判定済みが下限未満: 比は「—」と件数・下限の 1 文。AI 投入量 vs 推定人手工数の比も同じく「—」(同じページで食い違わない)
 //  c. 判定済みが下限以上: 比を主役の数字に出し、AI 投入量 vs 推定人手工数の欄と同じ値。対比の棒の読み上げに 2 つの値と比
 //  d. プロジェクト上位の名前でそのプロジェクトに絞り込み、もう一度押すと解除。判定済みの無いプロジェクトでは主役の枠がその旨を出す
-//  e. 「読み方」は閉じていて、押すと開く。1440×900 の最初の 1 画面に主役の枠と指標の 4 枚が収まる
+//  e. 「読み方」は閉じていて、押すと開く。1440×900 の最初の 1 画面に主役の枠と「どこで効くか」の見出しと表の頭が収まる
+//  g. 1024×900 に主役の枠の全部が入る(4 つの問いの節の出方は ui/decision.test.ts)
 import { spawnSync } from 'node:child_process';
 import { copyFile, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -283,12 +284,13 @@ describe('概況の最初の節', () => {
     expect(await top.locator('.legend').count()).toBe(0);
   });
 
-  it('e. 「読み方」は閉じていて、押すと開く。1440×900 の最初の 1 画面に主役の枠と指標の 4 枚が収まる', async () => {
+  it('e. 「読み方」は閉じていて、押すと開く。1440×900 の最初の 1 画面に主役の枠と「どこで効くか」の見出しと表の頭が収まる', async () => {
     await page.goto(fileUrl(html.ratio));
     await effect().waitFor({ state: 'visible' });
-    for (const id of ['#effect', '#overview']) {
-      const card = (await page.locator(id === '#effect' ? '#effect .card' : '#overview .metrics').boundingBox())!;
-      expect(card.y + card.height, id).toBeLessThanOrEqual(900);
+    // 指標の 4 枚は 4 つの問いの後ろ(最初の 1 画面から外れてよい)
+    for (const sel of ['#effect .card', '#where-h', '[data-testid="where-table"] thead']) {
+      const box = (await page.locator(sel).boundingBox())!;
+      expect(box.y + box.height, sel).toBeLessThanOrEqual(900);
     }
     const ex = page.getByTestId('effect-explain');
     expect(await ex.getAttribute('open')).toBeNull();
@@ -355,12 +357,9 @@ describe('概況の最初の節', () => {
     }
   });
 
-  it('g. 1024px でも、1024×768 に主役の枠の全部、1024×900 に指標の 4 枚までが入る。上の帯は製品名の右から続けて流す', async () => {
+  it('g. 1024px でも、1024×900 に主役の枠の全部が入る。上の帯は製品名の右から続けて流す', async () => {
     try {
-      for (const [height, sel] of [
-        [768, '#effect .card'],
-        [900, '#overview .metrics'],
-      ] as const) {
+      for (const [height, sel] of [[900, '#effect .card']] as const) {
         await page.setViewportSize({ width: 1024, height });
         await page.goto(fileUrl(html.ratio));
         await effect().waitFor({ state: 'visible' });

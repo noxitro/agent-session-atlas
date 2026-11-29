@@ -2,8 +2,9 @@
   // 概況の「管理ツールのタスク」の節。値はすべて集計のとき(Rust の tasks::view)に決めたもので、画面は出すだけ(数え直さない)。
   // 上の絞り込みは掛からない(タスクの行を押すと、そのタスクのセッションに絞り込む)。
   // 2 つの工数(AI を使わなかった場合・使った場合)と AI の実働は、別の欄に並べるだけで 1 つの点数にしない
-  import { dateTime, dec, int, modelLabel, percent } from '../../lib/format.ts';
+  import { dateTime, int, modelLabel, percent } from '../../lib/format.ts';
   import { NO_TASK, filterHref, emptyFilter } from '../../lib/filter.ts';
+  import { ratioText } from '../../lib/effort-ratio.ts';
   import { DONE_AT_SOURCE_LABEL, doneAtSourceText, doneAtText, frictionText, frictionTotal, hours, linkCounts, msHours, rateText, TASK_EXCLUDED_LABEL, taskIncludedNote, verdictBreakdown, workHoursText } from '../../lib/tasks.ts';
   import type { TaskRow, TasksReport } from '../../lib/types.ts';
   import SortMark from './SortMark.svelte';
@@ -30,7 +31,7 @@
   const wh = $derived(workHoursText(tasks.workHours));
   /** 完了したタスクの、完了の時刻の出所ごとの数(古い埋め込みには無い) */
   const doneSrc = $derived(doneAtSourceText(s.doneSources));
-  const ratioText = (r: number): string => `${dec(Math.round(r * 100) / 100)} 倍`;
+  // 比の書き方は概況の「効いているか」の主役の数字と同じ(推定の比なので「約」を付け、細かい桁を出さない)
 
   type Key = 'name' | 'status' | 'start' | 'doneAt' | 'human' | 'work' | 'active' | 'sessions' | 'people' | 'model' | 'friction' | 'judged' | 'fixRate';
   const timeOf = (iso: string | null): number => {

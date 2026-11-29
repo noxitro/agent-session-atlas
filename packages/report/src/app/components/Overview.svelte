@@ -26,7 +26,7 @@
     emptyCount: number;
     /** 今の絞り込み(空を含めるかを除く)に当てはまる空のセッション数 */
     emptyInFilter: number;
-    /** 規模と推移(指標の 4 枚。AI の効果の次に置く)か、集計明細(残りの 12 欄と入力トークン記録の内訳。工程と詰まりの後に置く)か */
+    /** 規模と推移(指標の 4 枚。概況の 4 つの問い(効いているか・どこで効くか・何が効くか・信じてよいか)の次に置く)か、集計明細(残りの 12 欄と入力トークン記録の内訳。工程と詰まりの後に置く)か */
     part?: 'cover' | 'detail';
     /** llm-wiki の参照を数えた集計か(数えていなければ、wiki の欄を出さずに理由を出す) */
     wiki?: WikiState;
@@ -245,7 +245,7 @@
         </li>
       {/each}
     </ul>
-    <ul class="missing-legend" aria-label="欠測の語の使い分け">
+    <ul class="missing-legend" id="missing-legend" aria-label="欠測の語の使い分け">
       <li><b>記録なし</b><span>ログにその項目の記録が無い</span></li>
       <li><b>推計不可</b><span>出力トークンだけ記録があり、入力は求められない</span></li>
       <li><b>未判定</b><span>LLM による工数判定をまだ実行していない</span></li>

@@ -40,6 +40,7 @@
     lastAt,
     retention,
     wiki,
+    request = null,
   }: {
     /** 比べる母集団(空のセッションを含めるかの条件だけを掛けたもの。上の絞り込みには従わない) */
     sessions: CompareSession[];
@@ -49,9 +50,28 @@
     retention: boolean;
     /** llm-wiki の参照を数えた集計か(数えていなければ wiki の参照では比べられない) */
     wiki: WikiState;
+    /**
+     * 概況の「何が効くか」の群から開くときの条件(seq が変わるたびに当てる)。推論強度どうしはモデルと A の強度、wiki の参照はその単位。
+     * B と期間は今の選び方のまま(B が A と同じ強度なら、ほかの強度に替える)
+     */
+    request?: ({ kind: 'effort'; model: string; effort: string } | { kind: 'wiki' }) & { seq: number } | null;
   } = $props();
 
   let kind = $state<CompareKind>('period');
+  $effect(() => {
+    const r = request;
+    if (!r) return;
+    untrack(() => {
+      if (r.kind === 'wiki') {
+        if (!wikiNote) kind = 'wiki';
+        return;
+      }
+      kind = 'effort';
+      effModel = r.model;
+      effA = r.effort;
+      if (effB === r.effort || !effortChoices(sessions, r.model).some((c) => c.effort === effB)) effB = effortChoices(sessions, r.model).find((c) => c.effort !== r.effort)?.effort ?? r.effort;
+    });
+  });
   // 既定の期間は開いたときの最後の日から決める(選び直した期間を、集計の更新で上書きしない)
   const periods = untrack(() => defaultPeriods(lastAt));
   let periodA = $state({ ...periods.a });

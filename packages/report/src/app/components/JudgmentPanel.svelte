@@ -13,7 +13,7 @@
   const rows = $derived([...agg.byProject].filter((b) => b.judgedSessions > 0).sort((a, b) => b.humanHours - a.humanHours || a.key.localeCompare(b.key)));
   const unjudgedProjects = $derived(agg.byProject.length - rows.length);
 
-  // 推定人手工数 ÷ AI の実働は、概況の「AI の効果(推定)」と同じ関数・同じ母集団・同じ下限(lib/effort-ratio.ts)。同じページで出す所と出さない所が食い違わないように。
+  // 推定人手工数 ÷ AI の実働は、概況の「効いているか」と同じ関数・同じ母集団・同じ下限(lib/effort-ratio.ts)。同じページで出す所と出さない所が食い違わないように。
   // 比と同じ組(表の「比に入れたセッション」の列)には、比の母集団(合計に入れた推定と実働の記録の両方があるセッション)の値だけを置く
   const overall = $derived(gatedEffortRatio(o));
   /** 比を — にした行(比の母集団が下限に届かない行)があるか */

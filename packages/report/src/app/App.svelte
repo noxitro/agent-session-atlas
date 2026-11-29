@@ -26,6 +26,11 @@
   import ModelValue from './components/ModelValue.svelte';
   import SessionTable from './components/SessionTable.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
+  import PhaseValue from './components/PhaseValue.svelte';
+  import SettingValue from './components/SettingValue.svelte';
+  import TrustPanel from './components/TrustPanel.svelte';
+  import { effectCost, taskEffectState } from '../lib/task-effect.ts';
+  import type { ComparePreset } from '../lib/setting-groups.ts';
   import { applyTheme, loadTheme, type ThemeChoice } from './theme.ts';
   import { watchScrollFocus } from './scroll-focus.ts';
   import { STALE_MESSAGE } from '../lib/code-check.ts';
@@ -95,6 +100,12 @@
   const turnAgg = $derived(turnAggregate(filtered));
   const verdictAgg = $derived(data?.turnJudgments?.available ? verdictAggregate(filtered, data.turnJudgments.phases) : null);
   const all = $derived(aggregate(sessions));
+  /** 主役の枠の費用(「信じてよいか」の AIU の記録の割合も同じ母集団で出す。Effect の中と同じ関数・同じ入力) */
+  const cost = $derived(effectCost(taskEffectState(tasks), filtered, sessions, tasks));
+  /** 「何が効くか」の群から「比べる」を開くときの条件(押すたびに seq を進めて当て直す) */
+  let compareRequest = $state<(NonNullable<ComparePreset> & { seq: number }) | null>(null);
+  let compareSeq = 0;
+  const openCompare = (p: NonNullable<ComparePreset>): void => void (compareRequest = { ...p, seq: ++compareSeq });
   // インストール済みの skill: 人に絞っていれば、その人が添えた記録(無ければ全員分)
   const installed = $derived((filter.person && data?.installedByPerson?.[filter.person]) || (data?.installed ?? null));
   const points = $derived(highlights(filtered, agg.usage, { filter, installed }));
@@ -538,8 +549,11 @@
       title: '概況',
       tab: 'overview',
       items: [
-        { id: 'effect', label: 'AI の効果(推定)' },
-        { id: 'overview', label: '規模' },
+        { id: 'effect', label: '効いているか' },
+        { id: 'where', label: 'どこで効くか' },
+        { id: 'what', label: '何が効くか' },
+        { id: 'trust', label: '信じてよいか' },
+        { id: 'overview', label: '規模と推移' },
         { id: 'top-projects', label: 'プロジェクト上位' },
         { id: 'highlights', label: '要点' },
         ...(judged ? [{ id: 'judgments', label: 'AI 投入量 vs 推定人手工数' }] : []),
@@ -785,8 +799,11 @@
         </nav>
 
         <div class="tab-panel" data-tab-panel="overview" hidden={tab !== 'overview'}>
-          <!-- 概況の順: AI の効果(推定。主役)→ 規模と推移(指標の 4 枚)→ プロジェクト上位と要点(横に並べる)→ 根拠の節 -->
-          <Effect {agg} sessions={filtered} {judged} meta={data.judgments} {editable} {tasks} />
+          <!-- 概況の順: 上長の 4 つの問い(効いているか(主役)→ どこで効くか → 何が効くか → 信じてよいか)→ 規模と推移(指標の 4 枚)→ プロジェクト上位と要点 → 根拠の節 -->
+          <Effect {agg} sessions={filtered} allSessions={sessions} {judged} meta={data.judgments} {editable} {tasks} retention={!!data.retention} />
+          <PhaseValue sessions={filtered} verdicts={verdictAgg} {editable} />
+          <SettingValue sessions={filtered} {wiki} wikiPageNames={data.wikiPageNames ?? []} verdicts={!!data.turnJudgments?.available} retention={!!data.retention} oncompare={openCompare} />
+          <TrustPanel {agg} sessions={filtered} {scoped} {judged} meta={data.judgments} turns={turnAgg} verdicts={verdictAgg} {cost} {tasks} />
           <Overview part="cover" {agg} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} periodEnd={all.overall.lastAt} />
           <div class="pair">
             <TopProjects rows={agg.byProject} {judged} current={filter.project} onpick={(p) => setFilter({ project: p })} />
@@ -798,7 +815,7 @@
           <TurnPhases agg={turnAgg} verdicts={verdictAgg} verdictModel={data.turnJudgments?.model ?? null} verdictRanAt={data.turnJudgments?.ranAt ?? null} overLimit={turnsOverLimit(filtered)} {editable} />
           <Insights sessions={filtered} allSessions={data.sessions} installed={installed?.skills ?? null} disabled={installed?.disabled ?? []} meta={data.insights?.meta ?? {}} candidates={data.insights?.candidates ?? []} candidateTotal={data.insights?.candidateTotal ?? data.insights?.candidates.length ?? 0} computedOver={data.insights?.computedOver ?? sessions.length} hasPage={true} libraryHref={data.library ? 'instructions.html' : null} {wiki} wikiPagesRecorded={(data.version ?? 0) >= WIKI_PAGES_DATA_VERSION} wikiPageNames={data.wikiPageNames ?? []} />
           <Overview part="detail" {agg} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} {wiki} />
-          <Compare sessions={scoped} projects={options.project} lastAt={all.overall.lastAt} retention={!!data.retention} {wiki} />
+          <Compare sessions={scoped} projects={options.project} lastAt={all.overall.lastAt} retention={!!data.retention} {wiki} request={compareRequest} />
         </div>
         <div class="tab-panel" data-tab-panel="breakdown" hidden={tab !== 'breakdown'}>
           <UsageRanking usage={agg.usage} {installed} failuresPage={data.failures === true} bind:tab={usageTab} />

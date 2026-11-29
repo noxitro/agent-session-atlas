@@ -5,7 +5,7 @@
 //  c. 詳細ページでメモを書いて保存 → atlas-notes/memos に書かれ、再読み込みしても表示される
 //  d. 用語ページへのリンクで移動でき、パンくずで戻れる
 //  (a の中で)「工程と詰まり」は絞り込みに合わせて集計し直す
-//  t. 管理ツールのタスクの記録が無ければ、AI の効果の枠にタスクの組を出さず、規模と推移は 4 枚のまま
+//  t. 管理ツールのタスクの記録が無ければ、「効いているか」はセッション単位と設定の案内、規模と推移は 4 枚のまま
 // どの画面でもページ内の例外とコンソールのエラーが無いこと。
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -88,13 +88,15 @@ describe('画面の操作', () => {
     await expect.poll(() => page.locator(`[data-tab-panel="${t}"]`).isHidden()).toBe(false);
   };
 
-  it('t. 管理ツールのタスクの記録が無ければ、タスクの節も AI の効果の枠のタスクの組も出さず、規模と推移は 4 枚のまま', async () => {
+  it('t. 管理ツールのタスクの記録が無ければ、タスクの節もタスク単位の棒も出さず、「効いているか」はセッション単位と設定の案内の 1 文。規模と推移は 4 枚のまま', async () => {
     await page.goto(server.url);
     await page.locator('#overview .metrics').waitFor({ state: 'visible' });
     expect(await page.getByTestId('tasks-panel').count()).toBe(0);
-    expect(await page.getByTestId('cover-tasks').count()).toBe(0);
+    expect(await page.getByTestId('cover-tasks-work').count()).toBe(0);
     expect(await page.locator('#overview .metric').count()).toBe(4);
-    expect(await page.locator('#effect').innerText()).not.toContain('管理ツールのタスク');
+    expect(await page.getByTestId('effect').getAttribute('data-mode')).toBe('sessions');
+    expect(await page.getByTestId('effect-task-hint').innerText()).toBe('管理ツールのタスクの XML を設定すると、タスクごとの効果が出ます(設定の仕方)。');
+    expect(await page.getByTestId('trust-tasks').count()).toBe(0);
   });
 
   it('m. モデル別:「推論強度で分ける」で モデル × 推論強度 の行になり、「モデルごと」で戻る。モデルごとの表には推論強度別のリクエストを出す', async () => {
