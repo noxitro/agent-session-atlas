@@ -195,7 +195,7 @@ bin\atlas.exe snapshot --snapshot-all  # rewind-snapshots / 一覧に無いフ�
 | `out/snapshot/desktop.json` | デスクトップアプリの `data.db` から、名前で固定した許可リストの列だけを読んだもの(下記) |
 | `out/full/<id>.md` | 全文記録。依頼、応答、reasoningText、ツールの引数と結果(成功含む)、hook の入出力、system.message、compaction の要約、skill の本文、plan.md、チェックポイント、`policies/` などの一覧(`files/` / `rewind-file-snapshots/` は `--snapshot-all` で写したときだけ)、data.db の列を時系列で、上限なしで書く。除くのは暗号化・不透明データ(`encryptedContent`、`reasoningOpaque`、`reasoningBlocks` の中の base64 らしい値)と base64 の本体(画像などは `out/full/assets/<id>/` に書き出してリンク)だけで、除いた箇所に種別とバイト数を書く。hook の入力に入っているツールの結果がツールの結果と同一なら参照にする。API キーらしい文字列は形式検査で伏せて件数を末尾に書く |
 | `out/coverage.json` | 網羅の検査。元データの event type × data のキーごとに件数・バイト数・扱い(`full` = 全文に出した / `ref` = 参照にした / `excluded` = 理由付きで除外)。扱いの表(`crates/atlas-report/src/coverage.rs`)に無いキーは `unclassified` として数え、`export` のログと全文記録の末尾にも出す(0 件なら欠損なし)。`data.db` の列も同じ表で(許可 = `full`、許可外 = `unclassified`、開かない表 = `excluded`) |
-| `out/instructions.html` と `out/library/` | 指示文(AGENTS.md / CLAUDE.md / copilot-instructions.md 等の注入)と skill の本文を、重複なしで版(内容のハッシュ)ごとに置いたもの。見出しごとの版一覧、本文、使われたセッション、使われた期間・プロジェクト、前の版との差分。「版 N」は初回の利用日の順の通し番号(改善点の「版 N」と同じ)で、別のリポジトリの同じ見出しのファイルも同じ項目に入るため、番号が大きい版が今の版とは限らない。そのため最後に使われた版に印を付けて開き、項目の見出しにプロジェクトごとの最後の版を、期間が重なる版に「並行して使用」を出す。差分は同じプロジェクトで前に使われた版と比べる(無ければ 1 つ前の版と比べ、そう書く)。詳細ページの指示ファイルの行と skill からリンクし、サイドバーの付録にも入る。`instructions.html#session=<セッション ID>` で開くと(詳細ページの「このセッションの指示文と skill」)、そのセッションで使われた版だけを残し、上の帯に件数と「すべて表示」「セッションの詳細に戻る」が出る(使えただけで呼ばなかった skill は本文が無いので、詳細ページの表にだけ出る)。`--full` でなくても `export` で作る |
+| `out/instructions.html` と `out/library/` | 指示文(AGENTS.md / CLAUDE.md / copilot-instructions.md 等の注入)と skill の本文を、重複なしで版(内容のハッシュ)ごとに置いたもの。見出しごとの版一覧、本文、使われたセッション、使われた期間・プロジェクト、前の版との差分。「版 N」は初回の利用日の順の通し番号(改善点の「版 N」と同じ)で、別のリポジトリの同じ見出しのファイルも同じ項目に入るため、番号が大きい版が今の版とは限らない。そのため最後に使われた版に印を付けて開き、項目の見出しにプロジェクトごとの最後の版を、期間が重なる版に「並行して使用」を出す。差分は同じプロジェクトで前に使われた版と比べる(無ければ 1 つ前の版と比べ、そう書く)。詳細ページの指示ファイルの行と skill からリンクし、レポートの目次の「別のページ」にも入る。`instructions.html#session=<セッション ID>` で開くと(詳細ページの「このセッションの指示文と skill」)、そのセッションで使われた版だけを残し、上の帯に件数と「すべて表示」「セッションの詳細に戻る」が出る(使えただけで呼ばなかった skill は本文が無いので、詳細ページの表にだけ出る)。`--full` でなくても `export` で作る |
 
 `--full` を付けない `export` や素の `build` は、前回の `out/full/` と `out/coverage.json`(と `instructions.html` / `out/library/`)を消しません(ユーザーの生成物を黙って消さないため。残っているときはログに生成日時を出します)。古い全文記録が残っている点に注意し、消したいときは `out/full/` フォルダと `out/coverage.json` を手で消してください(どちらかが残っている間は、ログに出ます)。
 
@@ -224,7 +224,7 @@ bin\atlas.exe snapshot --snapshot-all  # rewind-snapshots / 一覧に無いフ�
 
 - **セッション詳細ページ**: 「依頼ごとの経過」の「失敗・拒否の内訳」の欄(ツール・要因か拒否・回数)と、「失敗と拒否(1 件ごと)」の節(依頼・開始・ツール・種類と要因・エラー文・引数・その後)。エラー文は 400 字、引数は 200 字までを載せます。
 - **表**: `out/tables/failures.csv` と、`atlas.sqlite` の `failures`([表(CSV)](#表csv))。エラー文と引数は記録のまま入ります。例: `select "ツール", "そろえたエラー文", count(*) from failures group by 1, 2 order by 3 desc`
-- **集計のページ** `out/failures.html` と、同じ集計の `out/failures.json`(`build`・`export` のたびに書きます)。レポートの目次の「付録」と、利用ランキングの「失敗の要因」の説明から開きます。レポートに入れた記録の全体で計算し、レポートの画面の絞り込みは掛かりません。
+- **集計のページ** `out/failures.html` と、同じ集計の `out/failures.json`(`build`・`export` のたびに書きます)。レポートの目次の「別のページ」と、利用ランキングの「失敗の要因」の説明から開きます。レポートに入れた記録の全体で計算し、レポートの画面の絞り込みは掛かりません。
 
 **集計のページの数え方**: 対象は、空でなく台帳のあるセッションだけです。台帳の無い記録は「対象」の欄に件数を出し、分母にも入れません。
 

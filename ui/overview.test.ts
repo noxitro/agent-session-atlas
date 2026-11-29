@@ -374,7 +374,8 @@ describe('概況の最初の節', () => {
     await page.goto(fileUrl(html.ratio) + `#project=${encodeURIComponent(visible(data.ratio!)[0].project)}`);
     await page.getByTestId('shown-count').waitFor({ state: 'visible' });
     for (const t of ['overview', 'breakdown', 'list'] as const) {
-      await page.getByTestId(`tab-${t}`).click();
+      // 広い幅では本文のタブの帯を出さないので、目次のタブで切り替える
+      await page.getByTestId(`toc-tab-${t}`).click();
       await page.evaluate('window.scrollTo(0, 0)');
       for (const sel of ['[data-testid="shown-count"]', '.status .active.on', '.status .btn']) {
         const box = (await page.locator(sel).boundingBox())!;
@@ -390,7 +391,7 @@ describe('概況の最初の節', () => {
     await page.setViewportSize({ width: 390, height: 800 });
     try {
       await page.goto(fileUrl(html.ratio));
-      await page.getByTestId('tab-overview').click();
+      await page.getByTestId('toc-tab-overview').click();
       // 節のリンクの行を右端まで流しても、今のタブ(概況)は行の先頭に見えたまま
       await page.evaluate("document.querySelector('nav.toc').scrollLeft = 99999");
       const current = page.locator('.toc-tabs a[aria-current="page"]');
@@ -425,9 +426,15 @@ describe('概況の最初の節', () => {
       });
       expect(sub.x).toBeGreaterThan(h1.x + h1.width);
       expect(Math.abs(sub.y - h1.y)).toBeLessThan(12);
-      // タブの帯の上端は整数の px(タブを押して帯を上端へ送ったときにずれない)
-      const top = await page.getByTestId('report-tabs').evaluate((el) => el.getBoundingClientRect().top + (el.ownerDocument.defaultView?.scrollY ?? 0));
+      // タブの中身の上端は整数の px(目次のタブを押して中身の先頭を上端の近くへ送ったときにずれない)。本文の上にタブの帯は無い(どの幅でも)
+      const panelTop = (): Promise<number> => page.locator('[data-tab-panel="overview"]').evaluate((el) => el.getBoundingClientRect().top + (el.ownerDocument.defaultView?.scrollY ?? 0));
+      expect(await page.getByTestId('report-tabs').count()).toBe(0);
+      const top = await panelTop();
       expect(Math.abs(top - Math.round(top))).toBeLessThan(0.01);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('.toc-tabs').waitFor({ state: 'visible' });
+      const narrowTop = await panelTop();
+      expect(Math.abs(narrowTop - Math.round(narrowTop))).toBeLessThan(0.01);
     } finally {
       await page.setViewportSize({ width: 1440, height: 900 });
     }

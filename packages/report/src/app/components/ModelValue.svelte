@@ -205,6 +205,12 @@
     justify-content: flex-end;
     gap: 8px 12px;
   }
+  /* 狭い幅では見出しの下の行に回る(base.css の .section-head)ので、左にそろえる */
+  @media (max-width: 767.98px) {
+    .controls {
+      justify-content: flex-start;
+    }
+  }
   /* 読み取りの箇条書き(表の上。表との間を空ける) */
   .findings {
     margin: 0 0 var(--gap-grid);

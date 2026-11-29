@@ -1,6 +1,6 @@
 <script lang="ts" module>
-  /** アイコンの名前。右矢印(リンクの先へ進む)・別のウィンドウ・閉じる / 外す・済み(横に「済み」の言葉を必ず置く)・開閉の山形・注意の三角 */
-  export type IconName = 'arrow-right' | 'external' | 'close' | 'check' | 'chevron' | 'warn';
+  /** アイコンの名前。右矢印(リンクの先へ進む)・別のウィンドウ・閉じる / 外す・済み(横に「済み」の言葉を必ず置く)・開閉の山形・注意の三角・別のページ(目次の付録など、同じウィンドウで別のページを開くリンク) */
+  export type IconName = 'arrow-right' | 'external' | 'close' | 'check' | 'chevron' | 'warn' | 'page';
 </script>
 
 <script lang="ts">
@@ -17,6 +17,6 @@
   <svg class="icon {cls}" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 1.8 15 14H1z" /><path d="M8 6.2v3.6" /><circle cx="8" cy="11.8" r="0.9" fill="currentColor" stroke="none" /></svg>
 {:else}
   <svg class="icon {cls}" width="1em" height="1em" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"
-    >{#if name === 'arrow-right'}<path d="M2 6h8M7 3l3 3-3 3" />{:else if name === 'external'}<path d="M5 2.5H2.5v7h7V7M7 2.5h2.5V5M9.5 2.5 5.5 6.5" />{:else if name === 'check'}<path d="M2.5 6.5 5 9l4.5-6" />{:else}<path d="M3 3l6 6M9 3 3 9" />{/if}</svg
+    >{#if name === 'arrow-right'}<path d="M2 6h8M7 3l3 3-3 3" />{:else if name === 'external'}<path d="M5 2.5H2.5v7h7V7M7 2.5h2.5V5M9.5 2.5 5.5 6.5" />{:else if name === 'check'}<path d="M2.5 6.5 5 9l4.5-6" />{:else if name === 'page'}<path d="M3 1.5h4l2.5 2.5v6.5h-6.5zM7 1.5V4h2.5" />{:else}<path d="M3 3l6 6M9 3 3 9" />{/if}</svg
   >
 {/if}

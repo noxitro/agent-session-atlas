@@ -82,9 +82,12 @@ describe('画面の操作', () => {
 
   const shown = async (): Promise<number> => Number((await page.getByTestId('shown-count').innerText()).replace(/,/g, ''));
   const rowChecks = () => page.locator('#sessions table.ledger tbody input[type="checkbox"]');
-  /** 本文のタブを開く(概況・内訳・一覧。ほかのタブの節は hidden で隠れていて押せない)。押すと履歴に積み、再読み込みしてもそのタブのまま */
+  /**
+   * 本文のタブを開く(概況・内訳・一覧。ほかのタブの節は hidden で隠れていて押せない)。押すと履歴に積み、再読み込みしてもそのタブのまま。
+   * 目次のタブで押す(広い幅はサイドバーの第 1 段、狭い幅は上の帯の先頭。本文の上にタブの帯は無い)
+   */
   const openTab = async (t: 'overview' | 'breakdown' | 'list'): Promise<void> => {
-    await page.getByTestId(`tab-${t}`).click();
+    await page.getByTestId(`toc-tab-${t}`).click();
     await expect.poll(() => page.locator(`[data-tab-panel="${t}"]`).isHidden()).toBe(false);
   };
 
@@ -411,7 +414,7 @@ describe('画面の操作', () => {
     await expect.poll(() => page.locator('[data-tab-panel="list"]').isHidden()).toBe(false);
   });
 
-  it('t. 本文のタブ: 開いたときは概況。ページ内リンク(#phases・#exec-modes-h)は行き先のタブで開き、帯で切り替えると履歴に積み、戻る / 進む・再読み込みでタブと位置が戻る', async () => {
+  it('t. 本文のタブ: 開いたときは概況。ページ内リンク(#phases・#exec-modes-h)は行き先のタブで開き、目次のタブで切り替えると履歴に積み、戻る / 進む・再読み込みでタブと位置が戻る', async () => {
     const tabNow = (): Promise<string | null> => page.evaluate<string | null>(`document.querySelector('[data-tab-panel]:not([hidden])')?.getAttribute('data-tab-panel') ?? null`);
     const scrollY = (): Promise<number> => page.evaluate<number>('Math.round(window.scrollY)');
     const topOf = (id: string): Promise<number> => page.evaluate<number>(`Math.round(document.getElementById(${JSON.stringify(id)}).getBoundingClientRect().top)`);
@@ -440,17 +443,19 @@ describe('画面の操作', () => {
     await page.locator('.status').getByRole('button', { name: '解除' }).click();
     await expect.poll(() => new URL(page.url()).hash).toBe('#tab=list');
     expect(await tabNow()).toBe('list');
-    // 帯で切り替える: 概況の途中から内訳を開くと、帯が上端に来る位置へ移る。戻ると概況のその位置、進むと内訳、再読み込みでも内訳
+    // 目次のタブで切り替える(本文の上にタブの帯は無い): 概況の途中から内訳を開くと、タブの中身の先頭が上端から 12px の位置へ移る。
+    // 戻ると概況のその位置、進むと内訳、再読み込みでも内訳
     await page.goto('about:blank');
     await page.goto(server.url);
+    expect(await page.getByTestId('report-tabs').count()).toBe(0);
     await page.evaluate("window.scrollTo({ top: 1200, behavior: 'instant' })");
     await expect.poll(scrollY).toBe(1200);
-    // Playwright の click は押す前に要素を画面に入れる(スクロールする)ので、DOM の click で押す
-    await page.evaluate(`document.querySelector('[data-testid="tab-breakdown"]').click()`);
+    await page.getByTestId('toc-tab-breakdown').click();
     await expect.poll(tabNow).toBe('breakdown');
     expect(new URL(page.url()).hash).toBe('#tab=breakdown');
-    expect(await page.evaluate<number>(`Math.round(document.querySelector('[data-testid="report-tabs"]').getBoundingClientRect().top)`)).toBe(0);
-    expect(await page.getByTestId('tab-breakdown').getAttribute('aria-current')).toBe('page');
+    expect(await page.evaluate<number>(`Math.round(document.querySelector('[data-tab-panel="breakdown"]').getBoundingClientRect().top)`)).toBe(12);
+    expect(await page.getByTestId('toc-tab-breakdown').getAttribute('aria-current')).toBe('page');
+    expect(await page.getByTestId('toc-tab-overview').getAttribute('aria-current')).toBeNull();
     // 目次の現在地は今のタブの節だけから選ぶ
     await expect.poll(() => page.locator('.toc a[aria-current="true"]').getAttribute('href')).toBe('#usage');
     await page.evaluate("window.scrollTo({ top: 500, behavior: 'instant' })");
@@ -464,22 +469,23 @@ describe('画面の操作', () => {
     await page.reload();
     await expect.poll(tabNow).toBe('breakdown');
     await expect.poll(scrollY).toBe(500);
-    // サイドバーの別のタブの節(セッション一覧)を押すと、一覧のタブを開いてその節へ移る。戻ると内訳の元の位置
-    await page.locator('nav.toc a[href="#sessions"]').click();
+    // 目次には今のタブ(内訳)の節だけが出る(ほかのタブの節は出さない)。一覧のタブを押すと、目次の節が一覧の節に替わる。戻ると内訳の元の位置
+    expect(await page.locator('nav.toc a[href="#sessions"]').count()).toBe(0);
+    expect(await page.locator('nav.toc a[href="#effect"]').count()).toBe(0);
+    await page.getByTestId('toc-tab-list').click();
     await expect.poll(tabNow).toBe('list');
-    // 一覧のタブはページが短く、ちょうど 12px の位置まではスクロールできないことがある
-    await expect.poll(async () => { const t = await topOf('sessions'); return t >= 0 && t < 40; }).toBe(true);
+    await expect.poll(() => page.locator('nav.toc .toc-secs a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual(['#sessions']);
     await page.goBack();
     await expect.poll(tabNow).toBe('breakdown');
     await expect.poll(scrollY).toBe(500);
-    // 群の題もタブへのリンク(今のタブに aria-current="page")
+    // 目次のタブ(今のタブに aria-current="page")
     await page.getByTestId('toc-tab-overview').click();
     await expect.poll(tabNow).toBe('overview');
     expect(await page.getByTestId('toc-tab-overview').getAttribute('aria-current')).toBe('page');
     expect(new URL(page.url()).hash).toBe('');
   });
 
-  it('t2. 本文のタブ: 絞り込みのリンクから戻ると元の位置。隠れたタブに入った焦点は帯へ。「本文へ移動」はタブを保つ。view=unused-skills・本文の別のタブへのリンク・375px の行・印刷', async () => {
+  it('t2. 本文のタブ: 絞り込みのリンクから戻ると元の位置。隠れたタブに入った焦点は目次の今のタブへ。「本文へ移動」はタブを保つ。view=unused-skills・本文の別のタブへのリンク・375px の行・印刷', async () => {
     const tabNow = (): Promise<string | null> => page.evaluate<string | null>(`document.querySelector('[data-tab-panel]:not([hidden])')?.getAttribute('data-tab-panel') ?? null`);
     const scrollY = (): Promise<number> => page.evaluate<number>('Math.round(window.scrollY)');
     const savedY = (): Promise<number | null> => page.evaluate<number | null>('history.state && history.state.atlasView && typeof history.state.atlasView.y === "number" ? Math.round(history.state.atlasView.y) : null');
@@ -510,13 +516,27 @@ describe('画面の操作', () => {
       expect(Math.abs((await scrollY()) - 1500), `戻った位置 ${await scrollY()}`).toBeLessThanOrEqual(3);
       expect(Math.abs(((await savedY()) ?? 0) - 1500), `残した位置 ${await savedY()}`).toBeLessThanOrEqual(3);
       await page.setViewportSize({ width: 1440, height: 900 });
-      // 一覧のチェック欄に焦点があるまま戻ると、焦点は今のタブ(概況)の帯のリンクへ移る(body に落ちない)
+      // 一覧のチェック欄に焦点があるまま戻ると、焦点は今のタブ(概況)のリンクへ移る(body に落ちない)。
+      // 広い幅ではサイドバーの目次の今のタブ
       await page.goForward();
       await expect.poll(tabNow).toBe('list');
       await page.locator('#sessions table.ledger tbody input[type="checkbox"]').first().focus();
       await page.goBack();
       await expect.poll(tabNow).toBe('overview');
-      await expect.poll(focused).toBe('tab-overview');
+      await expect.poll(focused).toBe('toc-tab-overview');
+      // 目次の節のリンク(タブが替わると目次から消える)に焦点があるまま進んでも、焦点は目次の今のタブ(一覧)へ
+      await page.locator('nav.toc .toc-secs a[href="#where"]').focus();
+      await page.goForward();
+      await expect.poll(tabNow).toBe('list');
+      await expect.poll(focused).toBe('toc-tab-list');
+      // 狭い幅では、上の帯(固定した目次の行)の今のタブへ
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.locator('#sessions table.ledger tbody input[type="checkbox"]').first().focus();
+      await page.goBack();
+      await expect.poll(tabNow).toBe('overview');
+      await expect.poll(focused).toBe('toc-tab-overview');
+      expect(await page.evaluate<boolean>(`!!document.activeElement.closest('.rail .toc-tabs') && document.activeElement.checkVisibility()`)).toBe(true);
+      await page.setViewportSize({ width: 1440, height: 900 });
 
       // 「本文へ移動」(#main。どのタブにも入っていない行き先)は URL のタブを消さない。焦点は本文へ。再読み込みしても同じタブ
       await page.goto('about:blank');
@@ -546,10 +566,9 @@ describe('画面の操作', () => {
       await expect.poll(async () => { const t = await topOf('exec'); return t >= 0 && t < 40; }).toBe(true);
       expect(new URL(page.url()).hash).toBe('#exec');
 
-      // 印刷: どのタブの節も出し、タブの帯は出さない
+      // 印刷: どのタブの節も出す
       await page.emulateMedia({ media: 'print' });
       expect(await page.evaluate<string[]>(`[...document.querySelectorAll('[data-tab-panel]')].map((e) => getComputedStyle(e).display)`)).toEqual(['block', 'block', 'block']);
-      expect(await page.evaluate<string>(`getComputedStyle(document.querySelector('[data-testid="report-tabs"]')).display`)).toBe('none');
       await page.emulateMedia({ media: null });
 
       // 375px: 上部に固定した行は、タブ → 今のタブの節 → 付録(別ページ)の順で、高さは 37px のまま。タブを替えると節も替わる
@@ -567,6 +586,12 @@ describe('画面の操作', () => {
       expect(shape(await row())).toBe('tab > section:overview > page');
       expect((await row()).filter((k) => k === 'tab')).toHaveLength(3);
       expect(await page.evaluate<number>("document.querySelector('.rail').offsetHeight")).toBe(37);
+      // タブは上の帯の 1 か所だけ(本文の上にタブの帯を置かない。今のタブを示すリンクは画面に 1 つ)。付録の項目には「別のページ」の印
+      expect(await page.getByTestId('report-tabs').count()).toBe(0);
+      expect(await page.evaluate<number>(`[...document.querySelectorAll('a[aria-current="page"]')].filter((a) => a.checkVisibility()).length`)).toBe(1);
+      const pages = page.locator('nav.toc .toc-pages a');
+      expect(await pages.count()).toBeGreaterThan(0);
+      expect(await pages.evaluateAll((as) => as.every((a) => a.querySelector(':scope > .pg[aria-hidden="true"] > svg.icon') != null))).toBe(true);
       await page.locator('.rail .toc-tabs a', { hasText: '内訳' }).click();
       await expect.poll(tabNow).toBe('breakdown');
       await expect.poll(async () => shape(await row())).toBe('tab > section:breakdown > page');
@@ -577,7 +602,7 @@ describe('画面の操作', () => {
     }
   });
 
-  it('t3. 本文のタブ: 表示の指定(view=)のページ内リンクは、絞り込みが変わらなくても URL に view を残さない。帯で切り替えてから戻ると、その項目の位置に戻る(view の場所へ飛び直さない)', async () => {
+  it('t3. 本文のタブ: 表示の指定(view=)のページ内リンクは、絞り込みが変わらなくても URL に view を残さない。目次のタブで切り替えてから戻ると、その項目の位置に戻る(view の場所へ飛び直さない)', async () => {
     const tabNow = (): Promise<string | null> => page.evaluate<string | null>(`document.querySelector('[data-tab-panel]:not([hidden])')?.getAttribute('data-tab-panel') ?? null`);
     const scrollY = (): Promise<number> => page.evaluate<number>('Math.round(window.scrollY)');
     const focused = (): Promise<string | null> => page.evaluate<string | null>("document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.id ?? null");
@@ -601,11 +626,11 @@ describe('画面の操作', () => {
         return a === (await scrollY());
       })
       .toBe(true);
-    // 内訳の途中で帯から概況へ移り、戻ると内訳のその位置(未使用の一覧へ飛び直さない・焦点も移さない)
+    // 内訳の途中で目次のタブから概況へ移り、戻ると内訳のその位置(未使用の一覧へ飛び直さない・焦点も移さない)
     await page.evaluate("window.scrollTo({ top: 300, behavior: 'instant' })");
     await expect.poll(scrollY).toBe(300);
     await page.waitForTimeout(400); // スクロールが止まってから位置を履歴の項目に書く
-    await domClick('[data-testid="tab-overview"]');
+    await domClick('[data-testid="toc-tab-overview"]');
     await expect.poll(tabNow).toBe('overview');
     await page.goBack();
     await expect.poll(tabNow).toBe('breakdown');
@@ -624,13 +649,140 @@ describe('画面の操作', () => {
     await domClick('[data-testid="highlights"] a[href*="tool="]');
     await expect.poll(tabNow).toBe('list');
     await expect.poll(hash).toBe(`${filtered}&tab=list`);
-    await domClick('[data-testid="tab-overview"]');
+    await domClick('[data-testid="toc-tab-overview"]');
     await expect.poll(tabNow).toBe('overview');
     expect(hash()).toBe(filtered);
     // 同じ絞り込みのまま、もう一度押す(絞り込みは変わらない)
     await domClick('[data-testid="highlights"] a[href*="tool="]');
     await expect.poll(tabNow).toBe('list');
     await expect.poll(hash).toBe(`${filtered}&tab=list`);
+  });
+
+  it('t4. 目次(広い幅): 件数の枠 → タブ 3 つ(今のタブは塗り)→ 今のタブの節だけ(タブの下に字下げ。今いる節は塗らずに線)→ 線で区切った「別のページ」(印つき)。静的ページの別ページへのリンクも同じ形', async () => {
+    await page.goto('about:blank');
+    await page.goto(server.url);
+    const toc = page.locator('.rail nav.toc');
+    // 件数の枠は目次より上
+    expect((await page.locator('.rail .status').boundingBox())!.y).toBeLessThan((await toc.boundingBox())!.y);
+    // 第 1 段はタブ 3 つ。本文の上にタブの帯は無い
+    expect(await toc.locator('.toc-tabs > ol > li > a.toc-tab').allInnerTexts()).toEqual(['概況', '内訳', '一覧']);
+    expect(await page.getByTestId('report-tabs').count()).toBe(0);
+    // 節の一覧は今のタブ(概況)の下に 1 つだけ。ほかのタブの節は出さない
+    expect(await toc.locator('ol.toc-secs').count()).toBe(1);
+    expect(await toc.locator('.toc-tabs > ol > li').nth(0).locator('ol.toc-secs').count()).toBe(1);
+    const secHrefs = (): Promise<(string | null)[]> => toc.locator('ol.toc-secs a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+    expect((await secHrefs()).slice(0, 4)).toEqual(['#effect', '#where', '#what', '#trust']);
+    expect(await secHrefs()).not.toContain('#usage');
+    // 字下げ: 節の左端はタブの左端より右
+    const tabBox = (await page.getByTestId('toc-tab-overview').boundingBox())!;
+    const secBox = (await toc.locator('ol.toc-secs a').first().boundingBox())!;
+    expect(secBox.x).toBeGreaterThan(tabBox.x + 8);
+    // 見分け: 今のタブは地を塗る。今いる節は地を塗らず、左の 2px の線とアクセントの字(タブの塗りと同じに見せない)
+    const look = (sel: string): Promise<{ bg: string; color: string; line: string; lineColor: string; h: number }> =>
+      page.evaluate(
+        `(() => { const el = document.querySelector(${JSON.stringify(sel)}); const cs = getComputedStyle(el);
+          return { bg: cs.backgroundColor, color: cs.color, line: cs.borderLeftWidth, lineColor: cs.borderLeftColor, h: el.getBoundingClientRect().height }; })()`,
+      );
+    const curTab = await look('.rail .toc-tabs a.toc-tab[aria-current="page"]');
+    const curSec = await look('.rail .toc-secs a[aria-current="true"]');
+    expect(curTab.bg).not.toBe('rgba(0, 0, 0, 0)');
+    expect(curSec.bg).toBe('rgba(0, 0, 0, 0)');
+    expect(curSec.line).toBe('2px');
+    expect(curSec.lineColor).toBe(curSec.color);
+    expect(curSec.color).toBe(curTab.color);
+    // 押す的は 24px 以上(タブも節も 32px)
+    expect(curTab.h).toBeGreaterThanOrEqual(32);
+    expect(curSec.h).toBeGreaterThanOrEqual(32);
+    // 別のページ: 上の 1px の線で区切った群で、題は「別のページ」。どの項目にも「別のページ」の印(読み上げには出さない)
+    const pg = toc.locator('.toc-pages');
+    expect(await pg.getAttribute('role')).toBe('group');
+    expect(await pg.getAttribute('aria-label')).toBe('別のページ');
+    expect(await pg.locator('.toc-title').innerText()).toBe('別のページ');
+    expect(await page.evaluate<string>(`getComputedStyle(document.querySelector('.rail nav.toc .toc-pages')).borderTopWidth`)).toBe('1px');
+    expect(await pg.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toContain('glossary.html');
+    expect(await pg.locator('a').evaluateAll((as) => as.every((a) => a.querySelector(':scope > .pg[aria-hidden="true"] > svg.icon') != null))).toBe(true);
+    // 内訳を押すと、節の一覧が内訳の節に替わり、内訳のタブの下に入る
+    await page.getByTestId('toc-tab-breakdown').click();
+    await expect.poll(async () => (await secHrefs())[0]).toBe('#usage');
+    expect(await toc.locator('ol.toc-secs').count()).toBe(1);
+    expect(await toc.locator('.toc-tabs > ol > li').nth(1).locator('ol.toc-secs').count()).toBe(1);
+    expect(await secHrefs()).not.toContain('#effect');
+    // キーボードで順に移れる: タブ(概況・内訳)→ 内訳の節 → 一覧
+    await page.getByTestId('toc-tab-overview').focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate("document.activeElement?.getAttribute('data-testid')")).toBe('toc-tab-breakdown');
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate("document.activeElement?.getAttribute('href')")).toBe('#usage');
+
+    // 静的ページ(詳細)の別ページへのリンク: 同じ形の群(線・題「別のページ」)。同じウィンドウのページには「別のページ」の印、
+    // 別のウィンドウで開くものは「別のウィンドウ」の印のまま、保存するものは印なし
+    await openTab('list');
+    const detail = (await page.locator('#sessions table.ledger tbody td.name a').first().getAttribute('href'))!;
+    await page.goto(new URL(detail, server.url).href);
+    const links = page.locator('.rail .rail-links');
+    expect(await links.getAttribute('aria-label')).toBe('別のページ');
+    expect(await links.locator('.toc-title').innerText()).toBe('別のページ');
+    expect(await page.evaluate<string>(`getComputedStyle(document.querySelector('.rail .rail-links')).borderTopWidth`)).toBe('1px');
+    const marks = await links.locator('a').evaluateAll((as) =>
+      as.map((a) => ({ href: a.getAttribute('href'), kind: a.hasAttribute('download') ? 'save' : a.getAttribute('target') === '_blank' ? 'window' : 'page', pg: !!a.querySelector('.pg svg'), ext: !!a.querySelector('.ext svg') })),
+    );
+    expect(marks.some((m) => m.href?.endsWith('glossary.html'))).toBe(true);
+    for (const m of marks) expect([m.kind, m.pg, m.ext], JSON.stringify(m)).toEqual(m.kind === 'page' ? ['page', true, false] : m.kind === 'window' ? ['window', false, true] : ['save', false, false]);
+  });
+
+  it('t5. 節の見出しの行: 見出しの横の操作(切り替えなど)が幅を取っても、見出し(h2 / h3)は文節で折った幅より細くならない(1 字ずつ縦に折れない)。狭い幅では操作を 2 行目に回す。atlas の 3 つのタブと静的ページで 375 / 390 / 768 / 1024px', async () => {
+    // 見えている見出しのうち、文節で折った幅(min-content)か 2 字分より細いもの
+    const squeezed = `(() => {
+      const bad = [];
+      for (const h of document.querySelectorAll('.section-head > :is(h2, h3)')) {
+        if (!h.checkVisibility()) continue;
+        const w = h.getBoundingClientRect().width;
+        const fs = parseFloat(getComputedStyle(h).fontSize);
+        const c = h.cloneNode(true);
+        c.removeAttribute('id');
+        c.style.cssText = 'position:absolute;visibility:hidden;width:min-content';
+        h.parentElement.appendChild(c);
+        const min = c.getBoundingClientRect().width;
+        c.remove();
+        if (w + 0.5 < min || w < fs * 2) bad.push(h.textContent.trim() + ' ' + Math.round(w) + 'px');
+      }
+      return bad;
+    })()`;
+    await page.goto(server.url);
+    await openTab('list');
+    const detail = new URL((await page.locator('#sessions table.ledger tbody td.name a').first().getAttribute('href'))!, server.url).href;
+    const urls = [server.url, `${server.url}#tab=breakdown`, `${server.url}#tab=list`, detail, new URL('glossary.html', server.url).href, new URL('failures.html', server.url).href, new URL('insights.html', server.url).href];
+    const found: string[] = [];
+    let heads = 0;
+    let wrapped = 0;
+    try {
+      for (const width of [375, 390, 768, 1024]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const u of urls) {
+          await page.goto('about:blank');
+          const res = await page.goto(u);
+          if (!res?.ok()) continue;
+          await page.locator('.section-head').first().waitFor({ state: 'attached' });
+          await page.waitForTimeout(100);
+          heads += await page.evaluate<number>(`[...document.querySelectorAll('.section-head > :is(h2, h3)')].filter((h) => h.checkVisibility()).length`);
+          for (const b of await page.evaluate<string[]>(squeezed)) found.push(`${width}px ${u.replace(server.url, 'atlas.html')}: ${b}`);
+          // 狭い幅: 見出しの横の操作は見出しより下の行(見出しと同じ行に並べない)
+          if (width < 768)
+            wrapped += await page.evaluate<number>(`[...document.querySelectorAll('.section-head')].filter((s) => s.checkVisibility()).map((s) => {
+              const h = s.querySelector(':scope > :is(h2, h3)');
+              const ctl = [...s.children].find((c) => !c.matches('h2, h3, p, details, nav') && c.checkVisibility());
+              if (!h || !ctl) return 0;
+              return ctl.getBoundingClientRect().top >= h.getBoundingClientRect().bottom - 1 ? 1 : -1000;
+            }).reduce((a, b) => a + b, 0)`);
+        }
+      }
+    } finally {
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    expect(heads).toBeGreaterThan(0);
+    // 利用ランキング・月別推移など、操作を持つ見出しの行が狭い幅で確かに見られている(2 行目に回っている)
+    expect(wrapped).toBeGreaterThan(0);
+    expect(found).toEqual([]);
   });
 
   it('h2. 押せそうで押せない要素と、押せるのに指のカーソルが出ない要素: 網羅チェック(file:// で開く)では開けない設定・別のフォルダのダイアログと、375px の画面にも無い', async () => {

@@ -261,7 +261,7 @@ describe('概況の 4 つの問い', () => {
     expect(await page.getByTestId('effect-task-hint').locator('a').getAttribute('href')).toBe('glossary.html#task-tool');
     expect(await page.getByTestId('effect-quality-verdicts').count()).toBe(0);
     // 目次: 概況の先頭は 4 つの問い
-    expect((await page.locator('.toc-group[aria-label="概況"] ol a').allInnerTexts()).slice(0, 5)).toEqual(['効いているか', 'どこで効くか', '何が効くか', '信じてよいか', '規模と推移']);
+    expect((await page.locator('.toc-secs[aria-label="概況の節"] a').allInnerTexts()).slice(0, 5)).toEqual(['効いているか', 'どこで効くか', '何が効くか', '信じてよいか', '規模と推移']);
     // どこで効くか: 判定があれば、普段の工程ごとの採用(効果の信号)が先、ツールから決める工程の表が「どこで動き、どこで詰まるか」の小見出しで後
     const where = page.getByTestId('where-table');
     expect(await where.locator('tbody tr').count()).toBeGreaterThan(0);

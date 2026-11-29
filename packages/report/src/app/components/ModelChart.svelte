@@ -171,6 +171,12 @@
     justify-content: flex-end;
     gap: 8px;
   }
+  /* 狭い幅では見出しの下の行に回る(base.css の .section-head)ので、左にそろえる */
+  @media (max-width: 767.98px) {
+    .controls {
+      justify-content: flex-start;
+    }
+  }
   .efforts {
     white-space: nowrap;
     font-variant-numeric: tabular-nums;

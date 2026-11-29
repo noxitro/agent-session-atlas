@@ -343,10 +343,12 @@ table.ledger tbody th {
 .section {
   margin-top: var(--gap-section);
 }
-/* 見出しは左、見出しの横に置く操作(切り替えなど)は右。説明文は次の行に幅いっぱいで置く(格子にするのは、説明文の行の長さを抑えても見出しの横に回り込ませないため) */
+/* 見出しは左、見出しの横に置く操作(切り替えなど)は右。説明文は次の行に幅いっぱいで置く(格子にするのは、説明文の行の長さを抑えても見出しの横に回り込ませないため)。
+   見出しの列は、見出しの最小の幅(文節で折った幅。h2 は word-break: auto-phrase)より細くしない。幅が足りないときは操作の列が縮み、操作の中で折り返す
+   (以前は見出しの列の最小を 0 にしていて、操作が幅を取ると見出しが 1 字ずつ縦に折れた) */
 .section-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(min-content, 1fr) auto;
   align-items: center;
   gap: 4px 12px;
   padding-bottom: 0;
@@ -354,6 +356,19 @@ table.ledger tbody th {
 }
 .section-head > :not(h2):not(h3):not(p):not(details):not(nav) {
   justify-self: end;
+  min-width: 0;
+}
+/* 狭い幅(768px 未満): 見出し(と右の「読み方」)を 1 行目に、操作を 2 行目に幅いっぱい(「読み方」の分の余白にも伸ばす)で置き、操作の中で折り返す */
+@media (max-width: 767.98px) {
+  .section-head > :not(h2):not(h3):not(p):not(details):not(nav) {
+    grid-column: 1 / -1;
+    justify-self: start;
+    max-width: 100%;
+  }
+  .section-head.explained > :not(h2):not(h3):not(p):not(details):not(nav) {
+    max-width: calc(100% + 6.5em);
+    margin-right: -6.5em;
+  }
 }
 /* 説明の続き(畳んだ details)と節の中の目次(nav)も、説明文と同じく次の行に幅いっぱいで置く */
 .section-head > :is(details, nav) {
@@ -744,6 +759,15 @@ svg.icon.trail {
   font-size: 0.85em;
   text-decoration: none;
   display: inline-block;
+}
+/* 別のページ(同じウィンドウで開く)のリンクの印。目次の「別のページ」の群(atlas.html の付録、静的ページの別ページへのリンク)。
+   読み上げには出さない(群の題「別のページ」が持つ)。押せる字より一段淡くして、字の後ろの添えものに見せる */
+.pg {
+  display: inline-block;
+  margin-left: 0.3em;
+  font-size: 0.85em;
+  color: var(--ink-3);
+  text-decoration: none;
 }
 
 /* 開閉の印(山形)。ブラウザの三角(▶)の代わりに、summary に .disc を付けて Icon の chevron を置く。
@@ -1142,7 +1166,10 @@ html {
 
 /* 目次の帯(.rail)。atlas.html・詳細・用語ページで共用。
    768px 未満: 上部に固定した細い 1 行。目次は横に流れ、端の影が続きの手掛かり。今いる項目はアクセントの字と下の 2px の線。戻る・リンク・配色は出さない(.top か atlas のマストヘッドにある)
-   768px 以上: 左のサイドバー(sticky)。戻る → 目次(群の題つき)→ 別ページへのリンク → 配色。項目は角の丸い行で、今いる項目は淡いアクセントの地。幅は本文から取らず .shell の最大幅を広げて確保 */
+   768px 以上: 左のサイドバー(sticky)。静的ページは 戻る → 目次(群の題つき)→ 別ページへのリンク → 配色、atlas.html は 件数 → タブと今のタブの節 → 別のページ。
+   項目は角の丸い行で、今いる項目は淡いアクセントの地(atlas.html の節だけは App.svelte で塗らない形にする)。
+   別ページへのリンク(静的ページの .rail-links と atlas.html の .toc-pages)は同じ形: 上の 1px の線で区切り、群の題「別のページ」、項目に「別のページ」の印(.pg)。
+   幅は本文から取らず .shell の最大幅を広げて確保 */
 .rail {
   position: sticky;
   top: 0;
@@ -1343,13 +1370,17 @@ html {
   .toc a[aria-current] .lead {
     color: var(--ink-2);
   }
-  .rail-links {
+  .rail-links,
+  .toc .toc-pages {
     display: block;
     margin-top: 20px;
     padding-top: 12px;
     border-top: 1px solid var(--rule);
   }
   .rail-links ul {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     list-style: none;
     margin: 0;
     padding: 0;
@@ -1359,12 +1390,17 @@ html {
     display: flex;
     align-items: center;
     min-height: 32px;
-    padding: 0 10px;
+    padding: 5px 10px;
+    color: var(--ink-2);
     border-radius: var(--r-ctl);
     text-decoration: none;
   }
   .rail-links a:hover {
     background: var(--surface-2);
+    color: var(--ink);
+  }
+  .rail-links .ext {
+    color: var(--ink-3);
   }
   .rail-tools {
     display: block;

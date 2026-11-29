@@ -195,7 +195,7 @@ describe('管理ツールのタスクの画面', () => {
     expect(await page.getByTestId('session-task').allInnerTexts()).toEqual(['DEMO-101 fix the app\n紐づけ: 機械']);
     expect(await page.getByTestId('session-task').getAttribute('title')).toBe('紐づけの理由: タスク名が依頼にある');
     // もう一度押すと外れる(概況に戻って)
-    await page.getByTestId('tab-overview').click();
+    await page.getByTestId('toc-tab-overview').click();
     await page.getByTestId('tasks-table').locator('tr[data-task="DEMO-101"]').getByTestId('task-pick').click();
     await expect.poll(shown).toBe(all);
     // 絞り込みの行: タスクなし(どのタスクにも紐づいていない)と、ほかのタスク

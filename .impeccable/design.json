@@ -197,18 +197,10 @@
     {
       "name": "目次のナビ",
       "kind": "nav",
-      "refersTo": "toc-link",
-      "description": "サイドバーの目次。群の題の下に角の丸い行を並べ、今いる節は淡いアクセントの地。",
-      "html": "<nav class=\"ds-toc\" aria-label=\"ページ内の移動\"><span class=\"ds-toc-title\">概況</span><a href=\"#\" aria-current=\"true\">AI の効果(推定)</a><a href=\"#\">規模</a><a href=\"#\">プロジェクト上位</a><a href=\"#\">要点</a></nav>",
-      "css": ".ds-toc { display: flex; flex-direction: column; gap: 2px; width: 13em; font-size: 0.8125rem; } .ds-toc-title { display: block; font-size: 0.75rem; font-weight: 600; color: var(--ink-2); padding: 0 10px 4px; } .ds-toc a { display: flex; align-items: center; min-height: 32px; padding: 5px 10px; border-radius: 8px; text-decoration: none; color: var(--ink-2); } .ds-toc a:hover { background: var(--surface-2); color: var(--ink); } .ds-toc a[aria-current] { background: var(--accent-wash); color: var(--accent); font-weight: 600; } .ds-toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }"
-    },
-    {
-      "name": "タブ",
-      "kind": "nav",
-      "refersTo": "tab",
-      "description": "本文の上のタブ(概況・内訳・一覧)。今のタブは墨の太字とアクセントの 2px の下線。",
-      "html": "<nav class=\"ds-tabs\" aria-label=\"レポートのタブ\"><a href=\"#\" aria-current=\"page\">概況</a><a href=\"#\">内訳</a><a href=\"#\">一覧</a></nav>",
-      "css": ".ds-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rule); } .ds-tabs a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; margin-bottom: -1px; font-size: 0.875rem; font-weight: 500; color: var(--ink-2); text-decoration: none; border-bottom: 2px solid transparent; } .ds-tabs a:hover { color: var(--ink); border-bottom-color: var(--rule-strong); } .ds-tabs a[aria-current='page'] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); } .ds-tabs a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+      "refersTo": "toc-tab",
+      "description": "atlas.html のサイドバーの目次。第 1 段はタブ 3 つ(今のタブは淡いアクセントの地とアクセントの字)、今のタブの下に字下げしてそのタブの節だけ(左の 1px の罫。今いる節は地を塗らずにアクセントの字と罫に重ねた 2px の線)、線で区切った「別のページ」の群(項目に紙の形の印)。",
+      "html": "<nav class=\"ds-toc\" aria-label=\"ページ内の移動\"><a class=\"ds-toc-tab\" href=\"#\" aria-current=\"page\">概況</a><div class=\"ds-toc-secs\"><a href=\"#\" aria-current=\"true\">効いているか</a><a href=\"#\">どこで効くか</a><a href=\"#\">何が効くか</a></div><a class=\"ds-toc-tab\" href=\"#\">内訳</a><a class=\"ds-toc-tab\" href=\"#\">一覧</a><div class=\"ds-toc-pages\"><span class=\"ds-toc-title\">別のページ</span><a href=\"#\">用語の説明<svg class=\"ds-pg\" width=\"1em\" height=\"1em\" viewBox=\"0 0 12 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 1.5h4l2.5 2.5v6.5h-6.5zM7 1.5V4h2.5\"/></svg></a></div></nav>",
+      "css": ".ds-toc { display: flex; flex-direction: column; gap: 2px; width: 13em; font-size: 0.8125rem; } .ds-toc a { display: flex; align-items: center; min-height: 32px; padding: 5px 10px; border-radius: 8px; text-decoration: none; color: var(--ink-2); } .ds-toc a:hover { background: var(--surface-2); color: var(--ink); } .ds-toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } .ds-toc .ds-toc-tab { font-size: 0.875rem; font-weight: 600; } .ds-toc .ds-toc-tab[aria-current] { background: var(--accent-wash); color: var(--accent); } .ds-toc-secs { display: flex; flex-direction: column; margin: 4px 0 8px 18px; border-left: 1px solid var(--rule); } .ds-toc-secs a { margin-left: -1px; padding-left: 12px; border-left: 2px solid transparent; border-radius: 0 8px 8px 0; } .ds-toc-secs a[aria-current] { color: var(--accent); font-weight: 600; border-left-color: var(--accent); } .ds-toc-pages { display: flex; flex-direction: column; gap: 2px; margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--rule); } .ds-toc-title { display: block; font-size: 0.75rem; color: var(--ink-3); padding: 0 10px 4px; } .ds-pg { margin-left: 0.3em; font-size: 0.85em; color: var(--ink-3); }"
     },
     {
       "name": "主役の枠",

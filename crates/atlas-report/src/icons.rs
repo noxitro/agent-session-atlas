@@ -20,6 +20,8 @@ pub const ARROW_RIGHT: &str = icon12!("<path d=\"M2 6h8M7 3l3 3-3 3\"/>");
 pub const ARROW_LEFT: &str = icon12!("<path d=\"M10 6H2M5 3 2 6l3 3\"/>");
 /// 別のウィンドウで開く
 pub const NEW_WINDOW: &str = icon12!("<path d=\"M5 2.5H2.5v7h7V7M7 2.5h2.5V5M9.5 2.5 5.5 6.5\"/>");
+/// 別のページ(同じウィンドウで別のページを開くリンク。目次の「別のページ」の群。Icon.svelte の page と同じ形)
+pub const PAGE: &str = icon12!("<path d=\"M3 1.5h4l2.5 2.5v6.5h-6.5zM7 1.5V4h2.5\"/>");
 /// 閉じる・外す
 pub const CLOSE: &str = icon12!("<path d=\"M3 3l6 6M9 3 3 9\"/>");
 /// 済み(判定済みなど。横に「済み」の言葉を必ず置く。静的ページだけの形)
@@ -49,7 +51,7 @@ mod tests {
 
     #[test]
     fn icons_have_no_external_text() {
-        for s in [ARROW_RIGHT, ARROW_LEFT, NEW_WINDOW, CLOSE, CHECK, WARN, INFO, CHEV] {
+        for s in [ARROW_RIGHT, ARROW_LEFT, NEW_WINDOW, PAGE, CLOSE, CHECK, WARN, INFO, CHEV] {
             assert!(s.starts_with("<svg ") && s.ends_with("</svg>") && s.contains("aria-hidden=\"true\""), "{s}");
             assert!(!s.contains("://"), "{s}");
         }

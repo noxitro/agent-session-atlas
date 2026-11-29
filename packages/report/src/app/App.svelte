@@ -42,6 +42,7 @@
   import SettingsDialog from './components/SettingsDialog.svelte';
   import OpenFolder from './components/OpenFolder.svelte';
   import JobBand from './components/JobBand.svelte';
+  import Icon from './components/Icon.svelte';
   import type { MemoSummary } from '../lib/memo.ts';
 
   let { data, error }: { data: ReportData | null; error: string | null } = $props();
@@ -289,9 +290,8 @@
 
   /** タブへのリンク(今の絞り込みはそのまま。概況は tab を書かない) */
   const tabHref = (t: TabId): string => filterHref(filter, null, t);
-  let tabsEl = $state<HTMLElement | null>(null);
   /**
-   * タブを開く(タブの帯・サイドバーの群の題・狭い幅の目次の行)。履歴に積むので「戻る」で前のタブに戻る。
+   * タブを開く(目次のタブ。広い幅はサイドバーの第 1 段、狭い幅は上の帯の先頭)。履歴に積むので「戻る」で前のタブに戻る。
    * 新しいタブで開くなどの修飾つきの押し方はブラウザに任せる(リンクの href がそのタブの URL)
    */
   function openTab(e: MouseEvent, t: TabId): void {
@@ -308,17 +308,26 @@
       tab = t;
       flushSync();
     }
-    // ページがタブの帯より下までスクロールしていれば、帯が上端に来る位置へ(ページの先頭までは戻さない)
-    const top = tabsEl?.getBoundingClientRect().top;
-    // 帯の上端は小数の位置になることがある(上の行の高さが字の大きさから決まるため)。切り捨てて、帯が上の帯の下に少しも隠れないようにする
-    if (top != null && top < topbarPx) window.scrollTo({ top: Math.floor(window.scrollY + top - topbarPx), behavior: 'instant' });
+    // ページがタブの中身の先頭より下までスクロールしていれば、中身の先頭が上端(狭い幅では固定した目次の行の下)から
+    // 節の飛び先と同じ余白(12px)の位置へ(ページの先頭までは戻さない)
+    const top = document.querySelector<HTMLElement>('[data-tab-panel]:not([hidden])')?.getBoundingClientRect().top;
+    const gap = topbarPx + PANEL_GAP;
+    // 上端は小数の位置になることがある(上の行の高さが字の大きさから決まるため)。切り捨てて、中身が上の帯の下に少しも隠れないようにする
+    if (top != null && top < gap) window.scrollTo({ top: Math.floor(window.scrollY + top - gap), behavior: 'instant' });
   }
+  /** タブを押したときの、タブの中身の先頭と画面の上端(狭い幅では固定した目次の行の下)の間(節の飛び先の scroll-margin-top と同じ) */
+  const PANEL_GAP = 12;
 
-  // タブを切り替えて、焦点のあった要素が隠れたタブに入ったら(戻る / 進む・ページ内リンクで切り替えたとき)、焦点を今のタブの帯のリンクへ移す。
+  // タブを切り替えて、焦点のあった要素が隠れたタブに入ったら(戻る / 進む・ページ内リンクで切り替えたとき)、焦点を目次の今のタブのリンクへ移す
+  // (広い幅はサイドバー、狭い幅は上の帯)。目次の節のリンク(タブが替わると目次から消える)に焦点があったときも同じ。
   // そのままだと焦点が body に落ち、キーボードで続けて操作できない。スクロールはさせない
   let lastFocus: Element | null = null;
+  let lastFocusInToc = false;
   $effect(() => {
-    const onFocus = (e: FocusEvent): void => void (lastFocus = e.target as Element | null);
+    const onFocus = (e: FocusEvent): void => {
+      lastFocus = e.target as Element | null;
+      lastFocusInToc = !!lastFocus?.closest?.('nav.toc');
+    };
     document.addEventListener('focusin', onFocus);
     return () => document.removeEventListener('focusin', onFocus);
   });
@@ -327,9 +336,10 @@
     untrack(() => {
       const inHidden = (el: Element | null): boolean => !!el?.isConnected && !!el.closest('[data-tab-panel]')?.hasAttribute('hidden');
       const now = document.activeElement;
-      // ブラウザが隠れた要素から焦点を外すのは次の描画のとき(それまでは隠れた要素のまま)。外れた後なら body
-      const lost = inHidden(now) || ((!now || now === document.body) && inHidden(lastFocus));
-      if (lost) tabsEl?.querySelector<HTMLElement>('a[aria-current="page"]')?.focus({ preventScroll: true });
+      // ブラウザが隠れた要素から焦点を外すのは次の描画のとき(それまでは隠れた要素のまま)。外れた後なら body。
+      // 目次の節のリンクは、タブが替わると描き直して消える(この effect の時点で消えていて、焦点は body)
+      const lost = inHidden(now) || ((!now || now === document.body) && (inHidden(lastFocus) || (lastFocusInToc && !!lastFocus && !lastFocus.isConnected)));
+      if (lost) railEl?.querySelector<HTMLElement>('.toc-tabs a.toc-tab[aria-current="page"]')?.focus({ preventScroll: true });
     });
   });
 
@@ -543,13 +553,13 @@
     return n;
   });
 
-  /** 目次の 1 項目。id はページ内の節、href は別ページ */
-  type TocItem = { id: string; label: string; href?: undefined } | { href: string; label: string; id?: undefined };
+  /** 目次の節の 1 項目(ページ内の節) */
+  type TocItem = { id: string; label: string };
   /**
-   * 節の目次。広い画面(768px 以上)では左のサイドバー、狭い画面では上部の固定した 1 行。群で区切る(別ページは href)。
-   * tab のある群は本文のタブ(群の題がそのタブへのリンク)。節の並びは本文の並びと同じにする
+   * 目次。広い画面(768px 以上)では左のサイドバー、狭い画面では上部の固定した 1 行。どちらも出すのは「タブ 3 つ + 今のタブの節 + 別のページ」。
+   * タブ(概況・内訳・一覧)ごとの節の並びは本文の並びと同じにする。ほかのタブの節は目次に出さない(そのタブを開けば出る)
    */
-  const tocGroups = $derived.by((): { title: string; tab: TabId | null; items: TocItem[] }[] => [
+  const tocGroups = $derived.by((): { title: string; tab: TabId; items: TocItem[] }[] => [
     {
       title: '概況',
       tab: 'overview',
@@ -585,10 +595,23 @@
       ],
     },
     { title: '一覧', tab: 'list', items: [{ id: 'sessions', label: 'セッション一覧' }] },
-    { title: '付録', tab: null, items: [...(data?.failures ? [{ href: 'failures.html', label: '失敗の台帳の集計' }] : []), ...(data?.library ? [{ href: 'instructions.html', label: '指示文と skill' }] : []), { href: 'glossary.html', label: '用語の説明' }] },
   ]);
-  /** タブ(目次の群のうち tab のあるもの) */
-  const tabGroups = $derived(tocGroups.filter((g): g is { title: string; tab: TabId; items: TocItem[] } => g.tab != null));
+  /** 今のタブの群(目次に節を出す群) */
+  const currentGroup = $derived(tocGroups.find((g) => g.tab === tab) ?? tocGroups[0]);
+  /** 付録(別のページ。同じウィンドウで開く)。目次では線で区切った「別のページ」の群にし、項目に「別のページ」の印を付ける */
+  const pageLinks = $derived<{ href: string; label: string }[]>([
+    ...(data?.failures ? [{ href: 'failures.html', label: '失敗の台帳の集計' }] : []),
+    ...(data?.library ? [{ href: 'instructions.html', label: '指示文と skill' }] : []),
+    { href: 'glossary.html', label: '用語の説明' },
+  ]);
+  /** 広い画面(768px 以上。目次はサイドバー)。目次の作り(節をタブの下に入れ子にするか、行に続けて並べるか)を分ける */
+  const wideQuery = matchMedia('(min-width: 768px)');
+  let wide = $state(wideQuery.matches);
+  $effect(() => {
+    const on = (): void => void (wide = wideQuery.matches);
+    wideQuery.addEventListener('change', on);
+    return () => wideQuery.removeEventListener('change', on);
+  });
 
   /** 読んでいる節(目次の現在地の印)。今のタブの節のうち、見出しが画面上部 1/3(固定行の下)を越えた最後の節 */
   let current = $state('effect');
@@ -597,18 +620,11 @@
   let topbarPx = 0;
   let railEl = $state<HTMLElement | null>(null);
   $effect(() => {
-    const wide = matchMedia('(min-width: 768px)');
-    const h = railHeight;
-    const apply = (): void => {
-      topbarPx = wide.matches ? 0 : h;
-      document.documentElement.style.setProperty('--topbar-h', `${topbarPx}px`);
-    };
-    apply();
-    wide.addEventListener('change', apply);
-    return () => wide.removeEventListener('change', apply);
+    topbarPx = wide ? 0 : railHeight;
+    document.documentElement.style.setProperty('--topbar-h', `${topbarPx}px`);
   });
   $effect(() => {
-    const ids = (tocGroups.find((g) => g.tab === tab)?.items ?? []).map((i) => i.id).filter((id): id is string => !!id);
+    const ids = currentGroup.items.map((i) => i.id);
     if (!ids.length) return;
     let queued = false;
     const mark = (): void => {
@@ -702,6 +718,15 @@
   });
 </script>
 
+<!-- 目次の、今のタブの節(広い幅ではタブの下の入れ子、狭い幅では行のタブの後ろ) -->
+{#snippet sections(g: { title: string; items: TocItem[] })}
+  <ol class="toc-secs" aria-label="{g.title}の節">
+    {#each g.items as it (it.id)}
+      <li><a href="#{it.id}" aria-current={current === it.id ? 'true' : undefined}>{it.label}</a></li>
+    {/each}
+  </ol>
+{/snippet}
+
 {#if !data}
   <main class="wrap error-page">
     <h1 translate="no">Copilot Session Atlas</h1>
@@ -748,31 +773,31 @@
           </p>
           <button type="button" class="btn" disabled={isEmptyFilter(filter)} onclick={reset}>解除</button>
         </div>
+        <!-- 目次: タブ 3 つ → 今のタブの節 → 別のページ(付録)。広い幅では今のタブの節をそのタブの下に字下げして入れ子にし、
+             狭い幅ではタブを行の先頭に留めて、続けて今のタブの節と別のページを横に流す(どちらも、ほかのタブの節は出さない) -->
         <nav class="toc" aria-label="ページ内の移動">
-          <!-- 狭い幅の行の先頭のタブ。広い幅では、タブは下の群の題に出す -->
           <div class="toc-group toc-tabs" role="group" aria-label="タブ">
             <ol>
-              {#each tabGroups as g (g.tab)}
-                <li><a href={tabHref(g.tab)} aria-current={tab === g.tab ? 'page' : undefined} onclick={(e) => openTab(e, g.tab)}>{g.title}</a></li>
+              {#each tocGroups as g (g.tab)}
+                {@const t = g.tab}
+                <li>
+                  <a class="toc-tab" href={tabHref(t)} aria-current={tab === t ? 'page' : undefined} onclick={(e) => openTab(e, t)} data-testid="toc-tab-{t}">{g.title}</a>
+                  {#if wide && t === tab}{@render sections(g)}{/if}
+                </li>
               {/each}
             </ol>
           </div>
-          {#each tocGroups as g (g.title)}
-            <!-- 狭い幅では今のタブの節だけを並べる(広い幅ではどのタブの節も出し、押すとそのタブに移る) -->
-            <div class="toc-group" class:off={g.tab != null && g.tab !== tab} role="group" aria-label={g.title}>
-              {#if g.tab}
-                {@const t = g.tab}
-                <a class="toc-tab" href={tabHref(t)} aria-current={tab === t ? 'page' : undefined} onclick={(e) => openTab(e, t)} data-testid="toc-tab-{t}">{g.title}</a>
-              {:else}
-                <span class="toc-title" aria-hidden="true">{g.title}</span>
-              {/if}
-              <ol>
-                {#each g.items as it (it.label)}
-                  <li><a href={it.href ?? `#${it.id}`} aria-current={it.id && current === it.id ? 'true' : undefined}>{it.label}</a></li>
-                {/each}
-              </ol>
-            </div>
-          {/each}
+          {#if !wide}
+            <div class="toc-group" role="group" aria-label={currentGroup.title}>{@render sections(currentGroup)}</div>
+          {/if}
+          <div class="toc-group toc-pages" role="group" aria-label="別のページ">
+            <span class="toc-title" aria-hidden="true">別のページ</span>
+            <ol>
+              {#each pageLinks as p (p.href)}
+                <li><a href={p.href}>{p.label}<span class="pg" aria-hidden="true"><Icon name="page" /></span></a></li>
+              {/each}
+            </ol>
+          </div>
         </nav>
       </div>
     </div>
@@ -794,15 +819,8 @@
           {/if}
         </div>
 
-        <!-- 本文のタブ(目次の群と同じ)。押すと履歴に積む。隠れたタブも描いておく(印刷では全部出す) -->
-        <nav class="tabs" aria-label="レポートのタブ" bind:this={tabsEl} data-testid="report-tabs">
-          <ul>
-            {#each tabGroups as g (g.tab)}
-              <li><a href={tabHref(g.tab)} aria-current={tab === g.tab ? 'page' : undefined} onclick={(e) => openTab(e, g.tab)} data-testid="tab-{g.tab}">{g.title}</a></li>
-            {/each}
-          </ul>
-        </nav>
-
+        <!-- 本文のタブ。切り替えは目次のタブ(広い幅はサイドバーの第 1 段、狭い幅は上の帯の先頭)の 1 か所だけで、本文の上にタブの帯は置かない。
+             隠れたタブも描いておく(ページ内リンクの行き先を引ける。印刷では全部出す) -->
         <div class="tab-panel" data-tab-panel="overview" hidden={tab !== 'overview'}>
           <!-- 概況の順: 上長の 4 つの問い(効いているか(主役)→ どこで効くか → 何が効くか → 信じてよいか)→ 規模と推移(指標の 4 枚)→ プロジェクト上位と要点 → 根拠の節 -->
           <Effect {agg} sessions={filtered} allSessions={sessions} {judged} meta={data.judgments} {editable} {tasks} retention={!!data.retention} personFiltered={!!filter.person} />
@@ -880,7 +898,7 @@
   }
   /* 製品名と、生成日時・集計対象の 1 行は、続けて流して折り返す(製品名の右から始める)。
      製品名の下に別の行を立てると、判定を取り込んだときの長い文で上の帯が 3 行になり、最初の 1 画面の主役と指標を押し下げるため。
-     タブの帯より上の行は、行の高さを整数の px にする(帯の上端が小数の位置になると、タブを押して帯を上端へ送ったときに 1px 未満ずれる)。
+     タブの中身より上の行は、行の高さを整数の px にする(中身の上端が小数の位置になると、タブを押して中身の先頭を上端の近くへ送ったときに 1px 未満ずれる)。
      行の高さは字の大きさに比べた値にして(文字を大きくしたときに行が重ならないように)、字の段ごとに整数の px になる値を選ぶ */
   .mast-title {
     font-size: 0.75rem;
@@ -1065,50 +1083,6 @@
     max-width: 90ch;
     margin: 0;
   }
-  /* 本文のタブの帯(本文の上端。どの幅でも出す)。今のタブは墨の太字とアクセントの 2px の下線(地は付けない)と aria-current="page" */
-  .tabs {
-    margin-top: 12px;
-    border-bottom: 1px solid var(--rule);
-  }
-  .tabs ul {
-    display: flex;
-    gap: 4px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .tabs a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 40px;
-    padding: 0 14px;
-    margin-bottom: -1px;
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--ink-2);
-    text-decoration: none;
-    border-bottom: 2px solid transparent;
-  }
-  .tabs a:hover {
-    color: var(--ink);
-    border-bottom-color: var(--rule-strong);
-  }
-  .tabs a[aria-current='page'] {
-    color: var(--ink);
-    font-weight: 600;
-    border-bottom-color: var(--accent);
-  }
-  @media (max-width: 720px) {
-    .tabs a {
-      flex: 1 1 0;
-      justify-content: center;
-      padding: 0 8px;
-    }
-    .tabs li {
-      display: flex;
-      flex: 1 1 0;
-    }
-  }
   /* プロジェクト上位と要点: 広い幅では横に並べる(5 : 7)。狭い幅は縦 */
   @media (min-width: 1200px) {
     .pair {
@@ -1118,93 +1092,89 @@
       align-items: start;
     }
   }
-  /* 印刷ではどのタブの節も出す(タブの帯は要らない) */
+  /* 印刷ではどのタブの節も出す */
   @media print {
-    .tabs {
-      display: none;
-    }
     .tab-panel[hidden] {
       display: block;
     }
   }
 
-  /* 目次のタブ。狭い幅の行では先頭に並べ(.toc-tabs。切り替えの .seg と同じ形)、今のタブ以外の群の節は隠す。広い幅では群の題(.toc-tab)がタブへのリンク */
-  .toc .toc-tabs ol {
-    gap: 0;
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--r-ctl);
-    overflow: clip;
-  }
-  .toc .toc-tabs a {
-    min-width: 0;
-    min-height: 28px;
-    padding: 0 10px;
-    font-weight: 600;
-    color: var(--ink-2);
-    border: 0;
-    background: var(--surface);
-  }
-  .toc .toc-tabs li + li a {
-    border-left: 1px solid var(--rule);
-  }
-  .toc .toc-tabs a:focus-visible {
-    outline-offset: -2px;
-  }
-  .toc .toc-tabs a:hover {
-    color: var(--ink);
-    background: var(--surface-2);
-    text-decoration: none;
-  }
-  .toc .toc-tabs a[aria-current='page'] {
-    color: var(--accent);
-    background: var(--accent-wash);
-  }
-  .toc .toc-group.off {
-    display: none;
-  }
-  /* 狭い幅の行: タブ 3 つは行の先頭に留め(横に流れる範囲の外)、流れるのは節のリンクだけ。今いるタブが流れて隠れないように */
-  .toc .toc-tabs {
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    padding-right: 10px;
-    background: var(--surface);
-  }
-  .toc .toc-tab {
-    display: none;
-  }
-  @media (min-width: 768px) {
+  /* 目次(帯そのものと節のリンクの見た目は base.css の .rail / .toc)。第 1 段はタブ 3 つ(.toc-tab)、今のタブの節(.toc-secs)、別のページ(.toc-pages。base.css)。
+     タブの今のものは塗り(淡いアクセントの地とアクセントの字)、今いる節は塗らずにアクセントの字と線(狭い幅は下の 2px、広い幅は左の 2px)で、見分けがつくようにする */
+  @media (max-width: 767.98px) {
+    /* 狭い幅の行: タブ 3 つは行の先頭に留め(横に流れる範囲の外。切り替えの .seg と同じ形)、流れるのは節と別のページのリンクだけ。今いるタブが流れて隠れないように */
     .toc .toc-tabs {
-      display: none;
-      position: static;
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      padding-right: 10px;
+      background: var(--surface);
     }
-    .toc .toc-tabs + .toc-group {
-      margin-top: 0;
+    .toc .toc-tabs > ol {
+      gap: 0;
+      border: 1px solid var(--rule-strong);
+      border-radius: var(--r-ctl);
+      overflow: clip;
     }
-    .toc .toc-group.off {
-      display: block;
-    }
-    /* 群の題(base.css の .toc-title と同じ大きさ)を、押せる高さのリンクにする。今のタブはアクセントの字(地は付けない。すぐ下の今いる節の淡い地と重ねて見せないため) */
-    .toc .toc-tab {
-      display: flex;
-      align-items: center;
+    .toc a.toc-tab {
+      min-width: 0;
       min-height: 28px;
       padding: 0 10px;
-      margin-bottom: 2px;
-      font-size: 0.75rem;
       font-weight: 600;
       color: var(--ink-2);
-      background: none;
       border: 0;
-      border-radius: var(--r-ctl);
+      background: var(--surface);
+    }
+    .toc .toc-tabs li + li a.toc-tab {
+      border-left: 1px solid var(--rule);
+    }
+    .toc a.toc-tab:hover {
+      color: var(--ink);
+      background: var(--surface-2);
       text-decoration: none;
     }
-    .toc .toc-tab:hover {
-      background: var(--surface-2);
+    .toc a.toc-tab[aria-current='page'] {
+      color: var(--accent);
+      background: var(--accent-wash);
+    }
+  }
+  .toc a.toc-tab:focus-visible {
+    outline-offset: -2px;
+  }
+  @media (min-width: 768px) {
+    /* タブ: 1 行ずつのリンク(節より一回り大きい字)。今のタブは淡いアクセントの地にアクセントの太字 */
+    .toc a.toc-tab {
+      min-height: 32px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--ink-2);
+    }
+    .toc a.toc-tab:hover {
       color: var(--ink);
     }
-    .toc .toc-tab[aria-current='page'] {
+    .toc a.toc-tab[aria-current='page'] {
       color: var(--accent);
+      background: var(--accent-wash);
+    }
+    /* 今のタブの節: タブの下に字下げし、左の細い罫(1px)を縦に通す。今いる節は塗らず、アクセントの字と、罫に重ねた 2px の線 */
+    .toc .toc-secs {
+      gap: 0;
+      margin: 4px 0 8px 18px;
+      border-left: 1px solid var(--rule);
+    }
+    .toc .toc-secs a {
+      margin-left: -1px;
+      padding-left: 12px;
+      border-left: 2px solid transparent;
+      border-radius: 0 var(--r-ctl) var(--r-ctl) 0;
+    }
+    .toc .toc-secs a[aria-current] {
+      color: var(--accent);
+      background: none;
+      border-left-color: var(--accent);
+    }
+    .toc .toc-secs a[aria-current]:hover {
+      background: var(--surface-2);
     }
   }
 </style>
