@@ -327,7 +327,7 @@
       </p>
       {#if !tasks && reasons}
         <!-- 判定するセッションの理由ごとの数(版の記録が無い前からの判定は、費用を抑えるため自動では入れない) -->
-        <p class="state" data-testid="chat-reasons">判定するのは、未判定 <strong>{int(reasons.unjudged)}</strong> 件・版が古い <strong>{int(reasons.stale)}</strong> 件・判定の後に続いた <strong>{int(reasons.continued)}</strong> 件です。{#if reasons.noVersion > 0}<span data-testid="chat-reasons-noversion">版の記録が無い前からの判定 {int(reasons.noVersion)} 件は入れません(判定し直すときは、コマンドでそのセッションだけの束を作ります)。</span>{/if}</p>
+        <p class="state" data-testid="chat-reasons">判定するのは、未判定 <strong>{int(reasons.unjudged)}</strong> 件・版が古い <strong>{int(reasons.stale)}</strong> 件・判定の後に続いた <strong>{int(reasons.continued)}</strong> 件です。{#if reasons.noVersion > 0}<span data-testid="chat-reasons-noversion">判定が済んでいて版の記録が無い {int(reasons.noVersion)} 件は入れません(判定し直すときは、コマンドでそのセッションだけの束を作ります)。</span>{/if}</p>
       {/if}
       <button type="button" class={primary === 'make' ? 'btn primary' : 'btn'} disabled={off || pending === 0} data-testid="chat-bundle" onclick={makeBundle}>{makeLabel}</button>
       {#if zipMode && parts.length > 0}

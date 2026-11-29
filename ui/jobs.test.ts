@@ -373,7 +373,7 @@ describe('画面からの操作(Phase 14)', () => {
     try {
       await page.goto(server.url);
       await openChat();
-      await expect.poll(() => reasons.innerText()).toBe('判定するのは、未判定 1 件・版が古い 2 件・判定の後に続いた 2 件です。版の記録が無い前からの判定 3 件は入れません(判定し直すときは、コマンドでそのセッションだけの束を作ります)。');
+      await expect.poll(() => reasons.innerText()).toBe('判定するのは、未判定 1 件・版が古い 2 件・判定の後に続いた 2 件です。判定が済んでいて版の記録が無い 3 件は入れません(判定し直すときは、コマンドでそのセッションだけの束を作ります)。');
       expect(await page.getByTestId('chat-bundle').innerText()).toMatch(/判定する 5 件/);
       await page.getByTestId('chat-close').click();
       await dialog.waitFor({ state: 'hidden' });

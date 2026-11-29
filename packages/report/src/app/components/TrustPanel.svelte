@@ -172,9 +172,9 @@
         </tr>
         <tr data-testid="trust-judge-version">
           <th scope="row">LLM の判定の版</th>
-          <td class="v">{#if versions.judged > 0}今の版 <span data-testid="trust-version-current">{int(versions.current)}</span>・古い版 <span data-testid="trust-version-old">{int(versions.old)}</span>・版の記録なし <span data-testid="trust-version-none">{int(versions.none)}</span> セッション{:else}<span class="missing-value">未判定</span>{/if}</td>
+          <td class="v">{#if versions.judged > 0}判定が 1 つでもある {int(versions.judged)} セッションのうち、今の版 <span data-testid="trust-version-current">{int(versions.current)}</span>・古い版 <span data-testid="trust-version-old">{int(versions.old)}</span>・版の記録なし <span data-testid="trust-version-none">{int(versions.none)}</span> セッション{:else}<span class="missing-value">未判定</span>{/if}</td>
           <td>
-            {#if versions.judged > 0}判定の後にセッションが続いたもの <span data-testid="trust-continued">{int(versions.continued)}</span> セッション。古い版と、判定の後に続いたものは、次に「判定する…」で作る束に入ります。版の記録なしは前の版の atlas で取り込んだ判定で、自動では判定し直しません。{/if}
+            {#if versions.judged > 0}判定の後にセッションが続いたもの <span data-testid="trust-continued">{int(versions.continued)}</span> セッション。古い版と、判定の後に続いたものは、次に「判定する…」で作る束に入ります。版の記録なしは前の版の atlas で取り込んだ判定で、判定し直しません(まだの工数や依頼だけを束に入れます)。{/if}
           </td>
         </tr>
         <tr data-testid="trust-aiu">
