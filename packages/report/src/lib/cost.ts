@@ -119,11 +119,34 @@ export function perHourText(p: CostPerHour, scope: string, int: (n: number) => s
   return `${scope}のうち、推定人手工数と AIU の記録の両方がある ${int(p.sessions)} セッションの、費用 ÷ 推定人手工数`;
 }
 
+/**
+ * 主役の枠の「推定人手 1 時間あたりの AI の費用」の値の下の短い 1 行(「。」なし)。出すときは何件で割ったか、出さないときは理由。
+ * 比の母集団のうちの何件か・下限の文の全文(perHourText)は「信じてよいか」の AIU の行に置く
+ */
+export function perHourShortText(p: CostPerHour, int: (n: number) => string): string {
+  if (p.why === 'none') return '推定と AIU の両方があるセッションがありません';
+  if (p.why === 'few') return `推定と AIU の両方がある ${int(p.sessions)} セッションで、下限 ${int(p.min)} 件に届きません`;
+  if (p.why === 'zero') return `推定と AIU の両方がある ${int(p.sessions)} セッションの推定が計 0 時間です`;
+  return `推定と AIU の両方がある ${int(p.sessions)} セッション`;
+}
+
 /** 費用の記録が一部だけか(AIU の記録が無いセッションがある。額は実際より少なく出る) */
 export const costPartial = (t: Pick<CostTally, 'sessions' | 'withAiu'>): boolean => t.withAiu < t.sessions;
 
 /** 費用の記録が一部だけのときの注意の言葉 */
 export const COST_PARTIAL_TEXT = '記録が一部だけなので、実際より少なく出ます';
+
+/** 主役の枠の費用の値の下に、記録の内訳と並べる短い注意の言葉(記録が一部だけのとき) */
+export const COST_PARTIAL_SHORT = '実際より少なく出ます';
+
+/**
+ * 主役の枠の費用の値の下の短い 1 行(「。」なし)。「AIU の記録がある k / n セッション分」、全部にあれば「AIU の記録がある全 n セッション分」。
+ * premium request だけのセッションの数は「信じてよいか」の AIU の行に置く
+ */
+export function costScopeShortText(t: Pick<CostTally, 'sessions' | 'withAiu'>, int: (n: number) => string): string {
+  if (t.sessions === 0) return 'セッションがありません';
+  return t.withAiu < t.sessions ? `AIU の記録がある ${int(t.withAiu)} / ${int(t.sessions)} セッション分` : `AIU の記録がある全 ${int(t.sessions)} セッション分`;
+}
 
 /**
  * 「推定人手工数 ÷ AI の実働」の比の母集団と同じセッション(合計に入れる推定と、実働の記録の両方があるもの。集計の ratioBase と同じ決め方)。
@@ -131,10 +154,4 @@ export const COST_PARTIAL_TEXT = '記録が一部だけなので、実際より�
  */
 export function ratioBaseSessions<T extends Pick<SessionSummary, 'judgment' | 'activeMs'>>(sessions: readonly T[]): T[] {
   return sessions.filter((s) => s.judgment?.hours != null && !isLowConfidence(s.judgment) && s.activeMs != null);
-}
-
-/** 費用の記録の内訳の 1 文(「AIU の記録がある k / n セッション分」と、premium request だけのもの) */
-export function costRecordText(t: Pick<CostTally, 'sessions' | 'withAiu' | 'premiumOnly'>, int: (n: number) => string): string {
-  const pr = t.premiumOnly > 0 ? `。premium request だけの ${int(t.premiumOnly)} セッションは金額にしていません` : '';
-  return `AIU の記録がある ${int(t.withAiu)} / ${int(t.sessions)} セッション分${pr}`;
 }

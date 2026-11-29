@@ -91,14 +91,15 @@ describe('画面の操作', () => {
     await expect.poll(() => page.locator(`[data-tab-panel="${t}"]`).isHidden()).toBe(false);
   };
 
-  it('t. 管理ツールのタスクの記録が無ければ、タスクの節もタスク単位の棒も出さず、「効いているか」はセッション単位と設定の案内の 1 文。規模と推移は 4 枚のまま', async () => {
+  it('t. 管理ツールのタスクの記録が無ければ、タスクの節もタスク単位の棒も出さず、「効いているか」はセッション単位で、設定の案内は「読み方」に。規模と推移は 4 枚のまま', async () => {
     await page.goto(server.url);
     await page.locator('#overview .metrics').waitFor({ state: 'visible' });
     expect(await page.getByTestId('tasks-panel').count()).toBe(0);
     expect(await page.getByTestId('cover-tasks-work').count()).toBe(0);
     expect(await page.locator('#overview .metric').count()).toBe(4);
     expect(await page.getByTestId('effect').getAttribute('data-mode')).toBe('sessions');
-    expect(await page.getByTestId('effect-task-hint').innerText()).toBe('管理ツールのタスクの XML を設定すると、タスクごとの効果が出ます(設定の仕方)。');
+    expect(await page.getByTestId('effect-task-hint').count()).toBe(0);
+    expect(await page.getByTestId('effect-explain').getByTestId('effect-task-tool-hint').textContent()).toBe('管理ツールのタスクの XML を設定すると、タスクごとの効果が出ます(設定の仕方)。');
     expect(await page.getByTestId('trust-tasks').count()).toBe(0);
   });
 

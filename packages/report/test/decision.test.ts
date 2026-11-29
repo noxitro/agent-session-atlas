@@ -3,15 +3,15 @@
 // 数字はどれも架空の値
 import { describe, expect, it } from 'vitest';
 import { COMPARE_MIN_SESSIONS, COMPARE_MIN_TURNS, resolveCompareRequest } from '../src/lib/compare.ts';
-import { COST_PARTIAL_TEXT, costPartial, costPerHumanHour, costRecordText, costTally, perHourText, ratioBaseSessions, USD_PER_AIU, usdText } from '../src/lib/cost.ts';
-import { int } from '../src/lib/format.ts';
+import { COST_PARTIAL_SHORT, COST_PARTIAL_TEXT, costPartial, costPerHumanHour, costScopeShortText, costTally, perHourShortText, perHourText, ratioBaseSessions, USD_PER_AIU, usdText } from '../src/lib/cost.ts';
+import { int, percent } from '../src/lib/format.ts';
 import { mainPhaseCounts, mainPhaseOf, outOfRangeTurns } from '../src/lib/main-phase.ts';
 import { phaseValue, usualPhaseRows } from '../src/lib/phase-value.ts';
 import { keptSummary, RETENTION_MIN_SESSIONS, type RetentionItem } from '../src/lib/retention.ts';
 import { diffVerdict, diffVerdictText, groupStats, rowHasValue, SETTING_NAMES_MAX, settingTable, splitFolded, usedNames, wikiAnswer } from '../src/lib/setting-groups.ts';
 import { bucket } from '../src/lib/aggregate.ts';
 import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_CELL, SHORT_ACTIVE_TEXT, hoursText, shortActive, shortRatio } from '../src/lib/effort-ratio.ts';
-import { comparableShare, effectCost, effectTimes, effectTimesScopeText, taskEffectState, taskQuality, taskRangeWhyText, taskRatio, taskRatioScopeText, taskRetention, taskSessionsFewText } from '../src/lib/task-effect.ts';
+import { comparableShare, effectCost, effectTimes, effectTimesScopeText, taskEffectState, taskQuality, taskRangeWhyText, taskRatio, taskRetention, taskSessionsFewText } from '../src/lib/task-effect.ts';
 import type { TurnTuple } from '../src/lib/turns.ts';
 import type { SessionSummary, TaskRow, TasksReport } from '../src/lib/types.ts';
 import { VERDICT_RATE_MIN_TURNS, verdictAggregate, type VerdictTuple } from '../src/lib/verdicts.ts';
@@ -68,11 +68,14 @@ describe('AI の費用(定価換算の目安)', () => {
     const t = costTally([session('a', { nano: 300 * NANO }), session('b', { nano: 200 * NANO }), session('c', { premium: 3 }), session('d')]);
     expect(t).toMatchObject({ sessions: 4, withAiu: 2, premiumOnly: 1, noRecord: 1, aiu: 500 });
     expect(t.usd).toBeCloseTo(5);
-    expect(costRecordText(t, int)).toBe('AIU の記録がある 2 / 4 セッション分。premium request だけの 1 セッションは金額にしていません');
+    // 主役の枠の値の下の短い 1 行(premium request だけの数は「信じてよいか」の AIU の行)。全部にあれば「全 n セッション分」
+    expect(costScopeShortText(t, int)).toBe('AIU の記録がある 2 / 4 セッション分');
+    expect(costScopeShortText(costTally([session('a', { nano: NANO }), session('b', { nano: NANO })]), int)).toBe('AIU の記録がある全 2 セッション分');
     // 記録が一部だけなら注意(額は実際より少なく出る)
     expect(costPartial(t)).toBe(true);
     expect(costPartial(costTally([session('a', { nano: NANO })]))).toBe(false);
     expect(COST_PARTIAL_TEXT).toBe('記録が一部だけなので、実際より少なく出ます');
+    expect(COST_PARTIAL_SHORT).toBe('実際より少なく出ます');
     // 足したセッションが無ければ金額は無い(0 ドルと書かない)
     expect(costTally([session('c', { premium: 1 })]).usd).toBeNull();
   });
@@ -103,6 +106,13 @@ describe('AI の費用(定価換算の目安)', () => {
     const scope = '比の母集団(推定と実働の記録の両方がある 9 セッション)';
     expect(perHourText(zero, scope, int)).toBe(`${scope}のうち、推定人手工数と AIU の記録の両方がある ${min} セッションの推定人手工数の合計が 0 時間なので出していません`);
     expect(perHourText(costPerHumanHour([]), scope, int)).toBe(`${scope}に、推定人手工数と AIU の記録の両方があるセッションが無いので出していません`);
+    // 主役の枠の短い 1 行(母集団の全文は「信じてよいか」)
+    expect(perHourShortText(zero, int)).toBe(`推定と AIU の両方がある ${min} セッションの推定が計 0 時間です`);
+    expect(perHourShortText(costPerHumanHour([]), int)).toBe('推定と AIU の両方があるセッションがありません');
+    const few = costPerHumanHour(times(min - 1, (i) => session(`f${i}`, { nano: NANO, hours: 1 })));
+    expect(perHourShortText(few, int)).toBe(`推定と AIU の両方がある ${min - 1} セッションで、下限 ${min} 件に届きません`);
+    const ok = costPerHumanHour(times(min, (i) => session(`o${i}`, { nano: NANO, hours: 1 })));
+    expect(perHourShortText(ok, int)).toBe(`推定と AIU の両方がある ${min} セッション`);
   });
 
   it('セッションが主役のときの母集団は、比と同じ(合計に入れる推定と実働の記録の両方がある)セッション', () => {
@@ -395,10 +405,10 @@ describe('タスク単位(効いているか)', () => {
     expect(st.ratio).toBeCloseTo((10 + 2 * pad) / (4 + pad));
     expect(st.range!.low).toBeCloseTo((5 + pad) / (4 + pad));
     expect(st.range!.high).toBeCloseTo((20 + 4 * pad) / (4 + pad));
-    // N と K の言い分け(セッション単位の文と同じ形)
-    expect(taskRatioScopeText(st)).toBe('実働の記録がある 3 件で比べています(比べられる完了タスク 4 件のうち。紐づいたセッションのどれかに実働の記録が無いタスクは除外。紐づいたタスクは 5 件)。');
-    // K = N なら summary と同じ母集団(紐づいたタスクの件数つき)
-    expect(taskRatioScopeText({ included: 3, base: 3, linked: 5 })).toBe('比べられる完了タスク 3 件の合計どうしで比べています(紐づいたタスク 5 件のうち)。');
+    // 主役の組の下の共通の 1 行は、N と K を言い分ける
+    expect(effectTimesScopeText({ base: 'tasks', n: st.base }, { shown: 99, included: st.included })).toBe('実働の記録がそろった比べられる完了タスク 3 件(4 件のうち)の合計');
+    // K = N なら件数だけ
+    expect(effectTimesScopeText({ base: 'tasks', n: 3 }, { shown: 99, included: 3 })).toBe('比べられる完了タスク 3 件の合計');
   });
 
   it('K が下限に届かなければセッション単位に戻し、理由を分ける。比べられる完了タスクが下限に届かないとき・実働が 0 のときも', () => {
@@ -476,8 +486,8 @@ describe('タスク単位(効いているか)', () => {
     expect(t).toMatchObject({ base: 'tasks', human: { hours: st.hours, low: st.low, high: st.high }, aiMs: st.activeMs, ratio: st.ratio, range: st.range, short: false, n: st.base });
     // 比は 2 つの時間の比と同じ値(組と比の行で母集団が食い違わない)
     expect(t.ratio).toBeCloseTo(t.human!.hours / (t.aiMs! / H));
-    // 値の直下の母集団の 1 行は、実働の記録がそろった比べられる完了タスク(K)の数
-    expect(effectTimesScopeText(t)).toBe(`比べられる完了タスク ${int(st.base)} 件分`);
+    // 2 つの時間の下の共通の 1 行は、実働の記録がそろった比べられる完了タスク(K)の数
+    expect(effectTimesScopeText(t, { shown: 0, included: st.base })).toBe(`比べられる完了タスク ${int(st.base)} 件の合計`);
     // AI の実働が 1 時間に届かない(分・秒で書く)なら注意。境目は時間の書き方が切り替わる所と同じ(丸めて 60 分になる値は「1 時間」で注意しない)
     expect(effectTimes({ ...st, activeMs: 8 * 60_000 }, o, true).short).toBe(true);
     expect(effectTimes({ ...st, activeMs: 59.9 * 60_000 }, o, true).short).toBe(false);
@@ -497,17 +507,22 @@ describe('タスク単位(効いているか)', () => {
     expect(t.ratio).toBeCloseTo(6);
     expect(t.range!.low).toBeCloseTo(3);
     expect(t.range!.high).toBeCloseTo(12);
-    // 値の直下の母集団の 1 行は、比の母集団(推定と実働の記録の両方がある)の数。実働の記録が無い推定と未判定は数えない
-    expect(effectTimesScopeText(t)).toBe(`推定のある ${int(EFFORT_RATIO_MIN_SESSIONS)} セッション分`);
+    // 2 つの時間の下の共通の 1 行は、比の母集団(推定と実働の記録の両方がある)の数と、表示中に占める件数の割合。実働の記録が無い推定と未判定は数えない
+    expect(effectTimesScopeText(t, { shown: o.sessions })).toBe(`推定のある ${int(EFFORT_RATIO_MIN_SESSIONS)} セッション(表示中の ${percent(EFFORT_RATIO_MIN_SESSIONS, xs.length)})の合計`);
     // 下限未満: 人手の推定は出さず(比も出さない)、AI の時間は判定の有無に関わらず表示中の全セッションの実働(記録のあるもの)
     const few = bucket('all', '全体', [...judgedXs.slice(1), session('plain', { activeMs: 4 * H })]);
     expect(effectTimes(none, few, true)).toEqual({ base: 'shown', human: null, aiMs: few.activeMs, ratio: null, range: null, short: false, n: EFFORT_RATIO_MIN_SESSIONS });
     expect(few.activeMs).toBe(((EFFORT_RATIO_MIN_SESSIONS - 1) * H) / 2 + 4 * H);
-    expect(effectTimesScopeText(effectTimes(none, few, true))).toBe('表示中の全セッション');
+    expect(effectTimesScopeText(effectTimes(none, few, true), { shown: few.sessions })).toBe(`AI が動いた時間は、表示中の全 ${int(few.sessions)} セッションの合計`);
     // 未判定も同じ。実働の記録が 1 件も無ければ null(「記録なし」)
     const plain = bucket('all', '全体', [session('p1', { activeMs: H }), session('p2', { activeMs: 2 * H })]);
     expect(effectTimes(none, plain, false)).toMatchObject({ base: 'shown', human: null, aiMs: 3 * H });
-    expect(effectTimesScopeText(effectTimes(none, plain, false))).toBe('表示中の全セッション');
+    expect(effectTimesScopeText(effectTimes(none, plain, false), { shown: plain.sessions })).toBe('AI が動いた時間は、表示中の全 2 セッションの合計');
+    // 実働の記録が無いセッションは除いた数を添える。1 件も無ければその旨
+    const mixed = bucket('all', '全体', [session('m1', { activeMs: H }), session('m2', { activeMs: null })]);
+    expect(effectTimesScopeText(effectTimes(none, mixed, false), { shown: mixed.sessions })).toBe('AI が動いた時間は、表示中の全 2 セッションの合計(実働の記録が無い 1 セッションは除く)');
+    const blank = bucket('all', '全体', [session('b1', { activeMs: null })]);
+    expect(effectTimesScopeText(effectTimes(none, blank, false), { shown: blank.sessions })).toBe('表示中の 1 セッションには、実働の記録がありません');
     // セッション単位でも、比の母集団の AI の実働が分・秒で書く長さなら注意(集計の単位の判定 shortRatio と同じ)
     const shortXs = bucket('all', '全体', times(EFFORT_RATIO_MIN_SESSIONS, (i) => session(`t${i}`, { hours: 3, activeMs: 60_000 })));
     expect(effectTimes(none, shortXs, true).short).toBe(true);

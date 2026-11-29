@@ -15,8 +15,9 @@ import { buildFixtureHome, FIXTURES, ROOT, cliCommand } from '../e2e/fixture-hom
 import { extractEmbedded } from '../packages/report/src/lib/embed.ts';
 import { isLowConfidence, partialMonthText } from '../packages/report/src/lib/aggregate.ts';
 import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_TEXT, hoursRangeText, hoursText, ratioRangeText, ratioScopeText, ratioText, shortActive } from '../packages/report/src/lib/effort-ratio.ts';
-import { int } from '../packages/report/src/lib/format.ts';
+import { int, percent } from '../packages/report/src/lib/format.ts';
 import type { ReportData, SessionSummary } from '../packages/report/src/lib/types.ts';
+import { effectTextLines } from './effect-lines.ts';
 
 const WORK = join(ROOT, 'out', 'ui-overview');
 
@@ -91,7 +92,8 @@ describe('概況の最初の節', () => {
     expect(await effect().locator('.track').count()).toBe(0);
     // 人手の推定が無いので、AI の時間は規模と推移の「実働時間」と同じ値と書き方(判定の有無に関わらず表示中の全セッション)
     expect(await page.getByTestId('effect-ai-total').innerText()).toBe(await page.getByTestId('metric-active').locator('.v').innerText());
-    expect(await page.getByTestId('effect-ai-scope').innerText()).toContain(`判定の有無に関わらず表示中の全 ${int(visible(data.unjudged!).length)} セッションの実働の合計です`);
+    expect(await page.getByTestId('effect-times-of').innerText()).toMatch(new RegExp(`^AI が動いた時間は、表示中の全 ${int(visible(data.unjudged!).length)} セッションの合計`));
+    expect(await page.getByTestId('effect-times-of').innerText()).not.toContain('LLM の推定');
     // 空の値(「未判定」)は主役の大きさにしない。主役の大きさは AI の時間の数
     const sz = (id: string): Promise<number> =>
       page.evaluate<number>(`(() => { const e = document.querySelector('[data-testid="${id}"]'); return parseFloat(getComputedStyle(e.querySelector('.num') ?? e).fontSize); })()`);
@@ -157,24 +159,25 @@ describe('概況の最初の節', () => {
     expect(await page.getByTestId('effect-ratio-why').innerText()).toBe(
       k === n ? `合計に入れた推定が ${n} 件のため、比は出していません(下限 ${EFFORT_RATIO_MIN_SESSIONS} 件)。` : `実働の記録がある推定が ${k} 件のため(合計に入れた推定 ${n} 件のうち)、比は出していません(下限 ${EFFORT_RATIO_MIN_SESSIONS} 件)。`,
     );
-    // 限定の文(用語の説明の言い方)は出し、比の読み方の文は比が無いので出さない
-    const note = await page.getByTestId('effect-ratio-note').innerText();
-    expect(note).toContain('人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です');
-    expect(note).not.toContain('1 を超えるほど');
+    // 推定の値を出さないので、枠に推定の文は付けない。限定の文の詳しい版(用語の説明の言い方)は「読み方」に
+    expect(await page.getByTestId('effect-ratio-note').count()).toBe(0);
+    expect(await page.getByTestId('effect-explain').textContent()).toContain('人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です');
     expect(await page.getByTestId('effect-ratio-range').count()).toBe(0);
     // 判定を取り込んだレポート: 上の帯とフッターは、集計に LLM を使っていないことと判定を取り込んだことを書き分ける
     expect(await page.getByTestId('mast-llm').innerText()).toContain('集計に LLM は使っていません。推定人手工数などの判定だけ、外部の LLM の結果を取り込んでいます');
     expect(await page.locator('footer').innerText()).toContain('推定人手工数などの判定だけ、外部の LLM の結果を取り込んでいます');
     // AI の時間は、判定の有無に関わらず表示中の全セッションの実働の合計(規模と推移の実働時間と同じ値)。細い棒は描かない
     expect(await page.getByTestId('effect-ai-total').innerText()).toBe(await page.getByTestId('metric-active').locator('.v').innerText());
-    expect(await page.getByTestId('effect-ai-scope').innerText()).toContain('判定の有無に関わらず表示中の全');
+    expect(await page.getByTestId('effect-times-of').innerText()).toMatch(/^AI が動いた時間は、表示中の全 [\d,]+ セッションの合計/);
     expect(await effect().locator('.track').count()).toBe(0);
     expect(await page.getByTestId('judgments-ratio').innerText()).toBe('—');
-    // 推定が覆う範囲: 判定済み(確信度の低いものも含む)/ 表示中
+    // 推定が覆う範囲(枠から「信じてよいか」の先頭の行へ): 判定済み(確信度の低いものも含む)/ 表示中
     const judged = visible(data.few!).filter((s) => s.judgment?.hours != null).length;
-    expect(await page.getByTestId('effect-cover').innerText()).toContain(`判定済み ${judged} / ${int(visible(data.few!).length)} セッション`);
-    // 確信度の低い推定の札(fixture には 1 件ある)
-    expect(await effect().getByTestId('effort-uncertain').innerText()).toMatch(/^確信度の低い推定 \d+ セッション/);
+    expect(await page.getByTestId('effect-cover').count()).toBe(0);
+    expect(await page.getByTestId('trust-cover').innerText()).toContain(`判定済み ${judged} / ${int(visible(data.few!).length)} セッション`);
+    // 確信度の低い推定(fixture には 1 件ある)も「信じてよいか」の 2 つの時間と比の母集団の行に
+    expect(await effect().getByTestId('effort-uncertain').count()).toBe(0);
+    expect(await page.getByTestId('trust-uncertain').innerText()).toMatch(/^確信度の低い推定 \d+ セッション\(計 [\d,.]+ 時間\)は入れていません$/);
     // プロジェクトごとの表: 合計に入れる推定が無い行(確信度の低い推定だけ)の AI の実働は「0秒」ではなく「—」
     const bases = await page.getByTestId('judgments-row-base').allInnerTexts();
     const ais = await page.getByTestId('judgments-row-ai').allInnerTexts();
@@ -208,20 +211,22 @@ describe('概況の最初の節', () => {
     // 比の幅(推定の幅の下端・上端 ÷ AI の実働)を主役の数字の下と、AI 投入量 vs 推定人手工数の欄に同じ書き方で
     expect(await page.getByTestId('effect-ratio-range').innerText()).toBe(expectedRange);
     expect(await page.getByTestId('judgments-ratio-range').innerText()).toBe(expectedRange);
-    // 主役の数字の近くに、どのセッションの比かを書く(大きな数字だけを読む人が全体の比と受け取らないように)。
-    // 比の母集団・合計に入れた推定・判定済みの違いを 1 文で
-    expect(await page.getByTestId('effect-ratio-scope').innerText()).toBe(
+    // 主役の数字の近くには、何件の合計か(表示中の何 % か)だけを 1 行で(大きな数字だけを読む人が全体の比と受け取らないように)。
+    // 比の母集団・合計に入れた推定・判定済みの違いの 1 文は「信じてよいか」の 2 つの時間と比の母集団の行に
+    expect(await page.getByTestId('effect-ratio-scope').count()).toBe(0);
+    expect(await page.getByTestId('effect-times-of').innerText()).toBe(`推定のある ${int(xs.length)} セッション(表示中の ${percent(xs.length, visible(data.ratio!).length)})の合計。LLM の推定で、削減量ではなく目安です。`);
+    expect(await page.getByTestId('trust-ratio-scope').innerText()).toBe(
       ratioScopeText({ sessions: visible(data.ratio!).length, judgedSessions: judgedN, humanSessions: all.length, ratioBase: { sessions: xs.length, hours: human, low, high, activeMs: active * 3_600_000 } }),
     );
-    // 表示中のセッションのうち、どれだけで比べたか(大きな数字を全体の比と受け取らないように)
-    expect(await page.getByTestId('effect-ratio-scope').innerText()).toMatch(new RegExp(`^表示中 ${int(visible(data.ratio!).length)} セッションのうち、`));
+    expect(await page.getByTestId('trust-ratio-scope').innerText()).toMatch(new RegExp(`^表示中 ${int(visible(data.ratio!).length)} セッションのうち、`));
     if (xs.length < all.length) {
-      expect(await page.getByTestId('effect-ratio-scope').innerText()).toContain(`実働の記録がある ${int(xs.length)} 件(`);
-      expect(await page.getByTestId('effect-ratio-scope').innerText()).toContain(`で比べています(合計に入れた推定 ${int(all.length)} 件のうち`);
-      // 合計に入れた推定全体の合計は、棒と別の札に
-      expect(await page.getByTestId('effort-total').innerText()).toContain(`合計に入れた推定 ${int(all.length)} セッションの推定人手工数は計`);
+      expect(await page.getByTestId('trust-ratio-scope').innerText()).toContain(`実働の記録がある ${int(xs.length)} 件(`);
+      expect(await page.getByTestId('trust-ratio-scope').innerText()).toContain(`で比べています(合計に入れた推定 ${int(all.length)} 件のうち`);
+      // 合計に入れた推定全体の合計は、主役の組と別に「信じてよいか」の同じ行の補足に
+      expect(await page.getByTestId('trust').getByTestId('effort-total').innerText()).toContain(`合計に入れた推定 ${int(all.length)} セッションの推定人手工数は計`);
     }
-    // 主役の組: 2 つの時間は比と同じ母集団(推定と実働の記録の両方があるセッション)の合計。母集団は組のすぐ下の 1 文(上の effect-ratio-scope)
+    expect(await effect().getByTestId('effort-total').count()).toBe(0);
+    // 主役の組: 2 つの時間は比と同じ母集団(推定と実働の記録の両方があるセッション)の合計。母集団は組のすぐ下の共通の 1 行
     expect(await page.getByTestId('effect-human').innerText()).toBe(hoursText(human));
     expect(await page.getByTestId('effect-human-range').innerText()).toBe(`幅 ${hoursRangeText(low, high)}`);
     expect(await page.getByTestId('effect-ai').innerText()).toBe(hoursText(active));
@@ -239,12 +244,14 @@ describe('概況の最初の節', () => {
       expect(await short.innerText()).toContain(SHORT_ACTIVE_TEXT);
       expect(await short.locator('svg').count()).toBe(1);
     }
-    // 判定の出所は、各判定の記録から数えた件数
-    expect(await effect().locator('.hero-src').innerText()).toMatch(/^(判定: .+ \d+ 件|最後の判定: )/);
-    // 推定が覆う範囲を実働でも(判定済みの実働 ÷ 表示中の実働。実働の記録が無いセッションはどちらにも入れない)
+    // 判定の出所は、各判定の記録から数えた件数(枠から「信じてよいか」の判定の出所の行へ)
+    expect(await effect().locator('.hero-src').count()).toBe(0);
+    expect(await page.getByTestId('trust-origin').locator('td').innerText()).toMatch(/^(判定: .+ \d+ 件|最後の判定: )/);
+    // 推定が覆う範囲を実働でも(判定済みの実働 ÷ 表示中の実働。実働の記録が無いセッションはどちらにも入れない)。「信じてよいか」の先頭の行
     const vis = visible(data.ratio!);
     const noActive = vis.filter((s) => s.activeMs == null).length;
-    const cover = await page.getByTestId('effect-cover-active').innerText();
+    expect(await page.getByTestId('effect-cover-active').count()).toBe(0);
+    const cover = await page.getByTestId('trust-cover-active').innerText();
     expect(cover).toMatch(/^実働では .+ \/ .+\(\d+(\.\d)?%\)/);
     if (noActive > 0) expect(cover).toContain(`。実働の記録が無い ${int(noActive)} セッションは除く)`);
     expect(await page.getByTestId('metric-active-scope').innerText()).toContain(`表示中 ${int(visible(data.ratio!).length)} 件の合計`);
@@ -253,15 +260,22 @@ describe('概況の最初の節', () => {
     if (shortActive(active)) expect(ai).toMatch(/^\d+(秒|分)$/);
     else expect(ai).toMatch(/^[\d,.]+ 時間$/);
     expect(ai).not.toContain('時間未満');
-    // 限定の文は 2 つの時間の下に、比の読み方の文は比の行の補足に(分母が短く注意を出すときは、読み方の文を出さない)
-    expect(await page.getByTestId('effect-ratio-note').innerText()).not.toContain('1 を超えるほど');
-    if (shortActive(active)) expect(await page.getByTestId('effect-ratio-hint').count()).toBe(0);
-    else expect(await page.getByTestId('effect-ratio-hint').innerText()).toBe('1 を超えるほど、人手より短い時間で済んだと推定されます。');
+    // 比の読み方の文(1 を超えるほど…)と限定の文の詳しい版は「読み方」に(枠には出さない)
+    expect(await page.getByTestId('effect-ratio-hint').count()).toBe(0);
+    expect(await page.getByTestId('effect-ratio-note').count()).toBe(0);
+    expect(await effect().locator('.card').innerText()).not.toContain('1 を超えるほど');
+    const explainText = await page.getByTestId('effect-explain').textContent();
+    expect(explainText).toContain('1 を超えるほど、人手より短い時間で済んだと推定されます');
+    expect(explainText).toContain('人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です');
     // AI 投入量 vs 推定人手工数の比の欄も同じ判定で注意
     expect(await page.getByTestId('judgments-ratio-short').count()).toBe(shortActive(active) ? 1 : 0);
     expect(await page.getByTestId('judgments-ratio-hint').count()).toBe(shortActive(active) ? 0 : 1);
-    // 2 つの時間の値の直下に、母集団の短い 1 行(比の母集団のセッションの数)
-    for (const id of ['effect-human-of', 'effect-ai-of']) expect(await page.getByTestId(id).innerText(), id).toBe(`推定のある ${int(xs.length)} セッション分`);
+    // 母集団の行は値ごとに繰り返さず、2 つの時間の下に 1 回だけ(上の effect-times-of)
+    for (const id of ['effect-human-of', 'effect-ai-of']) expect(await page.getByTestId(id).count(), id).toBe(0);
+    // 枠の中の文は短い行だけ(前の版の 20 行ほどから減らした)。費用の換算の前提は「信じてよいか」に
+    expect(await effectTextLines(page)).toBeLessThanOrEqual(12);
+    expect(await page.getByTestId('effect-cost-note').count()).toBe(0);
+    expect(await page.getByTestId('trust-cost').innerText()).toContain('請求額ではありません');
     // 比の行の項目名は用語の説明(推定人手工数 ÷ AI の実働)へのリンク
     expect(await page.getByTestId('effect-ratio-line').locator('a.ratio-k').innerText()).toBe('推定人手工数 ÷ AI の実働');
     expect(await page.getByTestId('effect-ratio-line').locator('a.ratio-k').getAttribute('href')).toBe('glossary.html#human-vs-ai');

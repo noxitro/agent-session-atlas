@@ -15,16 +15,17 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { shotOnFailure } from './failure-shot.ts';
 import { buildFixtureHome, FIXTURE_WIKIS, FIXTURES, ROOT, cliCommand } from '../e2e/fixture-home.ts';
 import { extractEmbedded } from '../packages/report/src/lib/embed.ts';
-import { costTally, usdText } from '../packages/report/src/lib/cost.ts';
+import { COST_PARTIAL_SHORT, costScopeShortText, costTally, usdText } from '../packages/report/src/lib/cost.ts';
 import { SHORT_ACTIVE_CELL, SHORT_ACTIVE_TEXT, hoursRangeText, hoursText, ratioRangeText, ratioText, shortActive, shortRatio } from '../packages/report/src/lib/effort-ratio.ts';
 import { aggregate } from '../packages/report/src/lib/aggregate.ts';
-import { int } from '../packages/report/src/lib/format.ts';
+import { int, percent } from '../packages/report/src/lib/format.ts';
 import { mainPhaseOf } from '../packages/report/src/lib/main-phase.ts';
 import { COMPARE_MIN_SESSIONS } from '../packages/report/src/lib/compare.ts';
 import { diffVerdictText, settingTable, wikiAnswer } from '../packages/report/src/lib/setting-groups.ts';
-import { comparableShare, taskEffectState, taskRatioScopeText } from '../packages/report/src/lib/task-effect.ts';
+import { EFFECT_ESTIMATE_NOTE, comparableShare, effectTimesScopeText, taskEffectState } from '../packages/report/src/lib/task-effect.ts';
 import { WIKI_NOT_COUNTED } from '../packages/report/src/lib/wiki.ts';
 import type { ReportData } from '../packages/report/src/lib/types.ts';
+import { effectTextLines } from './effect-lines.ts';
 
 const WORK = join(ROOT, 'out', 'ui-decision');
 const fileUrl = (p: string): string => `file:///${p.replace(/\\/g, '/')}`;
@@ -153,29 +154,40 @@ describe('概況の 4 つの問い', () => {
     // 「約」と幅の作法(幅をそろえられなければ、その理由)
     if (st.range) expect(await page.getByTestId('effect-ratio-range').innerText()).toBe(ratioRangeText(st.range));
     else expect(await page.getByTestId('effect-ratio-range-why').innerText()).toContain('幅は出していません');
-    expect(await page.getByTestId('effect-ratio-note').innerText()).toContain('削減量そのものではなく目安です');
+    // 枠の中に残す 3 点のうち 2 つ: 推定であること(札と共通の 1 行)と、何件の合計か(2 つの時間の下に 1 回だけ。値ごとに繰り返さない)
+    const timesOf = page.getByTestId('effect-times-of');
+    expect(await timesOf.innerText()).toBe(`${effectTimesScopeText({ base: 'tasks', n: st.base }, { shown: 0, included: st.included })}(絞り込みに従いません)。${EFFECT_ESTIMATE_NOTE}。`);
+    expect(await page.getByTestId('effect-tasks-fixed').innerText()).toBe('(絞り込みに従いません)');
+    for (const id of ['effect-human-of', 'effect-ai-of', 'effect-ratio-note', 'effect-ratio-scope', 'effect-task-count']) expect(await page.getByTestId(id).count(), id).toBe(0);
+    // 限定の文の詳しい版と比の読み方は「読み方」に(畳んだ中)
+    const explain = page.getByTestId('effect-explain');
+    expect(await explain.textContent()).toContain('人が付き添った時間や確認の手間は AI の実働に含まれないため、削減量そのものではなく目安です');
+    expect(await explain.textContent()).toContain('1 を超えるほど、人手より短い時間で済んだと推定されます');
     // この fixture は AI の実働が分で書く長さ: 比の行の横に注意の印と言葉(比は消さない)
     expect(shortActive(st.activeMs / 3_600_000)).toBe(true);
     expect(await page.getByTestId('effect-ratio-short').innerText()).toContain(SHORT_ACTIVE_TEXT);
     expect(await page.getByTestId('effect-ratio-short').locator('svg').count()).toBe(1);
     expect(await page.getByTestId('effect-ratio-line').getByTestId('effect-ratio-short').count()).toBe(1);
-    // 注意を出すときは、比を倍率として読む手がかりの文(1 を超えるほど…)を出さない
+    // 比の読み方の文(1 を超えるほど…)は枠に出さない(「読み方」だけ)
     expect(await page.getByTestId('effect-ratio-hint').count()).toBe(0);
-    // 2 つの時間の値の直下に、母集団の短い 1 行(人手と AI で同じ言葉)
-    for (const id of ['effect-human-of', 'effect-ai-of']) expect(await page.getByTestId(id).innerText(), id).toBe(`比べられる完了タスク ${int(st.base)} 件分`);
+    expect(await effect().locator('.card').innerText()).not.toContain('1 を超えるほど');
     // タスクの所要は主役の組にも比にも入れない
     expect(await effect().locator('.times').innerText()).not.toContain(hoursText(t.summary.workMs / 3_600_000));
-    expect(await page.getByTestId('effect-tasks-fixed').innerText()).toBe('タスクの値は集計したときのもので、上の絞り込みに従いません。');
-    expect(await page.getByTestId('effect-ratio-scope').innerText()).toBe(taskRatioScopeText(st));
+    // 比べたタスクの数(K と N)・紐づいたタスク・値が絞り込みに従わないことは「信じてよいか」のタスクの母集団の行に
+    expect(await page.getByTestId('trust-tasks').innerText()).toContain('値は集計したときのもので、絞り込みに従いません');
+    if (st.base < st.included) expect(await page.getByTestId('trust-tasks').innerText()).toContain(`比に入れたのは、実働の記録がある ${int(st.base)} 件`);
     // 主役の枠の中では「AI を使った場合の工数」と言わない(タスクの節の言葉と比はそのまま)
     expect(await effect().innerText()).not.toContain('AI を使った場合の工数');
     expect(await effect().innerText()).not.toContain('品質');
     // 2 つの時間の下の細い棒(推定・記録)。タスクの所要は棒にせず、比に入れない参考の行
     for (const c of ['.bar.est', '.bar.rec']) expect(await effect().locator(`.times ${c}`).count(), c).toBe(1);
     expect(await effect().locator('.bar.task').count()).toBe(0);
-    expect(await page.getByTestId('effect-task-work').innerText()).toContain('タスクの所要(開始〜完了の経過。待ち・並行を含み、工数ではない)');
-    expect(await page.getByTestId('cover-tasks-work').innerText()).toBe(hoursText(t.summary.workMs / 3_600_000));
-    expect(await page.getByTestId('cover-tasks-included').innerText()).toBe(await page.getByTestId('tasks-included').innerText());
+    // 参考のタスクの所要は枠から「読み方」へ(値と、工数ではないこと)。タスクの節にも同じ値
+    expect(await effect().locator('.card [data-testid="effect-task-work"]').count()).toBe(0);
+    expect(await explain.getByTestId('effect-task-work').textContent()).toContain('タスクの所要(最初のセッションの開始から完了を確認した時刻までの、稼働時間帯に入る時間)');
+    expect(await explain.getByTestId('effect-task-work').textContent()).toContain('工数ではないので、比にも 2 つの時間にも入れていません');
+    expect(await page.getByTestId('cover-tasks-work').textContent()).toBe(hoursText(t.summary.workMs / 3_600_000));
+    expect(await page.getByTestId('trust-tasks-included').innerText()).toBe(await page.getByTestId('tasks-included').innerText());
     expect(await page.getByTestId('effect-task-hint').count()).toBe(0);
     // タスクの節の比は所要で割ったもの(言葉と比はそのまま)。主役の枠からタスクの節へ辿れる
     expect(await page.getByTestId('tasks-ratio').innerText()).toBe(ratioText(t.summary.ratio));
@@ -188,16 +200,29 @@ describe('概況の 4 つの問い', () => {
     expect(share({ id: sid(8) })).toBe(0.5);
     const tally = costTally(d.sessions, share);
     expect(await page.getByTestId('effect-cost-usd').innerText()).toBe(tally.usd == null ? '記録なし' : usdText(tally.usd));
-    expect(await page.getByTestId('effect-cost-scope').innerText()).toContain(`AIU の記録がある ${int(tally.withAiu)} / ${int(tally.sessions)} セッション分`);
+    expect(await page.getByTestId('effect-cost-scope').innerText()).toBe(`${costScopeShortText(tally, int)}(比べられる完了タスクの分。タスクの数で等分)`);
+    // 枠の中に残す 3 点の 3 つ目: 記録が一部だけなら、費用が少なく出ること(印と言葉)
     expect(await page.getByTestId('effect-cost-partial').count()).toBe(tally.withAiu < tally.sessions ? 1 : 0);
-    expect(await page.getByTestId('effect-cost-note').innerText()).toContain('請求額ではありません');
-    // 成果の扱い(LLM の判定)と AI の変更の残存(VCS の記録)は別々の名前の欄
+    // 見える言葉は短い注意(読み上げには「注意:」を前に付ける)
+    if (tally.withAiu < tally.sessions) expect((await page.getByTestId('effect-cost-partial').innerText()).replace(/\s+/g, ' ')).toBe(`注意: ${COST_PARTIAL_SHORT}`);
+    // 換算の前提(請求額ではない)と premium request だけのセッションは「信じてよいか」に
+    expect(await page.getByTestId('effect-cost-note').count()).toBe(0);
+    expect(await page.getByTestId('trust-cost').innerText()).toContain('請求額ではありません');
+    if (tally.premiumOnly > 0) expect(await page.getByTestId('trust-aiu-premium').innerText()).toBe(`premium request だけの ${int(tally.premiumOnly)} セッションは金額にしていません`);
+    // 1 時間あたりの費用は件数(か出さない理由)の短い 1 行。母集団の全文は「信じてよいか」の AIU の行
+    expect(await page.getByTestId('effect-cost-per-hour-scope').innerText()).toMatch(/^推定と AIU の両方/);
+    expect(await page.getByTestId('trust-per-hour').innerText()).toContain('推定人手 1 時間あたりの費用は、比の母集団(実働の記録がある比べられる完了タスク');
+    // 成果の扱い(LLM の判定)と AI の変更の残存(VCS の記録)は別々の名前の欄(1 つの点数にしない旨は「読み方」)
     expect(await page.getByTestId('effect-quality-verdicts').innerText()).toContain('成果の扱い(LLM の判定)');
     expect(await page.getByTestId('effect-quality-verdicts').innerText()).toContain('依頼ごとの判定がありません');
+    expect(await explain.getByTestId('effect-quality-note').textContent()).toContain('1 つの点数にしません');
     if (d.retention) {
       expect(await page.getByTestId('effect-quality-retention').innerText()).toContain('AI の変更の残存(VCS の記録');
       expect(await page.getByTestId('effect-quality-retention').innerText()).toContain('良し悪しではありません');
     }
+    // 枠の中の文は短い行だけ(見出し・数字の近くの 3 点・費用・成果の扱いと残存・リンク)。前の版の 30 行ほどから減らした
+    expect(await effectTextLines(page)).toBeLessThanOrEqual(16);
+    expect(await effect().locator('.card .hero-src, .card .cover, .card .chips, .card .ref-line').count()).toBe(0);
     // 信じてよいか: 先頭の行がタスクの母集団(出所の数)。主役の枠からリンク
     expect(await page.getByTestId('trust-table').locator('tbody tr').first().getAttribute('data-testid')).toBe('trust-tasks');
     expect(await page.getByTestId('trust-tasks').innerText()).toContain('手動 6');
@@ -224,7 +249,8 @@ describe('概況の 4 つの問い', () => {
     expect(shortRatio(o)).toBe(true);
     expect(await page.getByTestId('effect-ratio-short').innerText()).toContain(SHORT_ACTIVE_TEXT);
     expect(await page.getByTestId('effect-ratio-hint').count()).toBe(0);
-    for (const id of ['effect-human-of', 'effect-ai-of']) expect(await page.getByTestId(id).innerText(), id).toBe(`推定のある ${int(o.ratioBase.sessions)} セッション分`);
+    // 2 つの時間の下の共通の 1 行: 何件の合計か(表示中の何 % か)と推定であること
+    expect(await page.getByTestId('effect-times-of').innerText()).toBe(`推定のある ${int(o.ratioBase.sessions)} セッション(表示中の ${percent(o.ratioBase.sessions, o.sessions)})の合計。${EFFECT_ESTIMATE_NOTE}。`);
     const jShort = page.getByTestId('judgments-ratio-short');
     expect(await jShort.innerText()).toContain(SHORT_ACTIVE_TEXT);
     expect(await jShort.locator('svg').count()).toBe(1);
@@ -257,8 +283,11 @@ describe('概況の 4 つの問い', () => {
     }
     // この fixture は群の比の分母も短い(注意が出る側の確かめ)
     expect(marked).toBeGreaterThan(0);
-    expect(await page.getByTestId('effect-task-hint').innerText()).toContain('管理ツールのタスクの XML を設定すると、タスクごとの効果が出ます');
-    expect(await page.getByTestId('effect-task-hint').locator('a').getAttribute('href')).toBe('glossary.html#task-tool');
+    // タスクの XML の設定の案内は、見出しの下の 1 文から「読み方」へ(設定の仕方へのリンクも)
+    expect(await page.getByTestId('effect-task-hint').count()).toBe(0);
+    const toolHint = page.getByTestId('effect-explain').getByTestId('effect-task-tool-hint');
+    expect(await toolHint.textContent()).toBe('管理ツールのタスクの XML を設定すると、タスクごとの効果が出ます(設定の仕方)。');
+    expect(await toolHint.locator('a').getAttribute('href')).toBe('glossary.html#task-tool');
     expect(await page.getByTestId('effect-quality-verdicts').count()).toBe(0);
     // 目次: 概況の先頭は 4 つの問い
     expect((await page.locator('.toc-secs[aria-label="概況の節"] a').allInnerTexts()).slice(0, 5)).toEqual(['効いているか', 'どこで効くか', '何が効くか', '信じてよいか', '規模と推移']);
@@ -333,9 +362,14 @@ describe('概況の 4 つの問い', () => {
       }
       await page.evaluate('window.scrollTo(0, 0)');
     }
-    // 信じてよいか
+    // 信じてよいか: 先頭の行は推定が覆う範囲(帯つき)。続けて 2 つの時間と比の母集団(枠から移したもの)
     expect(await page.getByTestId('trust-verdicts').innerText()).toContain('判定した依頼');
+    expect(await page.getByTestId('trust-table').locator('tbody tr').first().getAttribute('data-testid')).toBe('trust-cover');
     expect(await page.getByTestId('trust-cover').innerText()).toContain('判定済み');
+    expect(await page.getByTestId('trust-cover').locator('.band .band-fill').count()).toBe(1);
+    expect(await page.getByTestId('trust-ratio-scope').innerText()).toMatch(/^表示中 [\d,]+ セッションのうち、/);
+    expect(await page.getByTestId('trust-origin').locator('td').innerText()).toMatch(/^(判定: .+ \d+ 件|最後の判定: )/);
+    expect(await effect().locator('.card').innerText()).not.toMatch(/判定: |最後の判定: /);
     expect(await page.getByTestId('trust-missing').locator('a').getAttribute('href')).toBe('#missing-legend');
     expect(await page.locator('#missing-legend').count()).toBe(1);
     expect(await page.getByTestId('trust-tasks').count()).toBe(0);
@@ -389,20 +423,28 @@ describe('概況の 4 つの問い', () => {
     await open(html.unjudged);
     expect(await page.getByTestId('effect-human').innerText()).toBe('未判定');
     expect(await page.getByTestId('effect-ratio-line').count()).toBe(0);
-    // AI の時間の直下の母集団は表示中の全セッション(規模と推移の実働時間と同じ)。人手の側は値が無いので行も無い
-    expect(await page.getByTestId('effect-ai-of').innerText()).toBe('表示中の全セッション');
+    // 2 つの時間の下の共通の 1 行は、AI の側について表示中の全セッションの合計(規模と推移の実働時間と同じ)。推定は無いので推定の文は付けない
+    const vis = data.unjudged!.sessions.filter((s) => !s.empty);
+    const ou = aggregate(vis).overall;
+    expect(await page.getByTestId('effect-times-of').innerText()).toBe(`${effectTimesScopeText({ base: 'shown', n: ou.sessionsWithActive }, { shown: ou.sessions })}。`);
+    expect(await page.getByTestId('effect-times-of').innerText()).toMatch(/^AI が動いた時間は、表示中の全 [\d,]+ セッションの合計/);
     expect(await page.getByTestId('effect-human-of').count()).toBe(0);
     expect(await page.getByTestId('judgments-ratio-short').count()).toBe(0);
-    const tally = costTally(data.unjudged!.sessions.filter((s) => !s.empty));
+    const tally = costTally(vis);
     expect(await page.getByTestId('effect-cost-usd').innerText()).toBe(tally.usd == null ? '記録なし' : usdText(tally.usd));
-    expect(await page.getByTestId('effect-cost-scope').innerText()).toBe(`表示中のセッション全体。AIU の記録がある ${int(tally.withAiu)} / ${int(tally.sessions)} セッション分${tally.premiumOnly > 0 ? `。premium request だけの ${int(tally.premiumOnly)} セッションは金額にしていません` : ''}`);
+    expect(await page.getByTestId('effect-cost-scope').innerText()).toBe(costScopeShortText(tally, int));
+    // premium request だけのセッションは「信じてよいか」の AIU の行に
+    expect(await page.getByTestId('trust-aiu-premium').count()).toBe(tally.premiumOnly > 0 ? 1 : 0);
     // 記録が一部だけなら、注意の印と言葉(額の欄と、信じてよいかの AIU の行)
     const partial = tally.withAiu < tally.sessions;
     expect(await page.getByTestId('effect-cost-partial').count()).toBe(partial ? 1 : 0);
     if (partial) {
-      expect(await page.getByTestId('effect-cost-partial').innerText()).toContain('記録が一部だけなので、実際より少なく出ます');
+      expect((await page.getByTestId('effect-cost-partial').innerText()).replace(/\s+/g, ' ')).toBe(`注意: ${COST_PARTIAL_SHORT}`);
+      expect(await page.getByTestId('effect-cost-partial').locator('svg').count()).toBe(1);
       expect(await page.getByTestId('trust-aiu-partial').locator('svg').count()).toBe(1);
     }
+    // 未判定の枠の中の文: 理由・共通の 1 行・費用の 2 欄の補足・リンクだけ
+    expect(await effectTextLines(page)).toBeLessThanOrEqual(10);
     expect(await page.getByTestId('effect-cost-per-hour-usd').innerText()).toBe('—');
     const cover = page.getByTestId('trust-cover');
     expect(await cover.innerText()).toContain('未判定');

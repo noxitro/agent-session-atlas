@@ -7,7 +7,7 @@
 import { isLowConfidence, type Bucket } from './aggregate.ts';
 import { costPerHumanHour, costTally, ratioBaseSessions, type CostPerHour, type CostTally } from './cost.ts';
 import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, shortActive, shortRatio } from './effort-ratio.ts';
-import { int } from './format.ts';
+import { int, percent } from './format.ts';
 import { keptSummary, type KeptSummary } from './retention.ts';
 import { linkTaskIds } from './tasks.ts';
 import type { SessionSummary, TaskLinkView, TasksReport } from './types.ts';
@@ -168,26 +168,30 @@ export function effectTimes(state: TaskEffectState, o: TimesBucket, judged: bool
   return { base: 'shown', human: null, aiMs: o.sessionsWithActive > 0 ? o.activeMs : null, ratio: null, range: null, short: false, n: o.sessionsWithActive };
 }
 
+/** 主役の組の下の共通の 1 行の後半(推定の値を出すときだけ)。詳しい限定の文(人が付き添った時間などを含まない)は「読み方」に置く */
+export const EFFECT_ESTIMATE_NOTE = 'LLM の推定で、削減量ではなく目安です';
+
 /**
- * 主役の組の値の直下に置く、母集団の短い 1 行(人手と AI の両方に同じ言葉)。AI が動いた時間が、同じ画面の「規模と推移」の
- * 実働時間(表示中の全セッション)と違って見えるとき、どの母集団の値かを数字のすぐ下で読めるように。
- * 比を出さない(shown)ときは、規模と推移の実働時間と同じ母集団
+ * 主役の組(2 つの時間)の下に 1 回だけ置く、何の合計かの句(「。」なし)。人手と AI は同じ母集団なので、値ごとに繰り返さない。
+ * AI が動いた時間が、同じ画面の「規模と推移」の実働時間(表示中の全セッション)と違って見えるとき、どの母集団の値かを数字の近くで読めるように。
+ * - tasks: 「比べられる完了タスク n 件の合計」(実働の記録がそろったタスク K が N より少なければ「実働の記録がそろった比べられる完了タスク k 件(n 件のうち)の合計」)
+ * - sessions: 「推定のある n セッション(表示中の x%)の合計」(推定と実働の記録の両方があるセッション。割合は件数で)
+ * - shown(比を出さない): 「AI が動いた時間は、表示中の全 s セッションの合計」(規模と推移の実働時間と同じ母集団。実働の記録が無いものは除いた数を添える)
  */
-export function effectTimesScopeText(t: Pick<EffectTimes, 'base' | 'n'>): string {
-  if (t.base === 'tasks') return `比べられる完了タスク ${int(t.n)} 件分`;
-  if (t.base === 'sessions') return `推定のある ${int(t.n)} セッション分`;
-  return '表示中の全セッション';
+export function effectTimesScopeText(t: Pick<EffectTimes, 'base' | 'n'>, ctx: { shown: number; included?: number }): string {
+  if (t.base === 'tasks') {
+    const n = ctx.included ?? t.n;
+    return t.n < n ? `実働の記録がそろった比べられる完了タスク ${int(t.n)} 件(${int(n)} 件のうち)の合計` : `比べられる完了タスク ${int(t.n)} 件の合計`;
+  }
+  if (t.base === 'sessions') return `推定のある ${int(t.n)} セッション(表示中の ${percent(t.n, ctx.shown)})の合計`;
+  if (t.n === 0) return `表示中の ${int(ctx.shown)} セッションには、実働の記録がありません`;
+  const off = ctx.shown - t.n;
+  return `AI が動いた時間は、表示中の全 ${int(ctx.shown)} セッションの合計${off > 0 ? `(実働の記録が無い ${int(off)} セッションは除く)` : ''}`;
 }
 
 /** K のタスクに数えるセッションが下限に届かないときの 1 文(「。」なし。主役の枠の案内と信じてよいかの注意で同じ言葉) */
 export function taskSessionsFewText(t: { sessions: number | null; sessionMin: number }): string {
   return `比べられる完了タスクに数えるセッション(推定と実働の記録の両方があるもの)が ${int(t.sessions ?? 0)} 件で、下限 ${int(t.sessionMin)} 件に届きません`;
-}
-
-/** どのタスクの比かの 1 文(「。」まで)。セッション単位の ratioScopeText と同じ形で、K と N を言い分ける */
-export function taskRatioScopeText(t: Pick<TaskRatio, 'included' | 'base'> & { linked: number }): string {
-  if (t.base < t.included) return `実働の記録がある ${int(t.base)} 件で比べています(比べられる完了タスク ${int(t.included)} 件のうち。紐づいたセッションのどれかに実働の記録が無いタスクは除外。紐づいたタスクは ${int(t.linked)} 件)。`;
-  return `比べられる完了タスク ${int(t.included)} 件の合計どうしで比べています(紐づいたタスク ${int(t.linked)} 件のうち)。`;
 }
 
 /** タスク単位の幅を出さないときの 1 文 */
