@@ -75,8 +75,9 @@ pub fn judgment_for_session(j: &JudgmentSummary, page_reads: &[String]) -> Judgm
 }
 
 /// セッションの LLM の判定の状態(工数と依頼ごとをまとめた印。詳細ページの札・一覧の印・信じてよいかの表)。
-/// 依頼の記録が無いセッション(判定の対象でない)は None
-pub fn judge_state_of(r: &atlas_core::types::SessionRecord, j: Option<&JudgmentsIndex>, v: Option<&crate::verdicts::VerdictIndex>) -> Option<atlas_core::judge_basis::JudgeState> {
+/// 依頼の記録が無いセッション(判定の対象でない)は None。snapshot はスナップショットの場所(本文が無くて依頼ごとの材料を入れられなかった
+/// セッションの本文が、今は読めるかを見る。束を作るときと同じ決め方。無ければ見ない)
+pub fn judge_state_of(r: &atlas_core::types::SessionRecord, j: Option<&JudgmentsIndex>, v: Option<&crate::verdicts::VerdictIndex>, snapshot: Option<&std::path::Path>) -> Option<atlas_core::judge_basis::JudgeState> {
     if !(r.turns > 0 || r.first_user_message.as_deref().is_some_and(|m| !m.is_empty())) {
         return None;
     }
@@ -84,6 +85,7 @@ pub fn judge_state_of(r: &atlas_core::types::SessionRecord, j: Option<&Judgments
         updated_at: r.updated_at.as_deref().filter(|x| !x.is_empty()),
         turns: r.turns,
         main_turns: r.analysis.turn_stats.as_ref().map_or(0, Vec::len),
+        text_available: snapshot.map(|d| d.join("session-state").join(&r.id).join("events.jsonl").is_file()),
     };
     let effort = j.and_then(|j| j.marks.get(&r.id));
     let turns = v.and_then(|v| v.marks.get(&r.id));

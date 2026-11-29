@@ -20,7 +20,7 @@ use crate::turn_schema::turn_json_schema;
 use anyhow::{anyhow, bail, Result};
 use atlas_core::collate::locale_compare;
 use atlas_core::fs_retry::replace_entries;
-use atlas_core::judge_basis::{JudgeBasis, RUBRIC_VERSION};
+use atlas_core::judge_basis::{JudgeBasis, TurnPick, RUBRIC_VERSION, UNBUNDLED_NO_RECORD, UNBUNDLED_NO_TEXT};
 use atlas_core::turns::{phase_label, request_kind_label, session_turns, TurnRow};
 use atlas_core::types::SessionRecord;
 use atlas_core::wiki::WikiState;
@@ -65,6 +65,8 @@ pub const DEFAULT_JUDGE_LIMITS: JudgeLimits = JudgeLimits { packet_chars: 48_000
 
 /// 見出しの長さが「続き k / n」の数の桁で変わる分の余裕(続きのパケットの数を決めてから見出しを書くため)
 const HEAD_MARGIN: i64 = 64;
+/// 分割ファイルでパケット 1 つに足す字数(一覧の行の決まった部分と、前後の境界の 2 行。名前とセッション ID の字数は別に足す)
+const PART_PACKET_OVERHEAD: i64 = 120;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,10 +166,21 @@ impl JudgeManifest {
     }
 }
 
-/// 束に入れるセッションと、入れた理由
+/// 束に入れるセッションと、入れた理由・入れるもの(atlas_core::judge_basis::plan_of)
 pub struct JudgeTarget<'a> {
     pub record: &'a SessionRecord,
     pub reason: &'static str,
+    /// 工数を判定させるか(工数が判定済みで、依頼だけを入れるときは false)
+    pub effort: bool,
+    /// 入れる依頼(材料を入れられる依頼のうち)
+    pub turns: TurnPick,
+}
+
+impl<'a> JudgeTarget<'a> {
+    /// 工数とすべての依頼を入れる(--unjudged を付けずに作るとき)
+    pub fn all(record: &'a SessionRecord, reason: &'static str) -> Self {
+        JudgeTarget { record, reason, effort: true, turns: TurnPick::All }
+    }
 }
 
 pub struct JudgeBundleOptions<'a> {
@@ -232,17 +245,14 @@ impl TurnMaterial<'_> {
     fn bundled(&self) -> usize {
         self.blocks.len()
     }
-    /// 依頼 from〜to の材料の節(first は 1 つ目のパケットか)。of はセッションのパケットの数
-    fn section(&self, from: usize, to: usize, l: &JudgeLimits, of: usize) -> String {
+    /// 依頼 from〜to の材料の節。effort_first は工数と一緒の 1 つ目のパケットで、of はセッションのパケットの数
+    fn section(&self, from: usize, to: usize, l: &JudgeLimits, effort_first: bool, of: usize) -> String {
         let or_none = |s: String| if s.is_empty() { "(本文なし)".to_string() } else { s };
         let req = |i: usize| self.texts.requests.get(i).map_or("", String::as_str);
         let n = self.bundled();
         let mut notes: Vec<String> = Vec::new();
-        if from > 1 {
-            notes.push(format!("依頼 1〜{} は前のパケットで判定します", from - 1));
-        }
-        if to < n {
-            notes.push(format!("依頼 {}〜{n} は続きのパケットで判定します", to + 1));
+        if from > 1 || to < n {
+            notes.push("ほかの依頼は、ほかのパケットで判定するか、判定済みです".to_string());
         }
         let mut out: Vec<String> = vec![
             "## 依頼ごとの判定の材料".into(),
@@ -254,8 +264,8 @@ impl TurnMaterial<'_> {
                 if notes.is_empty() { String::new() } else { format!("。{}", notes.join("。")) }
             ),
         ];
-        if of > 1 && from == 1 {
-            out.push(format!("- このセッションは依頼が多いので {of} 個のパケットに分けています。このパケットが 1 つ目で、工数の項目はこのパケットで返します。"));
+        if of > 1 && effort_first {
+            out.push(format!("- このセッションは {of} 個のパケットに分けています。このパケットが 1 つ目で、工数の項目はこのパケットで返します。"));
         }
         out.push("- 各依頼の成果の扱い(outcome)は、次の依頼の文で決めます。".into());
         if from > 1 {
@@ -275,49 +285,78 @@ impl TurnMaterial<'_> {
     }
 }
 
-/// 続きのパケットの見出し
-fn continuation_head(s: &SessionRecord, k: usize, of: usize) -> String {
-    let mut l = vec![format!("# 評価パケット(続き {k} / {of}): セッション {}", s.id), String::new(), DATA_NOTE.to_string(), String::new(), "## 基本情報".into(), format!("- セッション ID: {}", s.id)];
+/// 工数の部分が無いパケットの見出し。effort_here はこの束の 1 つ目のパケットで工数を判定するか
+/// (しないのは、工数が判定済みで、まだ判定していない依頼だけを入れたとき)
+fn continuation_head(s: &SessionRecord, k: usize, of: usize, effort_here: bool) -> String {
+    let title = if effort_here { format!("# 評価パケット(続き {k} / {of}): セッション {}", s.id) } else { format!("# 評価パケット(依頼だけ {k} / {of}): セッション {}", s.id) };
+    let mut l = vec![title, String::new(), DATA_NOTE.to_string(), String::new(), "## 基本情報".into(), format!("- セッション ID: {}", s.id)];
     if let Some(n) = s.name.as_deref().filter(|n| !n.is_empty()) {
         l.push(format!("- セッション名: {}", crate::packet::one_line(&clip(n, 120).text)));
     }
     l.push(format!("- プロジェクト: {}", s.project));
     l.push(format!("- 開始: {} / 最終更新: {}", s.created_at.as_deref().unwrap_or("不明"), s.updated_at.as_deref().unwrap_or("不明")));
     l.push(String::new());
-    l.push("このパケットは、依頼が多くて 1 つ目のパケットに入らなかった、同じセッションの残りの依頼だけです。工数の項目(`sessions`)は返さず(空の配列 [] にします)、依頼ごとの項目(`turns`)だけを返します。工数は 1 つ目のパケットで判定します。".into());
+    l.push(if effort_here {
+        "このパケットは、1 つ目のパケットに入らなかった、同じセッションの残りの依頼だけです。工数の項目(`sessions`)は返さず(空の配列 [] にします)、依頼ごとの項目(`turns`)だけを返します。工数は 1 つ目のパケットで判定します。".into()
+    } else {
+        "このパケットは、このセッションのまだ判定していない依頼だけです(工数は判定済みなので、この束では判定しません)。工数の項目(`sessions`)は返さず(空の配列 [] にします)、依頼ごとの項目(`turns`)だけを返します。".into()
+    });
     l.join("\n")
 }
 
-/// 1 セッションのパケット(本文・工数の項目を返すか・判定する依頼番号)
-fn session_packets(s: &SessionRecord, effort_md: &str, tm: Option<&TurnMaterial<'_>>, none_reason: &str, l: &JudgeLimits) -> Vec<(String, bool, Vec<i64>)> {
-    let effort_md = atlas_core::js::trim_end(effort_md);
-    let Some(tm) = tm.filter(|t| t.bundled() > 0) else {
-        let md = format!("{effort_md}\n\n## 依頼ごとの判定の材料\n\n依頼ごとの材料はありません({none_reason})。`turns` は空の配列 [] にしてください。\n");
-        return vec![(md, true, vec![])];
-    };
-    let n = tm.bundled();
-    // 範囲を先に決める(続きの数は後で決まるので、見出しの差は HEAD_MARGIN で見込む)
-    let mut ranges: Vec<(usize, usize)> = Vec::new();
-    let mut from = 1;
-    while from <= n {
-        let first = ranges.is_empty();
-        let base = if first { len(effort_md) + 2 } else { len(&continuation_head(s, 2, 2)) + 2 + HEAD_MARGIN };
-        let budget = l.packet_chars - base - HEAD_MARGIN;
-        let mut to = from;
-        while to < n && len(&tm.section(from, to + 1, l, 2)) <= budget {
-            to += 1;
+/// 判定する依頼番号を、続いた番号のまとまりに分ける
+fn runs_of(selected: &[usize]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for &t in selected {
+        match out.last_mut() {
+            Some(r) if r.1 + 1 == t => r.1 = t,
+            _ => out.push((t, t)),
         }
-        ranges.push((from, to));
-        from = to + 1;
+    }
+    out
+}
+
+/// 1 セッションのパケット(本文・工数の項目を返すか・判定する依頼番号)。effort_md が None なら工数は判定させない。
+/// selected は判定する依頼番号(昇順)。続いた番号ごとに、パケットの上限で分ける。工数も依頼も無ければ空
+fn session_packets(s: &SessionRecord, effort_md: Option<&str>, tm: Option<&TurnMaterial<'_>>, selected: &[usize], none_reason: &str, l: &JudgeLimits) -> Vec<(String, bool, Vec<i64>)> {
+    let effort_md = effort_md.map(atlas_core::js::trim_end);
+    let tm = tm.filter(|t| t.bundled() > 0);
+    let (Some(tm), false) = (tm, selected.is_empty()) else {
+        let Some(e) = effort_md else { return vec![] };
+        let why = if tm.is_none() { format!("依頼ごとの材料はありません({none_reason})") } else { "このパケットでは依頼ごとの判定はしません(依頼は判定済みです)".to_string() };
+        return vec![(format!("{e}\n\n## 依頼ごとの判定の材料\n\n{why}。`turns` は空の配列 [] にしてください。\n"), true, vec![])];
+    };
+    let effort = effort_md.is_some();
+    // 範囲を先に決める(パケットの数は後で決まるので、見出しの差は HEAD_MARGIN で見込む)
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for (a, b) in runs_of(selected) {
+        let mut from = a;
+        while from <= b {
+            let base = match (ranges.is_empty(), effort_md) {
+                (true, Some(e)) => len(e) + 2,
+                _ => len(&continuation_head(s, 2, 2, effort)) + 2 + HEAD_MARGIN,
+            };
+            let budget = l.packet_chars - base - HEAD_MARGIN;
+            let mut to = from;
+            while to < b && len(&tm.section(from, to + 1, l, false, 2)) <= budget {
+                to += 1;
+            }
+            ranges.push((from, to));
+            from = to + 1;
+        }
     }
     let of = ranges.len();
     ranges
         .iter()
         .enumerate()
         .map(|(i, &(a, b))| {
-            let sec = tm.section(a, b, l, of);
-            let md = if i == 0 { format!("{effort_md}\n\n{sec}\n") } else { format!("{}\n\n{sec}\n", continuation_head(s, i + 1, of)) };
-            (md, i == 0, (a..=b).map(|x| x as i64).collect())
+            let first = i == 0 && effort;
+            let sec = tm.section(a, b, l, first, of);
+            let md = match effort_md {
+                Some(e) if i == 0 => format!("{e}\n\n{sec}\n"),
+                _ => format!("{}\n\n{sec}\n", continuation_head(s, i + 1, of, effort)),
+            };
+            (md, first, (a..=b).map(|x| x as i64).collect())
         })
         .collect()
 }
@@ -346,8 +385,11 @@ fn write_judge_bundle(targets: &[JudgeTarget<'_>], o: &JudgeBundleOptions<'_>, d
         packets: Vec<(String, bool, Vec<i64>)>,
         source: TextSource,
         truncated: i64,
+        /// 依頼ごとの材料を入れられる依頼の数と、入れられなかった理由
         bundled: usize,
+        unbundled: Option<&'static str>,
     }
+    let by_id: HashMap<&str, &JudgeTarget<'_>> = targets.iter().map(|t| (t.record.id.as_str(), t)).collect();
     enum Got {
         Skip(Skipped),
         Ok(Rendered),
@@ -379,12 +421,28 @@ fn write_judge_bundle(targets: &[JudgeTarget<'_>], o: &JudgeBundleOptions<'_>, d
                 rows.truncate(tt.requests.len());
                 TurnMaterial { texts: tt, blocks: rows.iter().enumerate().map(|(i, r)| turn_block(tt, r, i + 1, &l)).collect(), rows: all_rows, capped: s.analysis.turns_over_limit.is_some_and(|n| n > 0) }
             });
-            let packets = session_packets(s, &p.markdown, tm.as_ref(), none_reason, &l);
-            Ok(Got::Ok(Rendered { id: s.id.clone(), packets, source: t.source, truncated: p.truncated, bundled: tm.as_ref().map_or(0, |t| t.bundled()) }))
+            let bundled = tm.as_ref().map_or(0, |t| t.bundled());
+            let unbundled = if all_rows == 0 {
+                Some(UNBUNDLED_NO_RECORD)
+            } else if tm.is_none() {
+                Some(UNBUNDLED_NO_TEXT)
+            } else {
+                None
+            };
+            let target = by_id[s.id.as_str()];
+            let selected: Vec<usize> = match &target.turns {
+                TurnPick::All => (1..=bundled).collect(),
+                TurnPick::From(k) => ((*k).max(1)..=bundled).collect(),
+                TurnPick::Only(v) => v.iter().copied().filter(|t| *t >= 1 && *t <= bundled).collect(),
+            };
+            let packets = session_packets(s, target.effort.then_some(p.markdown.as_str()), tm.as_ref(), &selected, none_reason, &l);
+            if packets.is_empty() {
+                return Ok(Got::Skip(Skipped { id: s.id.clone(), reason: "判定する依頼の本文がスナップショットに無い(工数は判定済み)".into() }));
+            }
+            Ok(Got::Ok(Rendered { id: s.id.clone(), packets, source: t.source, truncated: p.truncated, bundled, unbundled }))
         })
         .collect::<Result<_>>()?;
 
-    let by_id: HashMap<&str, &JudgeTarget<'_>> = targets.iter().map(|t| (t.record.id.as_str(), t)).collect();
     let mut rendered: Vec<Rendered> = Vec::new();
     let mut skipped: Vec<Skipped> = Vec::new();
     for g in got {
@@ -445,7 +503,7 @@ fn write_judge_bundle(targets: &[JudgeTarget<'_>], o: &JudgeBundleOptions<'_>, d
             created_at: s.created_at.clone(),
             updated_at: s.updated_at.clone(),
             turns: s.turns,
-            basis: JudgeBasis { updated_at: s.updated_at.clone().filter(|x| !x.is_empty()), turns: s.turns, bundled_turns: r.bundled as i64 },
+            basis: JudgeBasis { updated_at: s.updated_at.clone().filter(|x| !x.is_empty()), turns: s.turns, bundled_turns: r.bundled as i64, unbundled: r.unbundled.map(str::to_string) },
             reason: t.reason.to_string(),
             packets: names,
             text_source: r.source,
@@ -453,15 +511,18 @@ fn write_judge_bundle(targets: &[JudgeTarget<'_>], o: &JudgeBundleOptions<'_>, d
         });
     }
 
-    // 分割ファイル: パケットを順に詰め、数(per_part)か字数(part_chars)の上限で区切る(パケットは分けない)
+    // 分割ファイル: パケットを順に詰め、数(per_part)か字数(part_chars。指示・評価軸・JSON Schema と、一覧の行・境界の行も入れて数える)の
+    // 上限で区切る(パケットは分けない。1 つで上限を超えるパケットは、それだけのファイルにする)
+    let schema_json = format!("{}\n", atlas_core::json::to_js_string_pretty(&reply_json_schema(&o.phases))?);
+    let head_chars = len(&render_part(99, 99, &[], packets.len(), &generated_at, &"0".repeat(24), &schema_json, &o.phases));
+    let packet_cost = |p: &ManifestPacket| p.chars + len(&p.name) + len(&p.session_id) + PART_PACKET_OVERHEAD;
     let mut groups: Vec<Vec<&ManifestPacket>> = Vec::new();
     for p in &packets {
         match groups.last_mut() {
-            Some(g) if g.len() < per_part && g.iter().map(|x| x.chars).sum::<i64>() + p.chars <= l.part_chars => g.push(p),
+            Some(g) if g.len() < per_part && head_chars + g.iter().map(|x| packet_cost(x)).sum::<i64>() + packet_cost(p) <= l.part_chars => g.push(p),
             _ => groups.push(vec![p]),
         }
     }
-    let schema_json = format!("{}\n", atlas_core::json::to_js_string_pretty(&reply_json_schema(&o.phases))?);
     let width = 2.max(groups.len().to_string().len());
     let mut parts: Vec<ManifestPart> = Vec::new();
     if !groups.is_empty() {
@@ -576,7 +637,7 @@ const RUBRIC_TPL: &str = "## 返す項目
 
 パケット 1 つにつき、次の 2 つを返します。
 
-- `sessions`: 工数の項目。1 つ目のパケット(見出しが「評価パケット: セッション …」のもの)につき 1 件です。続きのパケット(見出しが「評価パケット(続き …)」のもの)では空の配列 [] にします。
+- `sessions`: 工数の項目。工数の部分があるパケット(見出しが「評価パケット: セッション …」のもの)につき 1 件です。工数の部分が無いパケット(見出しが「評価パケット(続き …)」か「評価パケット(依頼だけ …)」のもの)では空の配列 [] にします。
 - `turns`: 依頼ごとの項目。パケットの「依頼ごとの判定の材料」で「判定する」と書いた依頼 1 件につき 1 件です。判定しないと書いた依頼(参考)の項目は作りません。材料が無いパケットでは空の配列 [] にします。
 
 ```json
@@ -754,7 +815,7 @@ fn turns_label(p: &ManifestPacket) -> String {
     match (p.effort, range.is_empty()) {
         (true, true) => "工数".into(),
         (true, false) => format!("工数と{range}"),
-        (false, _) => format!("続き {} / {}: {range}", p.index, p.of),
+        (false, _) => format!("工数なし {} / {}: {range}", p.index, p.of),
     }
 }
 
@@ -829,7 +890,17 @@ pub fn packet_done(m: &JudgeManifest, p: &ManifestPacket, marks: &JudgedMarks) -
 
 /// セッションの今の状態から、次の束に入れるか(atlas_core::judge_basis::need_of)を決める
 pub fn need_for(now: &atlas_core::judge_basis::SessionNow<'_>, id: &str, marks: &JudgedMarks) -> atlas_core::judge_basis::Need {
-    atlas_core::judge_basis::need_of(now, marks.effort.get(id), &|t| marks.turn(id, t as i64).cloned())
+    plan_for(now, id, marks).need
+}
+
+/// セッションを次の束にどう入れるか(atlas_core::judge_basis::plan_of。入れる理由と、工数を入れるか・どの依頼を入れるか)
+pub fn plan_for(now: &atlas_core::judge_basis::SessionNow<'_>, id: &str, marks: &JudgedMarks) -> atlas_core::judge_basis::JudgePlan {
+    atlas_core::judge_basis::plan_of(now, marks.effort.get(id), &|t| marks.turn(id, t as i64).cloned())
+}
+
+/// スナップショットに依頼の本文(events.jsonl)があるか(本文が無くて入れられなかった依頼を、読めるようになったら入れるのに使う)
+pub fn text_available(snapshot_dir: &Path, id: &str) -> bool {
+    snapshot_dir.join("session-state").join(id).join("events.jsonl").is_file()
 }
 
 /// 束に入れた・入れなかった理由ごとの数を、ログの 1 行にする(--unjudged のとき)

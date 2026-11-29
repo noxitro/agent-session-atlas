@@ -62,8 +62,8 @@ bin\atlas.exe --help                  # 使い方
 | `--judgments <file>` | LLM の判定結果 `judgments.json` の場所(既定: `out/judgments.json` があれば使う) |
 | `--bundle <dir>` | 判定の束の場所(既定: `out/bundle/`) |
 | `--include-empty` | `bundle` で、依頼の記録が無いセッションもパケットにする |
-| `--per-part <n>` | `bundle`・`tasks bundle` で、`parts/` の 1 ファイルに入れるパケットの数(既定 3。`tasks bundle` は 10)。`bundle` は字数でも区切る(1 ファイル 12 万字まで) |
-| `--unjudged` | `bundle` で、未判定・判定の版が古い・判定の後に続いたセッションだけを入れる(今の版で判定済みのものと、版の記録が無い前からの判定は入れない。[judge.md の「判定の版と、判定し直し」](judge.md#判定の版と判定し直し))。画面の「判定する…」の「作る」はこれを付ける。`tasks bundle` はいつも紐づけの無いセッションだけなので、付けても同じ |
+| `--per-part <n>` | `bundle`・`tasks bundle` で、`parts/` の 1 ファイルに入れるパケットの数(既定 3。`tasks bundle` は 10)。`bundle` は字数でも区切る(指示・評価軸・JSON Schema を含めて 1 ファイル 12 万字まで) |
+| `--unjudged` | `bundle` で、未判定・判定の版が古い・判定の後に続いたセッションだけを入れる(入れるのは判定し直しが要るものだけで、未判定のセッションはまだの工数と依頼だけ、続いたセッションは工数と前の最後の依頼から後ろ。今の版で判定済みのものと、版の記録が無い前からの判定は入れない。[judge.md の「判定の版と、判定し直し」](judge.md#判定の版と判定し直し))。画面の「判定する…」の「作る」はこれを付ける。`tasks bundle` はいつも紐づけの無いセッションだけなので、付けても同じ |
 | `--zip` | `bundle`・`tasks bundle` で、束(`parts/` を除く)を 1 つの ZIP(`out/bundle.zip`・`task-bundle.zip`。無圧縮)にもまとめる。フォルダを読めるエージェントやローカルの LLM に渡すとき用([judge.md の「エージェントやローカルの LLM に渡す」](judge.md#エージェントやローカルの-llm-に渡す))。画面の「ZIP にまとめてエージェントに渡す」の「ZIP を作る」は `bundle --unjudged --zip`(`tasks bundle --zip`)を実行する |
 | `--tool-output <v>` | `export` で、ツールの結果を記録に入れる条件。`fail`(既定。失敗したときだけ)/ `all` / `none` |
 | `--max-chars <n>` | `export` で、依頼・応答・要約 1 件の上限(文字、既定 20000)。超えた分は中略して字数を書く |

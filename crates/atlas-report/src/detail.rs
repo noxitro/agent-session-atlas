@@ -1707,7 +1707,7 @@ fn judge_tags(r: &SessionRecord, judgment: Option<&JudgmentSummary>, verdicts: O
     let has = |i: usize| verdicts.is_some_and(|v| v.contains_key(&atlas_core::tables::turn_key(i as f64)));
     let done = (1..=m).filter(|i| has(*i)).count();
     let st = state.unwrap_or_else(|| {
-        let now = SessionNow { updated_at: None, turns: r.turns, main_turns: m };
+        let now = SessionNow { updated_at: None, turns: r.turns, main_turns: m, text_available: None };
         let legacy = JudgeMark::default();
         atlas_core::judge_basis::judge_state(&now, judgment.map(|_| &legacy), &|t| has(t).then(JudgeMark::default))
     });

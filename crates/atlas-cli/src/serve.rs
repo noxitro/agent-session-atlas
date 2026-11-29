@@ -1687,7 +1687,12 @@ impl Server {
                 continue;
             }
             eligible += 1;
-            let now = atlas_core::judge_basis::SessionNow { updated_at: x.updated_at.as_deref(), turns: x.record_turns, main_turns: x.turns.min(atlas_judge::turn_bundle::MAX_TURNS) };
+            let now = atlas_core::judge_basis::SessionNow {
+                updated_at: x.updated_at.as_deref(),
+                turns: x.record_turns,
+                main_turns: x.turns.min(atlas_judge::turn_bundle::MAX_TURNS),
+                text_available: Some(atlas_judge::judge_bundle::text_available(&self.out_dir.join("snapshot"), id)),
+            };
             let need = atlas_judge::judge_bundle::need_for(&now, id, &marks);
             *reasons.entry(need.key().to_string()).or_insert(0) += 1;
             if need.included() {

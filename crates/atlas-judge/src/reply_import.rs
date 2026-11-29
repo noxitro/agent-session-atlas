@@ -4,10 +4,12 @@
 //! - 形が合わない項目が 1 件でもあると、どちらのファイルにも何も書かない(何件目のどのセッション・依頼の、どの欄が違うかを並べる)。
 //! - 書くのは今までどおり judgments.json と turn-judgments.json。どちらもファイルのロックの中で読み直し、工数はセッションごと、
 //!   依頼ごとはセッションと依頼番号ごとに混ぜる(両方に書くときは judgments.json → turn-judgments.json の順にロックを取る)。
-//! - 版(rubricVersion)と基準(basis)は返答からは取らず、束の manifest.json のそのセッションの値を付ける。束に無いセッションには付けない
-//!   (版の記録なしになる)。
+//! - 版(rubricVersion)と基準(basis)は返答からは取らず、束の manifest.json のそのセッションの値を付ける。付けるのは、今の束のパケットに
+//!   照らした項目だけ: 結果のファイル(results/<パケットの名前>.json)はそのパケットの範囲(セッション・工数を返すか・判定する依頼)だけを受け、
+//!   今の形の返答({ sessions, turns })は束のどれかのパケットの範囲に当たる項目だけを受ける(範囲外は形の誤りとして挙げ、何も取り込まない)。
+//!   前の形の返答(items・項目の並び・項目 1 つ)は範囲を確かめず、版と基準を付けない(版の記録なし)。
 
-use crate::judge_bundle::JudgeManifest;
+use crate::judge_bundle::{JudgeManifest, ManifestPacket};
 use crate::judgments_io::{broken_judgments, read_judgments, write_judgments};
 use crate::schema::{empty_judgments, item_problems, json_candidates, merge_judgments, validate_judgment_item, wiki_pages_note, FileJudge, JudgeMeta, JudgmentItem, JudgmentValidationError};
 use crate::turn_schema::{empty_turn_judgments, merge_turn_judgments, read_turn_judgments, turn_item_problems, write_turn_judgments, TurnJudge, TurnJudgment};
@@ -80,25 +82,68 @@ fn is_turn(v: &Value) -> bool {
     v.get("turn").is_some()
 }
 
-/// 候補の JSON から項目を集める(並びは sessions → turns → items、項目の並び・項目 1 つ)
-fn collect(c: &Value, out: &mut Vec<Value>) {
+/// 候補の JSON から項目を集める(並びは sessions → turns → items、項目の並び・項目 1 つ)。
+/// 2 つ目は今の形の返答({ sessions, turns })の項目か(前の形の items・項目の並び・項目 1 つは false)
+fn collect(c: &Value, out: &mut Vec<(Value, bool)>) {
     match c {
-        Value::Array(a) => out.extend(a.iter().cloned()),
+        Value::Array(a) => out.extend(a.iter().map(|x| (x.clone(), false))),
         Value::Object(o) if ["sessions", "turns", "items"].iter().any(|k| o.get(*k).is_some_and(Value::is_array)) => {
+            let new_form = ["sessions", "turns"].iter().any(|k| o.get(*k).is_some_and(Value::is_array));
             for k in ["sessions", "turns", "items"] {
                 if let Some(Value::Array(a)) = o.get(k) {
-                    out.extend(a.iter().cloned());
+                    out.extend(a.iter().map(|x| (x.clone(), new_form)));
                 }
             }
         }
-        Value::Object(_) => out.push(c.clone()),
+        Value::Object(_) => out.push((c.clone(), false)),
         _ => {}
+    }
+}
+
+/// 結果のファイルの名前(results/<パケットの名前>.json)から、今の束のパケットを引く(名前が当たらなければ None)
+fn packet_of<'a>(m: Option<&'a JudgeManifest>, label: Option<&str>) -> Option<&'a ManifestPacket> {
+    let base = label?.rsplit(['/', '\\']).next()?;
+    let stem = base.strip_suffix(".json").or_else(|| base.strip_suffix(".JSON"))?;
+    m?.packets.iter().find(|p| p.name == stem)
+}
+
+/// 依頼番号の並びの表記(「1〜8」「3・5」)
+fn turns_text(t: &[i64]) -> String {
+    if t.is_empty() {
+        return "なし".into();
+    }
+    if t.windows(2).all(|w| w[1] == w[0] + 1) && t.len() > 1 {
+        return format!("{}〜{}", t[0], t[t.len() - 1]);
+    }
+    t.iter().map(i64::to_string).collect::<Vec<_>>().join("・")
+}
+
+/// 今の束のパケットの範囲に当たるかを確かめる(当たらなければ問題の文)。packet は結果のファイルの名前で決まったパケット
+/// (そのパケットの範囲だけを受ける)。無ければ、今の形の返答の項目を、束のどれかのパケットの範囲と照らす
+fn range_problem(m: &JudgeManifest, packet: Option<&ManifestPacket>, item: &Value, head: &str) -> Option<String> {
+    let sid = item.get("sessionId").and_then(Value::as_str).map(atlas_core::js::trim)?;
+    let turn = item.get("turn").and_then(Value::as_f64).filter(|t| t.fract() == 0.0).map(|t| t as i64);
+    match (packet, is_turn(item)) {
+        (Some(p), false) if !p.effort => Some(format!("{head}は工数の項目ですが、パケット {} は工数を判定しないパケットです(sessions は空の配列 [] にします)", p.name)),
+        (Some(p), _) if p.session_id != sid => Some(format!("{head}のセッション ID が、パケット {} のセッション({})と違います", p.name, p.session_id)),
+        (Some(p), true) if !turn.is_some_and(|t| p.turns.contains(&t)) => Some(format!("{head}は、パケット {} で判定する依頼ではありません(判定する依頼: {})", p.name, turns_text(&p.turns))),
+        (Some(_), _) => None,
+        (None, false) if !m.packets.iter().any(|p| p.effort && p.session_id == sid) => Some(format!("{head}の工数は、今の束のどのパケットでも判定させていません")),
+        (None, true) if !m.packets.iter().any(|p| p.session_id == sid && turn.is_some_and(|t| p.turns.contains(&t))) => Some(format!("{head}は、今の束のどのパケットでも判定させていない依頼です")),
+        (None, _) => None,
     }
 }
 
 /// 結果のフォルダ(results/)か束のフォルダを読む。束のフォルダなら results/ の *.json を、そうでなければフォルダの中の *.json を読む。
 /// 束の manifest.json(束のフォルダ、または results/ の 1 つ上)があれば、その束の場所も返す(版と基準はその束の値を付ける)
 pub fn read_result_folder(dir: &Path) -> Result<(Vec<ReplySource>, Option<PathBuf>)> {
+    // 束のフォルダで、結果のフォルダがまだ無い(manifest.json などを返答として読まない)
+    if dir.join("manifest.json").exists() && !dir.join(crate::judge_bundle::RESULTS_DIR).is_dir() {
+        bail!(
+            "結果のファイルがまだありません({} がありません)。エージェントが結果を書いた results フォルダか、それを含む束のフォルダを指してください",
+            dir.join(crate::judge_bundle::RESULTS_DIR).display()
+        );
+    }
     let (files_dir, bundle) = if dir.join(crate::judge_bundle::RESULTS_DIR).is_dir() && dir.join("manifest.json").exists() {
         (dir.join(crate::judge_bundle::RESULTS_DIR), Some(dir.to_path_buf()))
     } else {
@@ -127,8 +172,9 @@ pub fn import_replies(sources: &[ReplySource], o: ReplyImportOptions<'_>) -> Res
     let mut model: Option<String> = None;
     let mut ran_at: Option<String> = None;
     let mut problems: Vec<String> = Vec::new();
-    let mut effort_raw: Vec<Value> = Vec::new();
-    let mut turn_raw: Vec<Value> = Vec::new();
+    // 2 つ目は、版と基準を付けるか(今の束のパケットの範囲で確かめた項目だけ。前の形の返答には付けない)
+    let mut effort_raw: Vec<(Value, bool)> = Vec::new();
+    let mut turn_raw: Vec<(Value, bool)> = Vec::new();
     let mut empty_sources: Vec<String> = Vec::new();
     for src in sources {
         let label = src.label.clone().unwrap_or_else(|| "貼り付けた返答".into());
@@ -154,22 +200,34 @@ pub fn import_replies(sources: &[ReplySource], o: ReplyImportOptions<'_>) -> Res
                 ran_at = Some(r.to_string());
             }
         }
-        let mut items: Vec<Value> = Vec::new();
+        let mut items: Vec<(Value, bool)> = Vec::new();
         for c in &cands {
             collect(c, &mut items);
         }
+        // 結果のファイル(results/<パケットの名前>.json)は、そのパケットの範囲だけを受ける
+        let packet = packet_of(o.manifest, src.label.as_deref());
         if items.is_empty() {
             empty_sources.push(label.clone());
             continue;
         }
         let pre = if multi { format!("{label}: ") } else { String::new() };
-        for (i, it) in items.iter().enumerate() {
+        for (i, (it, new_form)) in items.iter().enumerate() {
             let sid = it.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty() && it.is_object());
+            // 版と基準を付けるのは、今の束のパケットに照らした項目だけ(パケットの名前の結果のファイルか、今の形の返答)
+            let versioned = o.manifest.is_some() && (packet.is_some() || *new_form);
+            let check_range = |head: &str, problems: &mut Vec<String>| {
+                if let (true, Some(m)) = (versioned, o.manifest)
+                    && let Some(p) = range_problem(m, packet, it, head)
+                {
+                    problems.push(p);
+                }
+            };
             if is_turn(it) && it.is_object() {
                 let t = it.get("turn").filter(|t| t.is_number());
                 let head = format!("{pre}{} 件目{}", i + 1, sid.map(|s| format!("(セッション {s}{})", t.map(|t| format!(" の依頼 {}", atlas_core::js::to_js_string(t))).unwrap_or_default())).unwrap_or_default());
                 problems.extend(turn_item_problems(it, &head, Some(o.phases)));
-                turn_raw.push(it.clone());
+                check_range(&head, &mut problems);
+                turn_raw.push((it.clone(), versioned));
             } else {
                 let mut x = spread(it);
                 if let Some(m) = x.as_object_mut() {
@@ -179,7 +237,10 @@ pub fn import_replies(sources: &[ReplySource], o: ReplyImportOptions<'_>) -> Res
                 for p in item_problems(&x, &head) {
                     problems.push(p.replacen(&format!("{head}."), &format!("{head}の "), 1).replacen(&format!("{head} が"), &format!("{head}が"), 1));
                 }
-                effort_raw.push(x);
+                if x.is_object() {
+                    check_range(&head, &mut problems);
+                }
+                effort_raw.push((x, versioned));
             }
         }
     }
@@ -197,7 +258,7 @@ pub fn import_replies(sources: &[ReplySource], o: ReplyImportOptions<'_>) -> Res
     let mut unversioned: HashSet<String> = HashSet::new();
 
     let mut by: IndexMap<String, JudgmentItem> = IndexMap::new();
-    for x in &effort_raw {
+    for (x, versioned) in &effort_raw {
         let mut v = validate_judgment_item(x, "item")?;
         if let Some(n) = wiki_pages_note(x) {
             r.notes.push(format!("セッション {}: {n}", v.session_id));
@@ -206,7 +267,7 @@ pub fn import_replies(sources: &[ReplySource], o: ReplyImportOptions<'_>) -> Res
             r.duplicates += 1;
         }
         v.judge = Some(JudgeMeta { backend: "external".into(), model: model.clone(), ran_at: ran_at.clone() });
-        let m = mark(&v.session_id);
+        let m = mark(&v.session_id).filter(|_| *versioned);
         if m.is_none() {
             unversioned.insert(format!("s:{}", v.session_id));
         }
@@ -217,10 +278,10 @@ pub fn import_replies(sources: &[ReplySource], o: ReplyImportOptions<'_>) -> Res
     let effort: Vec<JudgmentItem> = by.into_values().collect();
     let tj = TurnJudge { backend: "external".into(), model: model.clone(), ran_at: ran_at.clone() };
     let mut tby: IndexMap<String, TurnJudgment> = IndexMap::new();
-    for it in &turn_raw {
+    for (it, versioned) in &turn_raw {
         let mut t = crate::turn_schema::normalize_reply_item(it);
         t.judge = Some(tj.clone());
-        let m = mark(&t.session_id);
+        let m = mark(&t.session_id).filter(|_| *versioned);
         if m.is_none() {
             unversioned.insert(format!("t:{}#{}", t.session_id, t.turn));
         }
@@ -301,7 +362,7 @@ pub fn import_lines(cmd: &str, r: &ReplyImportResult, judgments: &Path, turn_jud
         out.push(format!("{cmd}: 注意 集計に無い依頼が {} 件あります(レポートには出ません): {}", r.unknown_turns.len(), five(&r.unknown_turns)));
     }
     if r.unversioned > 0 {
-        out.push(format!("{cmd}: 注意 今の束に無いセッションの判定 {} 件は、判定の版と基準を付けずに取り込みました(「版の記録なし」として数え、自動では判定し直しません)", r.unversioned));
+        out.push(format!("{cmd}: 注意 前の形の返答(または今の束が無いときの返答)の判定 {} 件は、判定の版と基準を付けずに取り込みました(「版の記録なし」として数え、自動では判定し直しません)", r.unversioned));
     }
     for n in &r.notes {
         out.push(format!("{cmd}: 注意 {n}"));

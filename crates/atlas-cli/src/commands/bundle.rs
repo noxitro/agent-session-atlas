@@ -6,7 +6,7 @@ use crate::paths::Paths;
 use anyhow::Result;
 use atlas_core::jsnum::to_fixed;
 use atlas_core::judge_basis::SessionNow;
-use atlas_judge::judge_bundle::{build_judge_bundle, judge_zip_names, need_for, read_marks, reasons_line, JudgeBundleOptions, JudgeManifest, JudgeTarget};
+use atlas_judge::judge_bundle::{build_judge_bundle, judge_zip_names, plan_for, read_marks, reasons_line, JudgeBundleOptions, JudgeManifest, JudgeTarget};
 use atlas_judge::zip::{write_zip, DosTime, ZipSummary};
 use indexmap::IndexMap;
 use std::time::Instant;
@@ -100,16 +100,16 @@ pub fn run_bundle(p: &Paths, f: &SessionFilter, o: &BundleCliOptions, log: Log<'
         let marks = read_marks(&p.judgments, &p.turn_judgments)?;
         let mut out = Vec::new();
         for s in &sessions {
-            let need = need_for(&session_now(s), &s.id, &marks);
-            if need.included() {
-                out.push(JudgeTarget { record: s, reason: need.key() });
+            let plan = plan_for(&session_now(s, &p.snapshot), &s.id, &marks);
+            if plan.need.included() {
+                out.push(JudgeTarget { record: s, reason: plan.need.key(), effort: plan.effort, turns: plan.turns });
             } else {
-                *not_included.entry(need.key().to_string()).or_insert(0) += 1;
+                *not_included.entry(plan.need.key().to_string()).or_insert(0) += 1;
             }
         }
         out
     } else {
-        sessions.iter().map(|s| JudgeTarget { record: s, reason: "all" }).collect()
+        sessions.iter().map(|s| JudgeTarget::all(s, "all")).collect()
     };
     let t = Instant::now();
     let nz = |v: &Option<String>| v.clone();
@@ -180,6 +180,11 @@ pub fn run_bundle(p: &Paths, f: &SessionFilter, o: &BundleCliOptions, log: Log<'
 }
 
 /// セッションの今の状態(判定し直すかを決める。atlas_core::judge_basis)
-pub(crate) fn session_now(s: &atlas_core::types::SessionRecord) -> SessionNow<'_> {
-    SessionNow { updated_at: s.updated_at.as_deref().filter(|x| !x.is_empty()), turns: s.turns, main_turns: s.analysis.turn_stats.as_ref().map_or(0, Vec::len).min(atlas_judge::turn_bundle::MAX_TURNS) }
+pub(crate) fn session_now<'a>(s: &'a atlas_core::types::SessionRecord, snapshot: &std::path::Path) -> SessionNow<'a> {
+    SessionNow {
+        updated_at: s.updated_at.as_deref().filter(|x| !x.is_empty()),
+        turns: s.turns,
+        main_turns: s.analysis.turn_stats.as_ref().map_or(0, Vec::len).min(atlas_judge::turn_bundle::MAX_TURNS),
+        text_available: Some(atlas_judge::judge_bundle::text_available(snapshot, &s.id)),
+    }
 }

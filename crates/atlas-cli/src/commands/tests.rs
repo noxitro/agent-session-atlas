@@ -492,6 +492,26 @@ fn long_sessions_get_continuation_packets() {
         }
     }
     assert_eq!(m.session("dddd4444").unwrap().basis.bundled_turns, 40);
+    // 1 つ目のパケット(工数と先頭の依頼)だけを取り込むと、次の束には残りの依頼だけが入る(済んだパケットと工数は判定し直さない)
+    let first = &m.packets[0];
+    let results = out.join("bundle").join("results");
+    fs::create_dir_all(&results).unwrap();
+    let effort = json!({
+        "sessionId": "dddd4444", "taskCategory": "bugfix", "taskSummary": "要約",
+        "humanEffort": { "hours": 2, "low": 1, "high": 4, "confidence": 0.5, "rationale": "根拠" },
+        "aiOutcome": { "completed": true, "quality": 4, "rework": 1, "rationale": "成果" },
+        "instructionsEffect": { "score": 0, "evidence": "参照なし" }, "wikiEffect": { "score": 0, "evidence": "参照なし" }, "skillsAgentsEffect": { "score": 0, "evidence": "参照なし" },
+    });
+    let turns: Vec<serde_json::Value> = first.turns.iter().map(|t| json!({ "sessionId": "dddd4444", "turn": t, "kind": "task", "outcome": "as_is", "mismatch": null, "phase": "実装", "confidence": 0.6, "note": "n" })).collect();
+    fs::write(results.join(format!("{}.json", first.name)), json!({ "sessions": [effort], "turns": turns }).to_string()).unwrap();
+    run(&cli(&["judge", "import", &results.to_string_lossy(), "--out", &o, "--notes-dir", &n]), &quiet).unwrap();
+    run(&cli(&["bundle", "--unjudged", "--out", &o, "--notes-dir", &n]), &quiet).unwrap();
+    let m2 = atlas_judge::judge_bundle::read_judge_manifest(&out.join("bundle")).unwrap();
+    assert!(m2.packets.iter().all(|p| !p.effort), "{:?}", m2.packets);
+    let rest: Vec<i64> = m2.packets.iter().flat_map(|p| p.turns.clone()).collect();
+    assert_eq!(rest, ((*first.turns.last().unwrap() + 1)..=40).collect::<Vec<i64>>());
+    let md = fs::read_to_string(out.join("bundle").join(&m2.packets[0].path)).unwrap();
+    assert!(md.starts_with("# 評価パケット(依頼だけ 1 / "), "{md}");
 }
 
 /// 前の版の作業用の場所を消すとき(fs_retry::remove_tree = std の remove_dir_all)に、中の junction を辿らない(リンクの先の中身は消えない)
