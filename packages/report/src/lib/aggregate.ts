@@ -94,7 +94,7 @@ export interface Bucket {
   judgedAi: { activeMs: number; activeKnown: number; output: number; input: number; inputKnown: number; premiumRequests: number };
   /**
    * 比の母集団: 合計に入れた推定と、実働の記録の両方があるセッション(sessions は judgedAi.activeKnown と同じ数)。
-   * 「推定人手工数 ÷ AI の実働」・比の幅・対比の棒は、分子も分母もこのセッションだけで数える
+   * 「推定人手工数 ÷ AI の実働」・比の幅・概況の主役の組(2 つの時間)は、分子も分母もこのセッションだけで数える
    * (実働が欠測のセッションの推定を分子に入れると、比が膨らむため)
    */
   ratioBase: { sessions: number; hours: number; low: number; high: number; activeMs: number };

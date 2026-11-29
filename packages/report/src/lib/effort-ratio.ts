@@ -103,13 +103,23 @@ export function ratioWhyText(g: GatedRatio, b: RatioInput, min: number = EFFORT_
   return '';
 }
 
+/** 時間の書き方が「n 時間」に切り替わる境目(時間)。これより短い時間は分・秒で書く */
+export const HOURS_TEXT_FLOOR = 1;
+
 /**
  * 1 時間以上として「n 時間」で書くか。境目は丸めた後の値で決める(duration で 60 分に丸まる値は「1時間」になるので、
- * 「1時間(1 時間)」と二重に書かないよう、時間の書き方にそろえる)
+ * 「1時間(1 時間)」と二重に書かないよう、時間の書き方にそろえる)。
+ * 概況の「効いているか」で、AI の実働が短いときの比の注意を出す境目もこれ(主役の組の AI の時間が分・秒で書かれるときに出す)
  */
-function asHours(h: number): boolean {
-  return h >= 1 || Math.round(Math.round(h * 3600) / 60) >= 60;
+export function asHours(h: number): boolean {
+  return h >= HOURS_TEXT_FLOOR || Math.round(Math.round(h * 3600) / 60) >= HOURS_TEXT_FLOOR * 60;
 }
+
+/** 比の行の注意(AI の実働の合計が 1 時間に届かないとき。比そのものは消さない) */
+export const SHORT_ACTIVE_TEXT = 'AI の実働が短く、比は数十秒の違いで大きく動きます';
+
+/** AI の実働(時間)が短く、比の行に注意を出すか(時間の書き方が分・秒になる値) */
+export const shortActive = (h: number): boolean => !asHours(h);
 
 /**
  * 時間の値の表示(主役の枠・プロジェクト上位・タスクの組の棒の値と、比と並べる推定人手工数・AI の実働)。1 時間以上は「n 時間」(100 時間以上は整数、

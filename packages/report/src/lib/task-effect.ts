@@ -1,12 +1,12 @@
 // 概況の「効いているか」をタスク単位で出すかと、タスク単位のときの比・幅・費用・成果の扱い・残存の母集団。
 // タスクの値(タスクごとの推定人手工数・AI の実働)は集計(Rust の tasks::metrics)が決めたもので、ここでは数え直さない。
-// 主役の比は、セッション単位と同じ物差しの「推定人手工数 ÷ AI の実働」を、比べられる完了タスクの合計どうしで出す
+// 主役の組(推定人手工数と AI の実働の 2 つの時間)と、その下の比(セッション単位と同じ物差しの「推定人手工数 ÷ AI の実働」)を、比べられる完了タスクの合計どうしで出す
 // (タスクの所要(開始〜完了の経過)は待ち・並行を含み工数ではないので、比に入れない)。
 // 比の幅・費用・残存はセッションの値なので、比べられる完了タスクに紐づいたセッションを、タスクの工数と同じ等分(countedTaskIds の数で割る)で集める。
 // どれも集計したときのタスクの記録から決まり、上の絞り込みに従わない(タスクの節と同じ)
-import { isLowConfidence } from './aggregate.ts';
+import { isLowConfidence, type Bucket } from './aggregate.ts';
 import { costPerHumanHour, costTally, ratioBaseSessions, type CostPerHour, type CostTally } from './cost.ts';
-import { EFFORT_RATIO_MIN_SESSIONS } from './effort-ratio.ts';
+import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, shortActive } from './effort-ratio.ts';
 import { int } from './format.ts';
 import { keptSummary, type KeptSummary } from './retention.ts';
 import { linkTaskIds } from './tasks.ts';
@@ -132,6 +132,38 @@ export function taskEffectState(tasks: TasksReport | null | undefined, all: read
   const ah = r.activeMs / H;
   const range = r.low != null && r.high != null ? { low: r.low / ah, high: r.high / ah } : null;
   return { mode: 'tasks', ...r, linked, min, sessionMin, ratio: r.hours / ah, range, workMs: s.workMs };
+}
+
+/**
+ * 主役の組(2 つの時間)の値。比と同じ母集団で数え、比は組の下の小さな 1 行に出す。
+ * - tasks: 実働の記録がそろった比べられる完了タスク(K)の推定人手工数・幅と AI の実働の合計(比・比の幅と同じ値)
+ * - sessions: 推定と実働の記録の両方があるセッション(集計の ratioBase)の推定人手工数・幅と AI の実働の合計(比を出すときだけ)
+ * - shown: 比を出さない(未判定・判定済みが無い・下限未満など)。人手の推定は出さず、AI の実働は判定の有無に関わらず表示中の全セッションの合計
+ *   (実働の記録があるものだけ。記録が 1 件も無ければ null)
+ * short は、比を出すときに AI の実働が時間の書き方で 1 時間に届かない(分・秒で書く)か
+ */
+export interface EffectTimes {
+  base: 'tasks' | 'sessions' | 'shown';
+  human: { hours: number; low: number | null; high: number | null } | null;
+  /** AI の実働(ミリ秒) */
+  aiMs: number | null;
+  ratio: number | null;
+  range: { low: number; high: number } | null;
+  short: boolean;
+}
+
+type TimesBucket = Pick<Bucket, 'humanSessions' | 'ratioBase' | 'activeMs' | 'sessionsWithActive'>;
+
+export function effectTimes(state: TaskEffectState, o: TimesBucket, judged: boolean): EffectTimes {
+  if (state.mode === 'tasks') {
+    return { base: 'tasks', human: { hours: state.hours, low: state.low, high: state.high }, aiMs: state.activeMs, ratio: state.ratio, range: state.range, short: shortActive(state.activeMs / H) };
+  }
+  const g = gatedEffortRatio(o);
+  if (judged && g.ratio != null) {
+    const rb = o.ratioBase;
+    return { base: 'sessions', human: { hours: rb.hours, low: rb.low, high: rb.high }, aiMs: rb.activeMs, ratio: g.ratio, range: effortRatioRange(o), short: shortActive(rb.activeMs / H) };
+  }
+  return { base: 'shown', human: null, aiMs: o.sessionsWithActive > 0 ? o.activeMs : null, ratio: null, range: null, short: false };
 }
 
 /** K のタスクに数えるセッションが下限に届かないときの 1 文(「。」なし。主役の枠の案内と信じてよいかの注意で同じ言葉) */

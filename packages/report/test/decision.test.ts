@@ -9,8 +9,9 @@ import { mainPhaseCounts, mainPhaseOf, outOfRangeTurns } from '../src/lib/main-p
 import { phaseValue, usualPhaseRows } from '../src/lib/phase-value.ts';
 import { keptSummary, RETENTION_MIN_SESSIONS, type RetentionItem } from '../src/lib/retention.ts';
 import { diffVerdict, diffVerdictText, groupStats, rowHasValue, SETTING_NAMES_MAX, settingTable, splitFolded, usedNames, wikiAnswer } from '../src/lib/setting-groups.ts';
-import { EFFORT_RATIO_MIN_SESSIONS } from '../src/lib/effort-ratio.ts';
-import { comparableShare, effectCost, taskEffectState, taskQuality, taskRangeWhyText, taskRatio, taskRatioScopeText, taskRetention, taskSessionsFewText } from '../src/lib/task-effect.ts';
+import { bucket } from '../src/lib/aggregate.ts';
+import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_TEXT, hoursText, shortActive } from '../src/lib/effort-ratio.ts';
+import { comparableShare, effectCost, effectTimes, taskEffectState, taskQuality, taskRangeWhyText, taskRatio, taskRatioScopeText, taskRetention, taskSessionsFewText } from '../src/lib/task-effect.ts';
 import type { TurnTuple } from '../src/lib/turns.ts';
 import type { SessionSummary, TaskRow, TasksReport } from '../src/lib/types.ts';
 import { VERDICT_RATE_MIN_TURNS, verdictAggregate, type VerdictTuple } from '../src/lib/verdicts.ts';
@@ -463,6 +464,45 @@ describe('タスク単位(効いているか)', () => {
     const st = taskEffectState(off, all);
     expect(st.mode === 'tasks' && st.range).toBe(null);
     expect(taskRangeWhyText('mismatch')).toContain('幅は出していません');
+  });
+
+  it('主役の組(2 つの時間)は比と同じ母集団: タスク単位は K のタスクの推定人手工数・幅と AI の実働の合計。AI の実働が分・秒で書く長さなら比の行に注意', () => {
+    const { tasks, all } = fixture();
+    const st = taskEffectState(tasks, all);
+    if (st.mode !== 'tasks') throw new Error('タスク単位になっていません');
+    // タスク単位ではセッションの集計(o)を使わない
+    const o = bucket('all', '全体', []);
+    const t = effectTimes(st, o, true);
+    expect(t).toMatchObject({ base: 'tasks', human: { hours: st.hours, low: st.low, high: st.high }, aiMs: st.activeMs, ratio: st.ratio, range: st.range, short: false });
+    // 比は 2 つの時間の比と同じ値(組と比の行で母集団が食い違わない)
+    expect(t.ratio).toBeCloseTo(t.human!.hours / (t.aiMs! / H));
+    // AI の実働が 1 時間に届かない(分・秒で書く)なら注意。境目は時間の書き方が切り替わる所と同じ(丸めて 60 分になる値は「1 時間」で注意しない)
+    expect(effectTimes({ ...st, activeMs: 8 * 60_000 }, o, true).short).toBe(true);
+    expect(effectTimes({ ...st, activeMs: 59.9 * 60_000 }, o, true).short).toBe(false);
+    for (const m of [0.5, 30, 59.4, 59.6, 60, 61, 125]) expect(shortActive(m / 60), `${m} 分`).toBe(!hoursText(m / 60).endsWith('時間'));
+    expect(SHORT_ACTIVE_TEXT).toBe('AI の実働が短く、比は数十秒の違いで大きく動きます');
+  });
+
+  it('主役の組(セッション単位): 比を出すときは推定と実働の記録の両方があるセッションの合計、出さないときは人手の推定を出さず、AI の時間は表示中の全セッションの実働', () => {
+    const none = taskEffectState(null);
+    const judgedXs = times(EFFORT_RATIO_MIN_SESSIONS, (i) => session(`s${i}`, { hours: 3, activeMs: H / 2 }));
+    // 実働の記録が無い推定と、未判定のセッション(どちらも 2 つの時間に入れない)
+    const xs = [...judgedXs, session('noActive', { hours: 50, activeMs: null }), session('plain', { activeMs: 4 * H })];
+    const o = bucket('all', '全体', xs);
+    const t = effectTimes(none, o, true);
+    expect(t).toMatchObject({ base: 'sessions', aiMs: (EFFORT_RATIO_MIN_SESSIONS * H) / 2, short: false });
+    expect(t.human).toEqual({ hours: 3 * EFFORT_RATIO_MIN_SESSIONS, low: 1.5 * EFFORT_RATIO_MIN_SESSIONS, high: 6 * EFFORT_RATIO_MIN_SESSIONS });
+    expect(t.ratio).toBeCloseTo(6);
+    expect(t.range!.low).toBeCloseTo(3);
+    expect(t.range!.high).toBeCloseTo(12);
+    // 下限未満: 人手の推定は出さず(比も出さない)、AI の時間は判定の有無に関わらず表示中の全セッションの実働(記録のあるもの)
+    const few = bucket('all', '全体', [...judgedXs.slice(1), session('plain', { activeMs: 4 * H })]);
+    expect(effectTimes(none, few, true)).toEqual({ base: 'shown', human: null, aiMs: few.activeMs, ratio: null, range: null, short: false });
+    expect(few.activeMs).toBe(((EFFORT_RATIO_MIN_SESSIONS - 1) * H) / 2 + 4 * H);
+    // 未判定も同じ。実働の記録が 1 件も無ければ null(「記録なし」)
+    const plain = bucket('all', '全体', [session('p1', { activeMs: H }), session('p2', { activeMs: 2 * H })]);
+    expect(effectTimes(none, plain, false)).toMatchObject({ base: 'shown', human: null, aiMs: 3 * H });
+    expect(effectTimes(none, bucket('all', '全体', [session('q', { activeMs: null })]), false).aiMs).toBeNull();
   });
 
   it('費用は比べられるタスクに紐づいたセッションの AIU を、工数を数えるタスクの数で等分して足す(絞り込みに従わない)', () => {

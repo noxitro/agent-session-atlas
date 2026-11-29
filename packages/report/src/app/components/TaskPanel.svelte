@@ -31,7 +31,7 @@
   const wh = $derived(workHoursText(tasks.workHours));
   /** 完了したタスクの、完了の時刻の出所ごとの数(古い埋め込みには無い) */
   const doneSrc = $derived(doneAtSourceText(s.doneSources));
-  // 比の書き方は概況の「効いているか」の主役の数字と同じ(推定の比なので「約」を付け、細かい桁を出さない)
+  // 比の書き方は概況の「効いているか」の比の行と同じ(推定の比なので「約」を付け、細かい桁を出さない)
 
   type Key = 'name' | 'status' | 'start' | 'doneAt' | 'human' | 'work' | 'active' | 'sessions' | 'people' | 'model' | 'friction' | 'judged' | 'fixRate';
   const timeOf = (iso: string | null): number => {

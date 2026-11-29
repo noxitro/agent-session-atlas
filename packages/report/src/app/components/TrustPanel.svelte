@@ -90,7 +90,7 @@
   {#if tasks && link}
     {@const s = tasks.summary}
     <tr data-testid="trust-tasks">
-      <th scope="row">{taskMode ? 'タスクの母集団(主役の比)' : 'タスクの紐づけ'}</th>
+      <th scope="row">{taskMode ? 'タスクの母集団(主役の組と比)' : 'タスクの紐づけ'}</th>
       <td class="v">比べられる完了タスク {int(s.included)} / 紐づいたタスク {int(s.tasks)} 件{#if taskState?.mode === 'tasks' && taskState.base < taskState.included}(比に入れたのは、実働の記録がある {int(taskState.base)} 件){/if}{#if taskState && taskState.sessions != null}<span data-testid="trust-tasks-sessions">。比に入れるタスクに数えるセッション(推定と実働の記録の両方があるもの){int(taskState.sessions)} 件(下限 {int(taskState.sessionMin)} 件)</span>{/if}</td>
       <td>
         紐づいたセッション {int(link.linked)} / {int(scoped.length)} セッション({percent(link.linked, scoped.length)})。紐づけの出所: {link.src}。{#if doneAtSourceText(s.includedSources)}{doneAtSourceText(s.includedSources)}。{/if}値は集計したときのもので、絞り込みに従いません。
