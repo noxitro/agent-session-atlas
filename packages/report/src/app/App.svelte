@@ -559,8 +559,9 @@
   /** 目次の節の 1 項目(ページ内の節) */
   type TocItem = { id: string; label: string };
   /**
-   * 目次。広い画面(768px 以上)では左のサイドバー、狭い画面では上部の固定した 1 行。どちらも出すのは「タブ 4 つ + 今のタブの節 + 別のページ」。
-   * タブ(概況・タスク・内訳・一覧)ごとの節の並びは本文の並びと同じにする。ほかのタブの節は目次に出さない(そのタブを開けば出る)。
+   * 目次。広い画面(768px 以上)では左のサイドバーに開閉できる木(タブ 4 つの行に開閉の印と節の数。今のタブは開き、ほかのタブは閉じておく。
+   * 閉じたタブも開けば節が並ぶ)、狭い画面では上部の固定した 1 行(タブ 4 つ + 今のタブの節。木にしない)。どちらも最後に別のページ。
+   * タブ(概況・タスク・内訳・一覧)ごとの節の並びは本文の並びと同じにし、そのタブに実際に出る節だけを入れる(節の数はこの項目の数)。
    * タスクのタブは、タスクの設定が無いときも出す(設定の仕方の案内だけ)
    */
   const tocGroups = $derived.by((): { title: string; tab: TabId; items: TocItem[] }[] => [
@@ -609,8 +610,26 @@
     },
     { title: '一覧', tab: 'list', items: [{ id: 'sessions', label: 'セッション一覧' }] },
   ]);
-  /** 今のタブの群(目次に節を出す群) */
+  /** 今のタブの群(現在地の印を付ける群。狭い幅の行に節を出す群) */
   const currentGroup = $derived(tocGroups.find((g) => g.tab === tab) ?? tocGroups[0]);
+  /**
+   * 目次の木(広い幅)の開閉。今のタブは開いておき、ほかのタブは閉じておく。利用者が印で開いたタブ(tocOpened)は、
+   * タブを替えても開いたまま(替えて離れたタブは、自分で開いたもの以外は閉じる)。利用者が今のタブを閉じたら、そのタブにいる間だけ閉じる(tocClosed)。
+   * 画面の中だけの状態で、読み込み直すと初期(今のタブだけ開く)に戻る
+   */
+  let tocOpened = $state<TabId[]>([]);
+  let tocClosed = $state<TabId | null>(null);
+  // タブが替わったら、今のタブを閉じた印を忘れる(戻ってきたタブは開く)
+  $effect.pre(() => {
+    void tab;
+    untrack(() => (tocClosed = null));
+  });
+  const tocOpen = (t: TabId): boolean => (t === tab ? tocClosed !== t : tocOpened.includes(t));
+  function toggleToc(t: TabId): void {
+    const open = tocOpen(t);
+    tocOpened = open ? tocOpened.filter((x) => x !== t) : [...tocOpened, t];
+    if (t === tab) tocClosed = open ? t : null;
+  }
   /** 付録(別のページ。同じウィンドウで開く)。目次では線で区切った「別のページ」の群にし、項目に「別のページ」の印を付ける */
   const pageLinks = $derived<{ href: string; label: string }[]>([
     ...(data?.failures ? [{ href: 'failures.html', label: '失敗の台帳の集計' }] : []),
@@ -731,13 +750,18 @@
   });
 </script>
 
-<!-- 目次の、今のタブの節(広い幅ではタブの下の入れ子、狭い幅では行のタブの後ろ) -->
-{#snippet sections(g: { title: string; items: TocItem[] })}
-  <ol class="toc-secs" aria-label="{g.title}の節">
+<!-- 目次のタブの節(広い幅ではタブの下の入れ子、狭い幅では行のタブの後ろ)。ほかのタブの節(.other)は現在地の印を付けず、字を一段淡くする。
+     押すと、そのタブに切り替えてその節へ移る(ページ内リンクの行き先が隠れたタブにあるときの動き) -->
+{#snippet sections(g: { title: string; tab: TabId; items: TocItem[] })}
+  <ol class="toc-secs" class:other={g.tab !== tab} id="toc-secs-{g.tab}" aria-label="{g.title}の節">
     {#each g.items as it (it.id)}
-      <li><a href="#{it.id}" aria-current={current === it.id ? 'true' : undefined}>{it.label}</a></li>
+      <li><a href="#{it.id}" aria-current={g.tab === tab && current === it.id ? 'true' : undefined}>{it.label}</a></li>
     {/each}
   </ol>
+{/snippet}
+<!-- 目次のタブへのリンク(広い幅は木の行、狭い幅は行の先頭) -->
+{#snippet tabLink(g: { title: string; tab: TabId })}
+  <a class="toc-tab" href={tabHref(g.tab)} aria-current={tab === g.tab ? 'page' : undefined} onclick={(e) => openTab(e, g.tab)} data-testid="toc-tab-{g.tab}">{g.title}</a>
 {/snippet}
 
 {#if !data}
@@ -786,16 +810,26 @@
           </p>
           <button type="button" class="btn" disabled={isEmptyFilter(filter)} onclick={reset}>解除</button>
         </div>
-        <!-- 目次: タブ 4 つ → 今のタブの節 → 別のページ(付録)。広い幅では今のタブの節をそのタブの下に字下げして入れ子にし、
-             狭い幅ではタブを行の先頭に留めて、続けて今のタブの節と別のページを横に流す(どちらも、ほかのタブの節は出さない) -->
+        <!-- 目次: タブ 4 つ(節を入れ子にする)→ 別のページ(付録)。広い幅では開閉できる木: どのタブの行にも開閉の印(リンクとは別のボタン)と節の数を付け、
+             開いたタブの節をその下に字下げして並べる(今のタブは開き、ほかのタブは閉じておく)。
+             狭い幅ではタブを行の先頭に留めて、続けて今のタブの節と別のページを横に流す(木にしない。ほかのタブの節は、そのタブを押すと出る) -->
         <nav class="toc" aria-label="ページ内の移動">
           <div class="toc-group toc-tabs" role="group" aria-label="タブ">
             <ol>
               {#each tocGroups as g (g.tab)}
                 {@const t = g.tab}
                 <li>
-                  <a class="toc-tab" href={tabHref(t)} aria-current={tab === t ? 'page' : undefined} onclick={(e) => openTab(e, t)} data-testid="toc-tab-{t}">{g.title}</a>
-                  {#if wide && t === tab}{@render sections(g)}{/if}
+                  {#if wide}
+                    {@const open = tocOpen(t)}
+                    <div class="toc-row">
+                      <button type="button" class="toc-disc" aria-expanded={open} aria-controls={open ? `toc-secs-${t}` : undefined} aria-label="{g.title}の節({g.items.length} 件)" onclick={() => toggleToc(t)} data-testid="toc-disc-{t}"><Icon name="chevron" /></button>
+                      {@render tabLink(g)}
+                      <span class="cnt" aria-hidden="true" data-testid="toc-count-{t}">{g.items.length}</span>
+                    </div>
+                    {#if open}{@render sections(g)}{/if}
+                  {:else}
+                    {@render tabLink(g)}
+                  {/if}
                 </li>
               {/each}
             </ol>
@@ -1126,7 +1160,8 @@
     }
   }
 
-  /* 目次(帯そのものと節のリンクの見た目は base.css の .rail / .toc)。第 1 段はタブ 4 つ(.toc-tab)、今のタブの節(.toc-secs)、別のページ(.toc-pages。base.css)。
+  /* 目次(帯そのものと節のリンクの見た目は base.css の .rail / .toc)。第 1 段はタブ 4 つ(.toc-tab。広い幅では開閉の印 .toc-disc と節の数 .cnt を添えた木の行 .toc-row)、
+     開いたタブの節(.toc-secs。ほかのタブのものは .other)、別のページ(.toc-pages。base.css)。
      タブの今のものは塗り(淡いアクセントの地とアクセントの字)、今いる節は塗らずにアクセントの字と線(狭い幅は下の 2px、広い幅は左の 2px)で、見分けがつくようにする */
   @media (max-width: 767.98px) {
     /* 狭い幅の行: タブ 4 つは行の先頭に留め(横に流れる範囲の外。切り替えの .seg と同じ形)、流れるのは節と別のページのリンクだけ。今いるタブが流れて隠れないように */
@@ -1183,17 +1218,71 @@
       color: var(--accent);
       background: var(--accent-wash);
     }
-    /* 今のタブの節: タブの下に字下げし、左の細い罫(1px)を縦に通す。今いる節は塗らず、アクセントの字と、罫に重ねた 2px の線 */
+    /* 木の行: 左に開閉の印(タブへのリンクとは別のボタン)、続いてタブへのリンク(行の残りの幅)、右端に節の数(リンクに重ねて置き、押すとリンクが受ける) */
+    .toc .toc-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .toc .toc-disc {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 32px;
+      padding: 0;
+      font-size: 0.75rem;
+      color: var(--ink-3);
+      background: none;
+      border: 0;
+      border-radius: var(--r-ctl);
+      cursor: pointer;
+    }
+    .toc .toc-disc:hover {
+      color: var(--ink);
+      background: var(--surface-2);
+    }
+    .toc .toc-disc:focus-visible {
+      outline-offset: -2px;
+    }
+    /* 閉じているときは右向き、開くと下向き(向きでも状態が分かる。本文の開閉の印と同じ) */
+    .toc .toc-disc > :global(.chev) {
+      transform: rotate(-90deg);
+      transition: transform var(--dur-fast) var(--ease-out);
+    }
+    .toc .toc-disc[aria-expanded='true'] > :global(.chev) {
+      transform: none;
+    }
+    .toc .toc-row a.toc-tab {
+      flex: 1 1 auto;
+      padding-right: 36px;
+    }
+    .toc .toc-row .cnt {
+      position: absolute;
+      right: 10px;
+      margin: 0;
+      pointer-events: none;
+    }
+    /* タブの節: タブの下に字下げし、左の細い罫(1px)を開閉の印の真下に縦に通す(節の字はタブの名前の字の位置にそろえる)。
+       今いる節は塗らず、アクセントの字と、罫に重ねた 2px の線 */
     .toc .toc-secs {
       gap: 0;
-      margin: 4px 0 8px 18px;
+      margin: 2px 0 8px 11px;
       border-left: 1px solid var(--rule);
     }
     .toc .toc-secs a {
       margin-left: -1px;
-      padding-left: 12px;
+      padding-left: 21px;
       border-left: 2px solid transparent;
       border-radius: 0 var(--r-ctl) var(--r-ctl) 0;
+    }
+    /* ほかのタブの節(開いて覗いているもの): 字を一段淡くする(押すとそのタブに切り替わる。今のタブの節と見分ける) */
+    .toc .toc-secs.other a {
+      color: var(--ink-3);
+    }
+    .toc .toc-secs.other a:hover {
+      color: var(--ink);
     }
     .toc .toc-secs a[aria-current] {
       color: var(--accent);

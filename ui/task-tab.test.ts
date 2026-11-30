@@ -167,8 +167,10 @@ describe('タスクのタブとタスクの詳細ページ', () => {
     expect(await page.locator('.toc-tabs a.toc-tab').allInnerTexts()).toEqual(['概況', 'タスク', '内訳', '一覧']);
     expect(await page.locator('[data-tab-panel="overview"] [data-testid="tasks-panel"]').count()).toBe(0);
     expect(await page.locator('[data-tab-panel="tasks"] [data-testid="tasks-panel"]').count()).toBe(1);
-    // 概況の目次の節に、タスクの節は無い。タスクのタブを開くと、その節が並ぶ
+    // 概況の目次の節に、タスクの節は無い(タスクのタブの行は閉じていて、数だけ出る)。タスクのタブを開くと、その節が並ぶ
     expect(await page.locator('.toc a[href="#tasks"]').count()).toBe(0);
+    expect(await page.getByTestId('toc-disc-tasks').getAttribute('aria-expanded')).toBe('false');
+    expect(await page.getByTestId('toc-count-tasks').innerText()).toBe('2');
     await page.getByTestId('toc-tab-tasks').click();
     expect(await page.locator('.toc-secs a').allInnerTexts()).toEqual(['タスクの効果', 'タスクごと']);
     expect(page.url()).toContain('tab=tasks');
@@ -343,6 +345,8 @@ describe('タスクのタブとタスクの詳細ページ', () => {
     expect(await page.getByTestId('task-summary').count()).toBe(0);
     expect(existsSync(join(outPlain, 'tasks'))).toBe(false);
     expect(await page.locator('.toc-secs a').allInnerTexts()).toEqual(['タスクの設定']);
+    // 目次の木の節の数も、設定が無いときのタスクのタブに実際に出る節の数(設定の案内の 1 つ)
+    expect(await page.getByTestId('toc-count-tasks').innerText()).toBe('1');
   });
 
   it('g. 前の版(22)の埋め込み: 採用率・合わなかった点・効果の列と詳細ページへのリンクを出さず、「そのまま 0」の偽の 0 も出さない', async () => {
