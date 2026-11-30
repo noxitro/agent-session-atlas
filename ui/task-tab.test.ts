@@ -16,13 +16,14 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { shotOnFailure } from './failure-shot.ts';
 import { FIXTURES, ROOT, cliCommand } from '../e2e/fixture-home.ts';
-import { extractEmbedded } from '../packages/report/src/lib/embed.ts';
+import { extractEmbedded, serializeForScript } from '../packages/report/src/lib/embed.ts';
 import { costTally, usdText } from '../packages/report/src/lib/cost.ts';
 import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_CELL, hoursText, ratioText } from '../packages/report/src/lib/effort-ratio.ts';
 import { percent } from '../packages/report/src/lib/format.ts';
 import { RETENTION_MIN_SESSIONS } from '../packages/report/src/lib/retention.ts';
 import { comparableShare, effectCost, taskEffectState } from '../packages/report/src/lib/task-effect.ts';
 import { taskCostScopeText, taskKeptScopeText, taskRatioWhyText } from '../packages/report/src/lib/tasks.ts';
+import { REASON_LABEL } from '../packages/report/src/lib/retention.ts';
 import type { ReportData, TaskRow } from '../packages/report/src/lib/types.ts';
 
 const WORK = join(ROOT, 'out', 'ui-task-tab');
@@ -201,6 +202,8 @@ describe('タスクのタブとタスクの詳細ページ', () => {
     expect(rows.reduce((a, t) => a + t.effect!.cost.aiu, 0)).toBeCloseTo(tally.aiu, 9);
     expect(costTally(d.sessions, comparableShare(d.tasks!)).withAiu).toBe(tally.withAiu);
     expect(await s.getByTestId('task-summary-times-of').innerText()).toContain('絞り込みに従いません');
+    // タスク単位のときの見出しの文
+    expect(await s.getByTestId('task-summary-lead').innerText()).toContain('完了した比べられるタスクの合計です');
   });
 
   it('c. 表の列: 比の下限と短い実働の注意、費用・採用率・合わなかった点・残存。並べ替えられる', async () => {
@@ -250,6 +253,17 @@ describe('タスクのタブとタスクの詳細ページ', () => {
     expect(await first(cell('Q-1', 'task-human'))).toBe(hoursText(q1.humanHours));
     expect(await cell('Q-1', 'task-human-range').count()).toBe(1);
     expect(await cell('Q-1', 'task-work').innerText()).toBe(hoursText(q1.workMs! / 3_600_000));
+    // tasks.csv: 残存は割合のほかに、照合できた数(AI の変更があったうち)・基準の記録と推定・照合不可の理由別・日数を、比は短い実働の印を、最後の列に持つ
+    const lines = (await readFile(join(out, 'tables', 'tasks.csv'), 'utf8')).replace(/^\uFEFF/, '').trim().split(/\r?\n/).map((l) => l.split(','));
+    const head = lines[0];
+    expect(head.slice(-5)).toEqual(['開始時の基準(記録)', '開始時の基準(推定)', '照合不可(理由別)', '比べた時点までの日数(中央値)', 'AI の実働が短い']);
+    const csvOf = (id: string) => (h: string): string => lines.find((l) => l[0] === id)![head.indexOf(h)];
+    const c1 = csvOf('Q-1');
+    expect([c1('AI の変更があったセッション'), c1('照合できたセッション'), c1('開始時の基準(記録)'), c1('開始時の基準(推定)'), c1('AI の実働が短い')]).toEqual([q1.effect!.kept.withAi, q1.effect!.kept.measured, q1.effect!.kept.baseline.observed, q1.effect!.kept.baseline.estimated, 1].map(String));
+    expect(Number(c1('残っている割合(まとまり)'))).toBeCloseTo(q1.effect!.kept.rate!, 3);
+    expect(c1('照合不可(理由別)')).toBe(q1.effect!.kept.unattributable.map(([r, n]) => `${REASON_LABEL[r as keyof typeof REASON_LABEL]} ${n}`).join('; '));
+    // 比を出さないタスクの短い実働の印は空
+    expect(csvOf('Q-2')('AI の実働が短い')).toBe('');
     // 並べ替え: 比の列で多い順(— は最後)
     await page.getByTestId('tasks-table').getByRole('button', { name: '推定人手 ÷ AI の実働' }).click();
     expect(await page.getByTestId('tasks-table').locator('th[aria-sort="descending"]').innerText()).toContain('推定人手 ÷ AI の実働');
@@ -329,6 +343,29 @@ describe('タスクのタブとタスクの詳細ページ', () => {
     expect(await page.getByTestId('task-summary').count()).toBe(0);
     expect(existsSync(join(outPlain, 'tasks'))).toBe(false);
     expect(await page.locator('.toc-secs a').allInnerTexts()).toEqual(['タスクの設定']);
+  });
+
+  it('g. 前の版(22)の埋め込み: 採用率・合わなかった点・効果の列と詳細ページへのリンクを出さず、「そのまま 0」の偽の 0 も出さない', async () => {
+    const html = await readFile(join(out, 'atlas.html'), 'utf8');
+    const old = extractEmbedded<ReportData>(html);
+    old.version = 22;
+    for (const t of old.tasks!.items) {
+      delete t.page;
+      delete t.effect;
+      if (t.verdicts) for (const k of ['asIs', 'adoptRate', 'byMismatch', 'mismatchDecided', 'topMismatch'] as const) delete t.verdicts[k];
+    }
+    delete old.tasks!.summary.effectMin;
+    delete old.tasks!.summary.retentionMin;
+    const p = join(out, 'atlas-v22.html');
+    await writeFile(p, html.replace(/(<script type="application\/json" id="atlas-data">)[\s\S]*?(<\/script>)/, (_m, a: string, b: string) => `${a}${serializeForScript(old)}${b}`));
+    await openTasks(p);
+    const t = page.getByTestId('tasks-table');
+    expect(await t.locator('[data-testid="task-adopt"], [data-testid="task-mismatch"], [data-testid="task-ratio"], [data-testid="task-cost"], [data-testid="task-kept"]').count()).toBe(0);
+    expect(await t.innerText()).not.toContain('そのまま 0');
+    expect(await t.locator('thead').innerText()).not.toContain('採用率');
+    expect(await t.getByTestId('task-page-link').count()).toBe(0);
+    // ほかの列はそのまま出る
+    expect((await cell('Q-1', 'task-human').innerText()).split('\n')[0]).toBe(hoursText(row('Q-1').humanHours));
   });
 
   it('f. 390px で、タスクのタブと詳細ページが横にはみ出さない', async () => {

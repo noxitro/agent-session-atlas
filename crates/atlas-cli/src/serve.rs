@@ -217,15 +217,18 @@ const HTML_HEADERS: [(&str, &str); 3] = [NOSNIFF, ("x-frame-options", "DENY"), (
 /// HTML 以外の静的ファイル(.md・全文記録の assets・snapshot の写しなど、セッション由来の内容)は、直接開かれても
 /// script を動かさない(svg などがサーバのオリジンで動くと token を読めてしまう)
 const FILE_HEADERS: [(&str, &str); 2] = [NOSNIFF, ("content-security-policy", "sandbox")];
-/// atlas 自身が作る HTML(token を差し込み、操作を出す)。out/ の直下のこれらと sessions/<id>.html だけ
+/// atlas 自身が作る HTML(token を差し込み、操作を出す)。out/ の直下のこれらと sessions/<id>.html・tasks/<名前>.html だけ
 const APP_PAGES: [&str; 5] = ["atlas.html", "failures.html", "glossary.html", "insights.html", "instructions.html"];
 
 static SESSION_PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^sessions/[^/]+\.html$").unwrap());
+/// タスクの詳細ページ(atlas_report::tasks::page::page_names の名前。英数字・-・_ だけ)。セッションの詳細ページと同じく atlas の画面として返す
+/// (目次と版の照合の script・配色の script が動くように)
+static TASK_PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^tasks/[A-Za-z0-9_-]+\.html$").unwrap());
 
 /// out/ からの相対パス(/ 区切り)が atlas の画面か。snapshot/(原本の files/ などの写し)・full/・library/ の下の .html は
 /// セッション由来でありうるので、token を入れず静的ファイルとして(sandbox で)返す
 pub fn is_app_page(rel: &str) -> bool {
-    APP_PAGES.contains(&rel) || SESSION_PAGE.is_match(rel)
+    APP_PAGES.contains(&rel) || SESSION_PAGE.is_match(rel) || TASK_PAGE.is_match(rel)
 }
 
 fn send_json(status: u16, body: &Value) -> Resp {

@@ -127,6 +127,8 @@ describe('管理ツールのタスクの画面', () => {
     // 要約: 比べられる完了タスクが下限に届かないので、人手の推定と比は出さず、理由を 1 文で
     expect(await page.getByTestId('task-summary').getAttribute('data-mode')).toBe('sessions');
     expect(await page.getByTestId('task-summary-human').innerText()).toBe('—');
+    // 見出しの文も、紐づいたタスクすべての分を出していることに合わせる
+    expect(await page.getByTestId('task-summary-lead').innerText()).toContain('セッションが紐づいたタスクすべての、AI が動いた時間と費用です');
     expect(await page.getByTestId('task-summary-why').innerText()).toMatch(/^比べられる完了タスクが 1 件で、下限 \d+ 件に届かないので、人手の推定と比は出していません。$/);
     // 表はセッションの紐づいたタスクだけ。紐づいていないタスクは押すと出る
     const rows = page.getByTestId('tasks-table').locator('tbody tr');

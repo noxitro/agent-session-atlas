@@ -218,7 +218,8 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
     let cost_n = format!(
         "{}{}",
         esc(&cost_scope_text(c)),
-        if c.with_aiu < c.sessions { format!("。<span class=\"warn-mark\" data-testid=\"task-cost-partial\">{WARN}<span><span class=\"sr-only\">注意: </span>実際より少なく出ます</span></span>") } else { String::new() }
+        // 表と同じ条件(AIU の記録が一部だけ。1 件も無ければ値の段の「記録なし」だけ)
+        if c.with_aiu > 0 && c.with_aiu < c.sessions { format!("。<span class=\"warn-mark\" data-testid=\"task-cost-partial\">{WARN}<span><span class=\"sr-only\">注意: </span>実際より少なく出ます</span></span>") } else { String::new() }
     );
     let (adopt_v, adopt_n) = match &t.verdicts {
         None => (missing("—"), if o.verdicts { "依頼ごとの判定がありません".to_string() } else { "依頼ごとの判定(LLM)をすると出ます".to_string() }),
@@ -275,10 +276,25 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
 
     // 着手から完了までの流れ
     let mut phases: Vec<PhaseTally> = vec![PhaseTally::default(); PHASES.len()];
+    // 工程の表に入らない判定(依頼ごとの記録の無い依頼の判定。1 セッション 200 依頼を超えた分や、データベースだけのセッション)。
+    // 要約のカードの採用率(紐づいたセッションの判定すべて)とは、この分だけ違う
+    let (mut outside, mut outside_work) = (0_i64, 0_i64);
     let mut flow = String::new();
     for s in &o.sessions {
         let r = s.record;
         let rows = session_turns(r);
+        if let Some(m) = s.verdicts {
+            let listed: std::collections::HashSet<u64> = rows.iter().map(|row| turn_key(row.index as f64)).collect();
+            for (k, x) in m {
+                if listed.contains(k) || !atlas_core::turns::OUTCOMES.contains(&x.outcome) {
+                    continue;
+                }
+                outside += 1;
+                if !crate::aggregate::is_low_verdict(atlas_core::js::round(x.confidence * 100.0)) && matches!(x.outcome, "as_is" | "fix_content" | "fix_style" | "rejected") {
+                    outside_work += 1;
+                }
+            }
+        }
         let mut stuck_at: Vec<String> = Vec::new();
         let mut fix_at: Vec<String> = Vec::new();
         let mut rejected_at: Vec<String> = Vec::new();
@@ -392,11 +408,20 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
         }
     };
     let phase_rows: String = PHASES.iter().zip(&phases).filter(|(_, p)| p.turns > 0).map(|(ph, p)| row_of(phase_label(ph), p)).collect();
+    let outside_note = if outside > 0 {
+        format!(
+            "<p class=\"note\" data-testid=\"task-phases-outside\">依頼ごとの記録の無い依頼の判定 {} 件(うち判定できた作業の依頼 {} 件。1 セッション 200 依頼を超えた分や、データベースだけのセッションの判定)は、工程が決まらないので、この表の合計に入れていません。要約の採用率はそれも含めた値なので、合計の行の採用率と違うことがあります。</p>",
+            int_i(outside),
+            int_i(outside_work)
+        )
+    } else {
+        String::new()
+    };
     let phase_html = if total.turns == 0 {
-        "<p class=\"note\">依頼ごとの記録のあるセッションがありません。</p>".to_string()
+        format!("<p class=\"note\">依頼ごとの記録のあるセッションがありません。</p>{outside_note}")
     } else {
         format!(
-            "<div class=\"table-scroll\"><table class=\"ledger\" data-testid=\"task-phases\"><thead><tr><th scope=\"col\">工程(規則)</th><th scope=\"col\" class=\"num\">依頼</th><th scope=\"col\" class=\"num\">詰まり</th>{}</tr></thead><tbody>{phase_rows}</tbody><tfoot>{}</tfoot></table></div>",
+            "<div class=\"table-scroll\"><table class=\"ledger\" data-testid=\"task-phases\"><thead><tr><th scope=\"col\">工程(規則)</th><th scope=\"col\" class=\"num\">依頼</th><th scope=\"col\" class=\"num\">詰まり</th>{}</tr></thead><tbody>{phase_rows}</tbody><tfoot>{}</tfoot></table></div>{outside_note}",
             if o.verdicts { "<th scope=\"col\" class=\"num\">判定できた作業の依頼</th><th scope=\"col\" class=\"num\">そのまま採用</th><th scope=\"col\" class=\"num\">直し</th><th scope=\"col\" class=\"num\">不採用</th><th scope=\"col\" class=\"num\">採用率</th>" } else { "" },
             row_of("合計", &total)
         )
@@ -532,6 +557,41 @@ mod tests {
         assert_eq!(usd_text(Some(0.004)), "$0.01 未満");
         assert_eq!(usd_text(Some(12.346)), "$12.35");
         assert_eq!(usd_text(Some(1234567.8)), "$1,234,567.80");
+    }
+
+    /// 依頼ごとの記録の無い依頼の判定は工程の表に入らないので、その件数を表の下に書く(要約の採用率と合計の行が違って見えないように)。
+    /// AIU の記録が 1 件も無いタスクは、表と同じく「記録なし」だけで、「実際より少なく出ます」の注意は出さない
+    #[test]
+    fn verdicts_outside_the_phase_table_and_cost_without_records() {
+        use crate::tasks::hours::WorkHours;
+        use crate::tasks::metrics::{compute_task_metrics, SessionFacts, TaskInfo};
+        use atlas_core::tables::{turn_key, TurnVerdict};
+        let mut it = std::iter::empty();
+        let ws = atlas_core::types::WorkspaceInfo { created_at: Some("2026-11-23T01:00:00Z".into()), ..Default::default() };
+        let r = atlas_core::normalize::normalize_session(atlas_core::normalize::NormalizeInput { id: "s1".into(), has_dir: None, workspace: Some(&ws), db: Default::default(), events: Some(&mut it), wiki_classifier: None }).unwrap();
+        let mut verdicts = TurnVerdicts::new();
+        for (turn, outcome) in [(1.0, "as_is"), (2.0, "fix_content"), (3.0, "helpful")] {
+            verdicts.insert(turn_key(turn), TurnVerdict { turn, kind: "task", outcome, mismatch: None, phase: "実装".into(), confidence: 0.8, note: String::new() });
+        }
+        let task = TaskInfo { id: "T".into(), name: "架空".into(), status: "Open".into(), done: false, done_at: None, done_observed: false, done_at_source: None, done_date: None, missing: false, start_hint: None };
+        let facts = std::collections::HashMap::from([("s1".to_string(), SessionFacts { start_ms: None, active_ms: None, human: None, extra: Default::default(), retention: None })]);
+        let (items, summary) = compute_task_metrics(std::slice::from_ref(&task), &[("s1".into(), "T".into(), crate::tasks::links::LinkSource::Manual)], &facts, &WorkHours::default());
+        let view = TasksView { configured: true, origin: "local", file: None, observed_at: None, work_hours: (&WorkHours::default()).into(), warnings: vec![], items, links: indexmap::IndexMap::new(), summary, scoped: false };
+        let wiki = crate::summarize::WikiPageIndex::of([&r]);
+        let summary = crate::summarize::summarize(&r, None, &wiki);
+        let html = render_task_html(&TaskPageOptions {
+            css: "",
+            code: "c",
+            generated_at: "2026-11-30T00:00:00.000Z",
+            view: &view,
+            task: &view.items[0],
+            sessions: vec![TaskPageSession { record: &r, summary: &summary, verdicts: Some(&verdicts), counted_k: 1, name: "s1".into() }],
+            retention: false,
+            verdicts: true,
+        });
+        assert!(html.contains("依頼ごとの記録の無い依頼の判定 3 件(うち判定できた作業の依頼 2 件。"), "{html}");
+        assert_eq!(view.items[0].effect.cost.with_aiu, 0);
+        assert!(html.contains("data-testid=\"task-metric-cost\"") && !html.contains("task-cost-partial"));
     }
 
     /// 費用と残存の補足は、画面の表(lib/tasks.ts の taskCostScopeText・taskKeptScopeText。packages/report/test/task-tab.test.ts)と同じ文

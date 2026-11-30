@@ -316,6 +316,12 @@ pub fn tasks_table(v: &atlas_report::tasks::view::TasksView) -> atlas_core::tabl
         "照合できたまとまり",
         "残っているまとまり",
         "残っている割合(まとまり)",
+        // さらに後から足した列: 残存の割合の内訳(開始時の基準の記録と推定・照合不可の理由別・比べた時点までの日数)と、比の分母が短い印
+        "開始時の基準(記録)",
+        "開始時の基準(推定)",
+        "照合不可(理由別)",
+        "比べた時点までの日数(中央値)",
+        "AI の実働が短い",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -380,6 +386,17 @@ pub fn tasks_table(v: &atlas_report::tasks::view::TasksView) -> atlas_core::tabl
                 if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.hunks.into() },
                 if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.kept.into() },
                 rate(t.effect.kept.rate),
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.baseline.observed.into() },
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.baseline.estimated.into() },
+                // 「理由 件数; 理由 件数」(多い順)。照合していないか、照合不可が無ければ空
+                if t.effect.kept.unattributable.is_empty() {
+                    Cell::Null
+                } else {
+                    Cell::from(t.effect.kept.unattributable.iter().map(|(r, n)| format!("{} {n}", atlas_report::retention::reason_label(r))).collect::<Vec<_>>().join(TASK_JOIN).as_str())
+                },
+                t.effect.kept.lag_median.map_or(Cell::Null, |d| Cell::Num(atlas_core::js::round(d * 10.0) / 10.0)),
+                // 比を出したときだけ(1: 分母の AI の実働が 1 時間に届かない。比は数十秒の違いで大きく動く)
+                if t.effect.ratio.is_some() { Cell::Bool(t.effect.short_active) } else { Cell::Null },
             ]
         })
         .collect();

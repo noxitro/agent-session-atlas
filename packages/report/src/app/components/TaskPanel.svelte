@@ -53,7 +53,11 @@
   /** 古い埋め込み(効果の列が無い)では、その列を出さない */
   const withEffect = $derived(tasks.items.some((t) => t.effect != null));
   const withFriction = $derived(tasks.items.some((t) => t.friction != null));
-  const withVerdicts = $derived(tasks.items.some((t) => t.verdicts != null));
+  /**
+   * 採用率と合わなかった点の列は、その値を持つ埋め込み(版 23 から)で、依頼ごとの判定のあるタスクが 1 つでもあるときだけ出す。
+   * 前の版の埋め込みの verdicts には asIs・adoptRate・topMismatch が無く、出すと「そのまま 0」と偽の 0 になるため
+   */
+  const withVerdicts = $derived(tasks.items.some((t) => t.verdicts != null && t.verdicts.adoptRate !== undefined && t.verdicts.asIs !== undefined));
   /** 人の記録のあるタスクが 1 つでもあれば人数の列を出す(送り先から集計したとき。人の名前は出さず、数だけ) */
   const withPeople = $derived(tasks.items.some((t) => t.people != null));
   const withKept = $derived(retention && withEffect);
@@ -246,7 +250,7 @@
                 {/if}
                 {#if withVerdicts}
                   <td class="num" data-testid="task-adopt" title={t.verdicts && t.verdicts.adoptRate == null ? `判定できた作業の依頼が ${verdictMin} 件に届かないので出しません` : undefined}>
-                    {t.verdicts?.adoptRate != null ? percent(t.verdicts.adoptRate, 1) : '—'}{#if t.verdicts}<span class="part">そのまま {int(t.verdicts.asIs ?? 0)} / {int(t.verdicts.workDecided)}{t.verdicts.lowConfidence ? `・確度が低い ${int(t.verdicts.lowConfidence)}` : ''}</span>{/if}
+                    {t.verdicts?.adoptRate != null ? percent(t.verdicts.adoptRate, 1) : '—'}{#if t.verdicts?.asIs != null}<span class="part">そのまま {int(t.verdicts.asIs)} / {int(t.verdicts.workDecided)}{t.verdicts.lowConfidence ? `・確度が低い ${int(t.verdicts.lowConfidence)}` : ''}</span>{/if}
                   </td>
                   <td class="mismatch" data-testid="task-mismatch">{#if t.verdicts?.topMismatch}{MISMATCH_LABEL[t.verdicts.topMismatch.key as Mismatch] ?? t.verdicts.topMismatch.key}<span class="part">{int(t.verdicts.topMismatch.count)} 件</span>{:else}—{/if}</td>
                 {/if}

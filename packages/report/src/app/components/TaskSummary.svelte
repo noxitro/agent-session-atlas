@@ -43,7 +43,11 @@
 <section class="section" id="task-effect" aria-labelledby="task-effect-h" data-testid="task-summary" data-mode={st.mode}>
   <div class="section-head">
     <h2 id="task-effect-h">タスクの効果</h2>
-    <p>完了した比べられるタスクの合計です。数え方は<a href="#effect">効いているか</a>のタスク単位と同じで、値は集計したときのもの(絞り込みに従いません)。</p>
+    {#if times}
+      <p data-testid="task-summary-lead">完了した比べられるタスクの合計です。数え方は<a href="#effect">効いているか</a>のタスク単位と同じで、値は集計したときのもの(絞り込みに従いません)。</p>
+    {:else}
+      <p data-testid="task-summary-lead">セッションが紐づいたタスクすべての、AI が動いた時間と費用です。完了した比べられるタスクの合計(人手の推定と比)は、下の理由で出していません。値は集計したときのもの(絞り込みに従いません)。</p>
+    {/if}
   </div>
   {#if why}<p class="why" data-testid="task-summary-why">{why}。</p>{/if}
   <div class="card">
