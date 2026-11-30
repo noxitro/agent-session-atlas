@@ -10,14 +10,19 @@
 //!   分母が VERDICT_RATE_MIN_TURNS 件に届かなければ割合を出さない(null)。
 //!   確信度の低い判定(aggregate::is_low_verdict。レポートの表と同じく、確信度を 0〜100 に丸めてから比べる)は、
 //!   判定した依頼には数え、扱いごとの数と割合の分子と分母には入れない(low_confidence に数える)
+//! - 採用率: そのまま採用(as_is)÷ 判定できた作業の依頼(人別の表・「採用(LLM の判定)」の表と同じ定義)。分母が VERDICT_RATE_MIN_TURNS 件に届かなければ null
+//! - 合わなかった点: 種類(MISMATCHES)ごとの数。いちばん多いもの(同じ数なら MISMATCHES の順)は、判定した依頼(確信度の低い判定を除く)が
+//!   VERDICT_RATE_MIN_TURNS 件に届いたときだけ(画面の lib/verdicts.ts の bucketVerdictView と同じ決まり)。
+//!   種類ごとの割合の分母は、合わなかった点のある扱い(直し・不採用・的外れ)の依頼(lib/verdicts.ts の mismatchShares と同じ)
 //!
 //! 依頼ごとの判定は LLM の推定で、AI の変更の残存とも、工数の判定とも混ぜない(別の列に並べるだけ)。
 
 use crate::aggregate::is_low_verdict;
 use atlas_core::js;
 use atlas_core::tables::TurnVerdicts;
-use atlas_core::turns::OUTCOMES;
+use atlas_core::turns::{MISMATCHES, OUTCOMES};
 use atlas_core::types::SessionRecord;
+use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -38,6 +43,10 @@ pub struct SessionExtra {
     pub compactions: i64,
     /// 依頼ごとの判定の数。判定が無ければ None
     pub verdicts: Option<VerdictCounts>,
+    /// AI 使用量(nano AIU。tokens.nanoAiu)。記録が無ければ None(タスクの費用の目安に使う)
+    pub nano_aiu: Option<f64>,
+    /// AIU の記録が無く、premium request の記録だけがある(古い課金のセッション。金額にしない)
+    pub premium_only: bool,
 }
 
 /// 1 セッション(またはその和)の依頼ごとの判定の数
@@ -47,6 +56,8 @@ pub struct VerdictCounts {
     pub by_outcome: [i64; 8],
     /// 確信度の低い判定(is_low_verdict)
     pub low_confidence: i64,
+    /// 合わなかった点(MISMATCHES の並び)ごとの数。確信度の低い判定は入れない
+    pub by_mismatch: [i64; 6],
 }
 
 impl SessionExtra {
@@ -65,12 +76,17 @@ impl SessionExtra {
             aborts: r.friction.aborts,
             compactions: r.friction.compactions,
             verdicts: None,
+            nano_aiu: r.tokens.nano_aiu,
+            premium_only: r.tokens.nano_aiu.is_none() && r.tokens.premium_requests.is_some(),
         }
     }
 
     /// sessions.json のセッションの JSON から(serve の GET /api/tasks。SessionExtra::of と同じ項目を読む)
     pub fn from_value(r: &Value) -> SessionExtra {
         let int = |v: Option<&Value>| v.and_then(Value::as_f64).map_or(0, |x| x as i64);
+        let tokens = r.get("tokens");
+        let nano_aiu = tokens.and_then(|t| t.get("nanoAiu")).and_then(Value::as_f64);
+        let premium = tokens.and_then(|t| t.get("premiumRequests")).and_then(Value::as_f64);
         let fr = r.get("friction");
         let main_requests = r
             .get("exec")
@@ -85,6 +101,8 @@ impl SessionExtra {
             aborts: int(fr.and_then(|f| f.get("aborts"))),
             compactions: int(fr.and_then(|f| f.get("compactions"))),
             verdicts: None,
+            nano_aiu,
+            premium_only: nano_aiu.is_none() && premium.is_some(),
         }
     }
 }
@@ -100,6 +118,10 @@ pub fn verdict_counts(m: Option<&TurnVerdicts>) -> Option<VerdictCounts> {
                 c.low_confidence += 1;
             } else {
                 c.by_outcome[i] += 1;
+                // 合わなかった点も、確信度の低い判定は数えない(集計の Bucket の turnVerdicts.byMismatch と同じ)
+                if let Some(m) = v.mismatch.and_then(|m| MISMATCHES.iter().position(|x| *x == m)) {
+                    c.by_mismatch[m] += 1;
+                }
             }
         }
     }
@@ -144,6 +166,22 @@ pub struct TaskVerdicts {
     pub fix_rate: Option<f64>,
     pub rejected_rate: Option<f64>,
     pub off_target_rate: Option<f64>,
+    /// そのまま採用
+    pub as_is: i64,
+    /// 採用率(そのまま採用 ÷ 判定できた作業の依頼)。分母が下限に届かなければ null
+    pub adopt_rate: Option<f64>,
+    /// 合わなかった点の種類(MISMATCHES の並び)ごとの数
+    pub by_mismatch: IndexMap<&'static str, i64>,
+    /// 合わなかった点のある扱い(直し・不採用・的外れ)の依頼。種類ごとの割合の分母
+    pub mismatch_decided: i64,
+    /// いちばん多い合わなかった点と、その数。判定した依頼(確信度の低い判定を除く)が下限に届かない・1 件も無ければ null
+    pub top_mismatch: Option<TopMismatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TopMismatch {
+    pub key: &'static str,
+    pub count: i64,
 }
 
 /// タスクの、工数のほかの列
@@ -183,6 +221,9 @@ pub fn task_extras<'a>(sessions: impl IntoIterator<Item = &'a SessionExtra>) -> 
             for i in 0..8 {
                 c.by_outcome[i] += v.by_outcome[i];
             }
+            for i in 0..MISMATCHES.len() {
+                c.by_mismatch[i] += v.by_mismatch[i];
+            }
             c.low_confidence += v.low_confidence;
         }
     }
@@ -195,8 +236,25 @@ pub fn task_extras<'a>(sessions: impl IntoIterator<Item = &'a SessionExtra>) -> 
         let rejected = outcome(&c, "rejected");
         let off_target = outcome(&c, "off_target");
         let rate = |part: i64, whole: i64| (whole as usize >= VERDICT_RATE_MIN_TURNS && whole > 0).then(|| part as f64 / whole as f64);
+        let as_is = outcome(&c, "as_is");
+        let counted: i64 = c.by_outcome.iter().sum();
+        // いちばん多い合わなかった点(同じ数なら MISMATCHES の順。lib/verdicts.ts の bucketVerdictView と同じ)
+        let mut top: Option<TopMismatch> = None;
+        if counted as usize >= VERDICT_RATE_MIN_TURNS {
+            for (i, m) in MISMATCHES.iter().enumerate() {
+                let n = c.by_mismatch[i];
+                if n > 0 && top.as_ref().is_none_or(|t| n > t.count) {
+                    top = Some(TopMismatch { key: m, count: n });
+                }
+            }
+        }
         TaskVerdicts {
-            judged: c.by_outcome.iter().sum::<i64>() + c.low_confidence,
+            as_is,
+            adopt_rate: rate(as_is, work_decided),
+            by_mismatch: MISMATCHES.iter().enumerate().map(|(i, m)| (*m, c.by_mismatch[i])).collect(),
+            mismatch_decided: fix + rejected + off_target,
+            top_mismatch: top,
+            judged: counted + c.low_confidence,
             low_confidence: c.low_confidence,
             work_decided,
             question_decided,
@@ -227,7 +285,41 @@ mod tests {
     use super::*;
 
     fn ex(person: Option<&str>, reqs: &[(&str, f64)], f: (i64, i64, i64), v: Option<[i64; 8]>) -> SessionExtra {
-        SessionExtra { person: person.map(str::to_string), main_requests: reqs.iter().map(|(m, n)| (m.to_string(), *n)).collect(), tool_failures: f.0, aborts: f.1, compactions: f.2, verdicts: v.map(|by_outcome| VerdictCounts { by_outcome, low_confidence: 0 }) }
+        SessionExtra {
+            person: person.map(str::to_string),
+            main_requests: reqs.iter().map(|(m, n)| (m.to_string(), *n)).collect(),
+            tool_failures: f.0,
+            aborts: f.1,
+            compactions: f.2,
+            verdicts: v.map(|by_outcome| VerdictCounts { by_outcome, low_confidence: 0, by_mismatch: [0; 6] }),
+            nano_aiu: None,
+            premium_only: false,
+        }
+    }
+
+    /// 採用率(そのまま採用 ÷ 判定できた作業の依頼)と、合わなかった点の種類ごとの数・いちばん多いもの(判定した依頼が下限に届いたときだけ)
+    #[test]
+    fn adoption_and_mismatch_of_linked_sessions() {
+        // [as_is, fix_content, fix_style, rejected, helpful, follow_up, off_target, unknown]
+        let mut a = ex(None, &[], (0, 0, 0), Some([3, 1, 0, 1, 0, 0, 0, 0]));
+        a.verdicts.as_mut().unwrap().by_mismatch = [1, 0, 1, 0, 0, 0];
+        let mut b = ex(None, &[], (0, 0, 0), Some([1, 0, 1, 0, 0, 0, 1, 0]));
+        b.verdicts.as_mut().unwrap().by_mismatch = [0, 0, 1, 0, 0, 1];
+        let v = task_extras([&a, &b]).verdicts.unwrap();
+        // 作業の依頼 7 件のうち、そのまま 4
+        assert_eq!((v.as_is, v.work_decided, v.adopt_rate), (4, 7, Some(4.0 / 7.0)));
+        assert_eq!(v.by_mismatch.iter().map(|(k, n)| (*k, *n)).collect::<Vec<_>>(), [("requirement", 1), ("defect", 0), ("quality", 2), ("scope", 0), ("environment", 0), ("other", 1)]);
+        // 直し 2・不採用 1・的外れ 1 → 割合の分母 4
+        assert_eq!(v.mismatch_decided, 4);
+        assert_eq!(v.top_mismatch, Some(TopMismatch { key: "quality", count: 2 }));
+        // 判定した依頼が下限に届かなければ、いちばん多いものも採用率も出さない
+        let mut few = ex(None, &[], (0, 0, 0), Some([1, 1, 0, 0, 0, 0, 0, 0]));
+        few.verdicts.as_mut().unwrap().by_mismatch = [1, 0, 0, 0, 0, 0];
+        let v = task_extras([&few]).verdicts.unwrap();
+        assert_eq!((v.adopt_rate, v.top_mismatch.clone(), v.by_mismatch["requirement"]), (None, None, 1));
+        let j = serde_json::to_value(&v).unwrap();
+        assert_eq!(j["byMismatch"]["requirement"], 1);
+        assert_eq!(j["topMismatch"], serde_json::Value::Null);
     }
 
     /// 人数・主なモデル・摩擦・判定を、紐づいたセッションの和で決める。割合は分母が下限に届いたときだけ

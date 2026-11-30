@@ -198,7 +198,7 @@ pub fn run_build(p: &Paths, o: &BuildOptions, log: Log<'_>) -> Result<BuildResul
         full: o.transcripts.as_ref().is_some_and(|t| t.full),
         library: None,
         desktop_meta: s.desktop.as_ref().and_then(|d| d.as_ref()),
-        tasks: task_view.as_ref().map(serde_json::to_value).transpose()?,
+        tasks: task_view,
     })?;
     if let Some(at) = &r.stale.full {
         log(&format!("build: 前回の --full の出力(out/full/ と out/coverage.json、生成 {at})が残っています。消したいときは、out/full/ フォルダと out/coverage.json を手で消してください"));

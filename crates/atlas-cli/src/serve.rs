@@ -1529,6 +1529,9 @@ impl Server {
         // 依頼ごとの判定もレポート(build)と同じ読み方で、人数・主なモデル・摩擦は sessions.json の同じ項目から(extras::SessionExtra)
         let verdicts = crate::commands::tasks::turn_verdict_counts(&self.turn_judgments);
         let ids: Vec<&str> = ix.as_ref().map(|ix| ix.ids.keys().map(String::as_str).collect()).unwrap_or_default();
+        // AI の変更の残存もレポート(build)と同じ読み方で(vcs-retention.json。読めなければ照合していないものとして扱う)
+        let retention = atlas_core::vcs_step::read_vcs_retention(&self.out_dir.join(crate::paths::VCS_RETENTION_FILE));
+        let rx = atlas_report::tasks::view::retention_items(retention.as_ref());
         let facts: HashMap<String, atlas_report::tasks::metrics::SessionFacts> = ix
             .as_ref()
             .map(|ix| {
@@ -1536,7 +1539,7 @@ impl Server {
                     .iter()
                     .map(|(id, e)| {
                         let extra = atlas_report::tasks::extras::SessionExtra { verdicts: verdicts.get(id).copied(), ..e.extra.clone() };
-                        (id.clone(), atlas_report::tasks::metrics::SessionFacts { start_ms: e.start_ms, active_ms: e.active_ms, human: human.get(id).copied(), extra })
+                        (id.clone(), atlas_report::tasks::metrics::SessionFacts { start_ms: e.start_ms, active_ms: e.active_ms, human: human.get(id).copied(), extra, retention: rx.get(id.as_str()).cloned() })
                     })
                     .collect()
             })

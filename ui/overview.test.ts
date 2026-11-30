@@ -387,7 +387,7 @@ describe('概況の最初の節', () => {
     // 絞り込みを 1 つ効かせて(「K 条件で絞り込み中」と「解除」が出る状態)
     await page.goto(fileUrl(html.ratio) + `#project=${encodeURIComponent(visible(data.ratio!)[0].project)}`);
     await page.getByTestId('shown-count').waitFor({ state: 'visible' });
-    for (const t of ['overview', 'breakdown', 'list'] as const) {
+    for (const t of ['overview', 'tasks', 'breakdown', 'list'] as const) {
       // 広い幅では本文のタブの帯を出さないので、目次のタブで切り替える
       await page.getByTestId(`toc-tab-${t}`).click();
       await page.evaluate('window.scrollTo(0, 0)');

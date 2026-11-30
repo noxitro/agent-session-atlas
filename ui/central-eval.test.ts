@@ -66,13 +66,15 @@ function task(id: string, o: Partial<TaskRow>): TaskRow {
   };
 }
 
-const verdicts = (judged: number, workDecided: number, fix: number, fixRate: number | null): TaskRow['verdicts'] => ({ judged, workDecided, questionDecided: 0, fix, rejected: 0, offTarget: 0, fixRate, rejectedRate: fixRate == null ? null : 0, offTargetRate: null });
+const verdicts = (judged: number, workDecided: number, fix: number, fixRate: number | null): TaskRow['verdicts'] => ({ judged, workDecided, questionDecided: 0, fix, rejected: 0, offTarget: 0, fixRate, rejectedRate: fixRate == null ? null : 0, offTargetRate: null, asIs: workDecided - fix, adoptRate: fixRate == null ? null : (workDecided - fix) / workDecided, byMismatch: { requirement: fix }, mismatchDecided: fix, topMismatch: fixRate == null ? null : { key: 'requirement', count: fix } });
+/** 比べないタスク(古い埋め込みには無い効果の列。比は出さない) */
+const effect = (why: NonNullable<TaskRow['effect']>['ratioWhy']): TaskRow['effect'] => ({ ratioSessions: 1, ratio: null, ratioWhy: why, shortActive: false, cost: { sessions: 1, withAiu: 0, premiumOnly: 0, noRecord: 1, aiu: 0, usd: null }, kept: { checked: 0, withAi: 0, measured: 0, hunks: 0, kept: 0, rate: null, why: 'none', baseline: { observed: 0, estimated: 0 }, unattributable: [], lagMedian: null } });
 
 function tasksReport(): TasksReport {
   const items = [
     task('ZZ-1', { friction: { toolFailures: 5, aborts: 2, compactions: 1 }, verdicts: verdicts(12, 10, 4, 0.4) }),
     task('ZZ-2', { people: 1, mainModel: 'zz-model-b', mainModelShare: 1, friction: { toolFailures: 0, aborts: 0, compactions: 0 }, verdicts: verdicts(3, 3, 2, null) }),
-    task('ZZ-3', { people: 3, friction: { toolFailures: 2, aborts: 0, compactions: 3 }, verdicts: verdicts(8, 6, 1, 1 / 6), excluded: 'noWorkHours', comparable: false, workMs: null }),
+    task('ZZ-3', { people: 3, friction: { toolFailures: 2, aborts: 0, compactions: 3 }, verdicts: verdicts(8, 6, 1, 1 / 6), excluded: 'noWorkHours', comparable: false, workMs: null, effect: effect('notComparable') }),
   ];
   const excluded = { notDone: 0, doneUnobserved: 0, afterDone: 0, noStart: 0, noWorkHours: 1, unjudged: 0, lowConfidence: 0 };
   return {
@@ -84,7 +86,7 @@ function tasksReport(): TasksReport {
     warnings: [],
     items,
     links: {},
-    summary: { tasks: 3, doneTasks: 3, included: 2, excluded, workMs: 16 * 3_600_000, humanHours: 8, aiActiveMs: 2 * 3_600_000, aiActiveMsAll: 3 * 3_600_000, sharedSessions: 0, ratio: null, ratioMin: 5, verdictMin: 5 },
+    summary: { tasks: 3, doneTasks: 3, included: 2, excluded, workMs: 16 * 3_600_000, humanHours: 8, aiActiveMs: 2 * 3_600_000, aiActiveMsAll: 3 * 3_600_000, sharedSessions: 0, ratioMin: 5, verdictMin: 5 },
   };
 }
 
@@ -181,36 +183,36 @@ describe('集計する人が見る列と行', () => {
   const table = () => page.getByTestId('tasks-table');
   const order = () => table().locator('tbody tr').evaluateAll((trs) => trs.map((tr) => (tr as unknown as { dataset: Record<string, string> }).dataset.task));
 
-  it('a. タスクの表に詰まりの列が出て、並べ替えられる。下限に届かない割合は —', async () => {
+  it('a. タスクの表に詰まり・採用率・合わなかった点・人数の列が出て、並べ替えられる。下限に届かない割合は —', async () => {
     await page.goto(fileUrl(path) + '#tasks');
     await table().waitFor({ state: 'visible' });
     const head = await table().locator('thead').innerText();
-    for (const h of ['人数', '主なモデル', '摩擦', '判定した依頼', '直しの割合']) expect(head).toContain(h);
+    for (const h of ['人数', '詰まり', '採用率(LLM)', '合わなかった点(最多)']) expect(head).toContain(h);
     const row = (id: string) => table().locator(`tr[data-task="${id}"]`);
     expect(await row('ZZ-1').getByTestId('task-people').innerText()).toBe('2');
     expect(await row('ZZ-1').getByTestId('task-friction').innerText()).toContain('失敗・拒否 5・中断 2・圧縮 1');
     expect((await row('ZZ-1').getByTestId('task-friction').innerText()).split('\n')[0]).toBe('8');
-    expect(await row('ZZ-1').getByTestId('task-model').innerText()).toContain('本体のリクエストの 80%');
-    expect(await row('ZZ-1').getByTestId('task-judged').innerText()).toContain('直し 4(40%)');
-    expect((await row('ZZ-1').getByTestId('task-fix-rate').innerText()).split('\n')[0]).toBe('40%');
+    expect((await row('ZZ-1').getByTestId('task-adopt').innerText()).split('\n')[0]).toBe('60%');
+    expect(await row('ZZ-1').getByTestId('task-adopt').innerText()).toContain('そのまま 6 / 10');
+    expect((await row('ZZ-1').getByTestId('task-mismatch').innerText()).split('\n')[0]).toBe('意図・要件の取り違え');
     // 判定できた作業の依頼が 3 件(下限 5 未満)なら割合は —
-    expect((await row('ZZ-2').getByTestId('task-fix-rate').innerText()).split('\n')[0]).toBe('—');
-    expect(await row('ZZ-2').getByTestId('task-fix-rate').getAttribute('title')).toContain('5 件に届かない');
-    // 稼働時間帯に重ならないタスクは理由を出す
-    expect(await row('ZZ-3').innerText()).toContain('稼働時間帯に重ならない');
-    expect(await page.getByTestId('tasks-panel').innerText()).toContain('比べないもの: 稼働時間帯に重ならない 1');
-    expect(await page.getByTestId('tasks-friction-defs').innerText()).toContain('分母が 5 件に届かない割合は「—」');
-    // 人数・主なモデルで並べた違いを、人数の多い少ないやモデルの良し悪しの比較に使わない断り
-    const caution = await page.getByTestId('tasks-friction-caution').innerText();
+    expect((await row('ZZ-2').getByTestId('task-adopt').innerText()).split('\n')[0]).toBe('—');
+    expect(await row('ZZ-2').getByTestId('task-adopt').getAttribute('title')).toContain('5 件に届かない');
+    // 稼働時間帯に重ならないタスクは、比を出さない理由に出す
+    expect(await row('ZZ-3').getByTestId('task-ratio-why').innerText()).toBe('比べられる完了タスクでない(稼働時間帯に重ならない)');
+    expect(await page.getByTestId('tasks-defs').textContent()).toContain('比べないもの: 稼働時間帯に重ならない 1');
+    expect(await page.getByTestId('tasks-verdict-defs').textContent()).toContain('分母が 5 件に届かなければ「—」');
+    // 人数や列の値で並べた違いを、人の評価や人数の多い少ないの比較に使わない断り
+    const caution = (await page.getByTestId('tasks-friction-caution').textContent()) ?? '';
     expect(caution).toContain('タスクの中身(難しさや工程の構成)はタスクごとに違う');
-    expect(caution).toContain('人数や主なモデルで並べた摩擦や依頼の判定の違いを、人数の多い少ないやモデルの良し悪しの比較には使えません');
-    // 並べ替え: 摩擦の多い順 → 直しの割合の多い順(— は最後)→ 人数の多い順
-    await table().getByRole('button', { name: '摩擦' }).click();
+    expect(caution).toContain('人数の多い少ないの比較や、人の評価には使いません');
+    // 並べ替え: 詰まりの多い順 → 採用率の多い順(— は最後)→ 人数の多い順
+    await table().getByRole('button', { name: '詰まり' }).click();
     expect(await order()).toEqual(['ZZ-1', 'ZZ-3', 'ZZ-2']);
-    await table().getByRole('button', { name: '直しの割合' }).click();
-    expect(await order()).toEqual(['ZZ-1', 'ZZ-3', 'ZZ-2']);
-    await table().getByRole('button', { name: '直しの割合' }).click();
-    expect(await order()).toEqual(['ZZ-2', 'ZZ-3', 'ZZ-1']);
+    await table().getByRole('button', { name: '採用率(LLM)' }).click();
+    expect(await order()).toEqual(['ZZ-3', 'ZZ-1', 'ZZ-2']);
+    await table().getByRole('button', { name: '採用率(LLM)' }).click();
+    expect(await order()).toEqual(['ZZ-2', 'ZZ-1', 'ZZ-3']);
     await table().getByRole('button', { name: '人数' }).click();
     expect(await order()).toEqual(['ZZ-3', 'ZZ-1', 'ZZ-2']);
     expect(await table().locator('th[aria-sort="descending"]').innerText()).toContain('人数');
@@ -229,7 +231,7 @@ describe('集計する人が見る列と行', () => {
       expect(scroll.cls).toContain('table-scroll');
       // 狭い幅では、表は枠より広く、枠の中で横に流れる
       if (width === 390) expect(scroll.scrollWidth).toBeGreaterThan(scroll.clientWidth);
-      expect(await table().locator('thead').innerText()).toContain('直しの割合');
+      expect(await table().locator('thead').innerText()).toContain('採用率(LLM)');
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   });

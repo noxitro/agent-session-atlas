@@ -109,26 +109,25 @@ describe('管理ツールのタスクの画面', () => {
     await page.emulateMedia({ colorScheme: 'light' });
   }
 
-  it('a. 概況の「管理ツールのタスク」に、タスクの数・比べられる完了タスク・2 つの工数と AI の実働が並ぶ', async () => {
-    await page.goto(server.url);
+  it('a. タスクのタブに、タスクの数・比べられる完了タスクと、タスクごとの表が並ぶ(概況には出さない)', async () => {
+    await page.goto(server.url + '#tab=tasks');
     await panel().waitFor({ state: 'visible' });
-    // 目次にも出る
+    expect(await page.locator('[data-tab-panel="overview"] [data-testid="tasks-panel"]').count()).toBe(0);
+    // 目次(タスクのタブの節)にも出る
     expect(await page.locator('.toc a[href="#tasks"]').count()).toBe(1);
     expect(await page.getByTestId('tasks-count').innerText()).toBe('6');
     expect(await page.getByTestId('tasks-included').innerText()).toBe('1');
-    expect(await panel().innerText()).toContain('比べないもの: 確度が低い 1');
-    expect(await page.getByTestId('tasks-human').innerText()).toBe('40 時間');
-    // 木 10/15 0:00 開始 → 金 10/23 12:00 完了を確認。月〜金 9:00〜18:00 で 57 時間
-    expect(await page.getByTestId('tasks-work').innerText()).toBe('57 時間');
-    expect(await page.getByTestId('tasks-active').innerText()).toBe('0.01 時間');
-    // 比べられる完了タスクが下限に届かないので比は出さない
-    expect(await page.getByTestId('tasks-ratio').innerText()).toBe('—');
-    expect(await page.getByTestId('tasks-ratio-why').innerText()).toMatch(/^比べられる完了タスクが \d+ 件から出します\(今 1 件\)$/);
-    const defs = await page.getByTestId('tasks-defs').innerText();
+    // 比べないものの理由と、稼働時間帯の説明は「読み方」に畳む
+    const defs = (await page.getByTestId('tasks-defs').textContent()) ?? '';
+    expect(defs).toContain('比べないもの: 確度が低い 1');
     expect(defs).toContain('月〜金 9:00〜18:00');
     expect(defs).toContain('祝日は区別しません');
     expect(defs).toContain('書き出しのファイルの更新時刻');
     expect(await page.getByTestId('tasks-warning').count()).toBe(0);
+    // 要約: 比べられる完了タスクが下限に届かないので、人手の推定と比は出さず、理由を 1 文で
+    expect(await page.getByTestId('task-summary').getAttribute('data-mode')).toBe('sessions');
+    expect(await page.getByTestId('task-summary-human').innerText()).toBe('—');
+    expect(await page.getByTestId('task-summary-why').innerText()).toMatch(/^比べられる完了タスクが 1 件で、下限 \d+ 件に届かないので、人手の推定と比は出していません。$/);
     // 表はセッションの紐づいたタスクだけ。紐づいていないタスクは押すと出る
     const rows = page.getByTestId('tasks-table').locator('tbody tr');
     expect(await rows.evaluateAll((trs) => trs.map((tr) => (tr as unknown as { dataset: Record<string, string> }).dataset.task))).toEqual(['DEMO-101', 'DEMO-102']);
@@ -136,16 +135,20 @@ describe('管理ツールのタスクの画面', () => {
     expect(r101).toContain('fix the app');
     expect(r101).toContain('Completed');
     expect(r101).toContain('2026-10-23 12:00');
-    expect(r101).toContain('57 時間');
+    // 推定人手工数 40 時間。木 10/15 0:00 開始 → 金 10/23 12:00 完了を確認。月〜金 9:00〜18:00 で 57 時間(着手から完了まで。比にしない)
+    expect((await rows.nth(0).getByTestId('task-human').innerText()).split('\n')[0]).toBe('40 時間');
+    expect(await rows.nth(0).getByTestId('task-work').innerText()).toBe('57 時間');
     expect(r101).toContain('機械 1');
+    // 比べられるが、推定と実働の記録があるセッションが下限に届かないので比は出さない
+    expect(await rows.nth(0).getByTestId('task-ratio-why').innerText()).toMatch(/^推定と実働の記録があるセッションが \d+ 件で、下限 \d+ 件に届かない$/);
     expect(await rows.nth(1).innerText()).toContain('確度が低い');
     await page.getByTestId('tasks-show-all').click();
     expect(await rows.count()).toBe(6);
-    // 列見出しで並べ替える(稼働時間帯の工数の多い順)
-    await page.getByTestId('tasks-table').getByRole('button', { name: 'AI を使った場合' }).click();
+    // 列見出しで並べ替える(着手から完了までの稼働時間の多い順)
+    await page.getByTestId('tasks-table').getByRole('button', { name: '着手から完了まで(稼働時間)' }).click();
     expect(await rows.first().getAttribute('data-task')).toBe('DEMO-101');
-    expect(await page.getByTestId('tasks-table').locator('th[aria-sort="descending"]').innerText()).toContain('AI を使った場合');
-    await shots('tasks-panel', panel, server.url + '#tasks');
+    expect(await page.getByTestId('tasks-table').locator('th[aria-sort="descending"]').innerText()).toContain('着手から完了まで');
+    await shots('tasks-panel', panel, server.url + '#tab=tasks');
   });
 
   it('a2. 比べられる完了タスクが下限に届かないので、「効いているか」はセッション単位で、件数と理由の 1 文を出す(タスク単位の棒は出さない)。絞り込みでは変わらず、狭い幅でも崩れない', async () => {
@@ -155,9 +158,9 @@ describe('管理ツールのタスクの画面', () => {
     expect(await page.getByTestId('effect').getAttribute('data-mode')).toBe('sessions');
     const text = await hint.innerText();
     expect(text).toMatch(/^管理ツールのタスクは、比べられる完了タスクが 1 件で下限 \d+ 件に届かないので、セッションの単位で出しています\(/);
-    // 理由は、タスクの節の「比べられる完了タスク」の欄の注記と同じ文(数え直さない)
-    const note = await panel().locator('.task-fields .field').nth(1).locator('.n').innerText();
-    expect(text).toContain(note);
+    // 理由は、タスクのタブの「読み方」の「比べられる完了タスク」の注記と同じ文(数え直さない)
+    const note = /\((セッションが紐づいたタスク.*)\)。$/.exec(text)![1];
+    expect((await page.getByTestId('tasks-defs').textContent()) ?? '').toContain(note);
     expect(await page.getByTestId('cover-tasks-work').count()).toBe(0);
     // 信じてよいか: タスクの紐づけの行に、下限に届かない注意(印と言葉)
     const trust = page.getByTestId('trust-tasks');
@@ -181,8 +184,8 @@ describe('管理ツールのタスクの画面', () => {
     await shots('effect-tasks-few', () => page.locator('#effect'), server.url);
   });
 
-  it('b. タスクの行を押すとそのタスクのセッションに絞り込み、一覧の行にタスクの名前が出る。絞り込みの行の「タスク」でも選べる', async () => {
-    await page.goto(server.url);
+  it('b. タスクの行の「このタスクで絞り込む」でそのタスクのセッションに絞り込み、一覧の行にタスクの名前が出る。絞り込みの行の「タスク」でも選べる', async () => {
+    await page.goto(server.url + '#tab=tasks');
     const all = await shown();
     await page.getByTestId('tasks-table').locator('tr[data-task="DEMO-101"]').getByTestId('task-pick').click();
     await expect.poll(shown).toBe(1);
@@ -194,8 +197,8 @@ describe('管理ツールのタスクの画面', () => {
     await page.locator('#sessions').waitFor({ state: 'visible' });
     expect(await page.getByTestId('session-task').allInnerTexts()).toEqual(['DEMO-101 fix the app\n紐づけ: 機械']);
     expect(await page.getByTestId('session-task').getAttribute('title')).toBe('紐づけの理由: タスク名が依頼にある');
-    // もう一度押すと外れる(概況に戻って)
-    await page.getByTestId('toc-tab-overview').click();
+    // もう一度押すと外れる(タスクのタブに戻って)
+    await page.getByTestId('toc-tab-tasks').click();
     await page.getByTestId('tasks-table').locator('tr[data-task="DEMO-101"]').getByTestId('task-pick').click();
     await expect.poll(shown).toBe(all);
     // 絞り込みの行: タスクなし(どのタスクにも紐づいていない)と、ほかのタスク
@@ -253,8 +256,8 @@ describe('管理ツールのタスクの画面', () => {
     expect(await page.getByTestId('detail-task-name').innerText()).toBe('帳票の出力を速くする(DEMO-103)');
     expect(await page.getByTestId('detail-task-source').innerText()).toBe('紐づけ: 手動');
     expect((await links())[S_OTHER]).toMatchObject({ taskIds: ['DEMO-103'], source: 'manual' });
-    // レポートを開き直すと(サーバの今の紐づけを読む)、一覧とタスクの節に出る
-    await page.goto(server.url);
+    // レポートを開き直すと(サーバの今の紐づけを読む)、一覧とタスクのタブに出る
+    await page.goto(server.url + '#tab=tasks');
     await panel().waitFor({ state: 'visible' });
     await expect.poll(() => page.getByTestId('tasks-table').locator('tr[data-task="DEMO-103"]').count()).toBe(1);
     expect(await page.getByTestId('tasks-table').locator('tr[data-task="DEMO-103"]').innerText()).toContain('手動 1');
@@ -363,12 +366,12 @@ describe('管理ツールのタスクの画面', () => {
     await page.setViewportSize({ width: 390, height: 900 });
     expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')).toBe(true);
     await page.setViewportSize({ width: 1440, height: 900 });
-    // タスクの節: 共有のセッションと等分の説明
-    await page.goto(server.url);
+    // タスクのタブ: 共有のセッションと等分の説明
+    await page.goto(server.url + '#tab=tasks');
     await panel().waitFor({ state: 'visible' });
     await expect.poll(() => page.getByTestId('tasks-table').locator('tr[data-task="DEMO-103"]').getByTestId('task-shared').innerText()).toBe('共有 2');
-    expect(await page.getByTestId('tasks-split').innerText()).toContain('複数のタスクに紐づくセッションの実働時間と推定人手工数は、タスクの数で等分して数えます');
-    expect(await page.getByTestId('tasks-split').innerText()).toContain('今は 2 セッションを複数のタスクに分けて数えています。');
+    expect(await page.getByTestId('tasks-split').textContent()).toContain('複数のタスクに紐づくセッションの実働時間・推定人手工数・費用は、タスクの数で等分して数えます');
+    expect(await page.getByTestId('tasks-split').textContent()).toContain('今は 2 セッションを複数のタスクに分けて数えています。');
     // タスクで絞り込むと、ほかのタスクにも紐づいたセッションも入る
     await page.getByTestId('task-filter').selectOption('DEMO-103');
     await expect.poll(shown).toBe(2);
@@ -477,6 +480,7 @@ describe('管理ツールのタスクの画面', () => {
     await page.getByTestId('job-reload').waitFor({ state: 'visible', timeout: 60_000 });
     await page.getByTestId('job-reload').click();
     await page.waitForLoadState('load');
+    await page.getByTestId('toc-tab-tasks').click();
     await panel().waitFor({ state: 'visible' });
     await expect.poll(() => page.getByTestId('tasks-table').innerText()).toContain('LLM');
     // 頼むセッションが無くなったので、作るボタンは押せない
@@ -538,17 +542,18 @@ describe('管理ツールのタスクの画面', () => {
     received = await startServer({ outDir: out2, notesDir: recvNotes, configPath: recvCfg, port: 0, open: false, idleMs: 600_000, firstHeartbeatMs: 600_000, jobs: { env: { TZ: 'UTC' } } });
     await page.goto(received.url);
     await page.getByTestId('readonly-tag').waitFor({ state: 'visible' });
+    // 「効いているか」: 比べられる完了タスクが 0 件なので、セッション単位で、件数 0 と理由(タスクのタブの注記と同じ文)を出す
+    const why = await page.getByTestId('effect-task-hint').innerText();
+    expect(why).toMatch(/^管理ツールのタスクは、比べられる完了タスクが 0 件で下限 \d+ 件に届かないので、セッションの単位で出しています\(セッションが紐づいたタスク \d+ 件のうち。/);
+    expect(await page.getByTestId('cover-tasks-work').count()).toBe(0);
+    await page.getByTestId('toc-tab-tasks').click();
     await panel().waitFor({ state: 'visible' });
+    expect((await page.getByTestId('tasks-defs').textContent()) ?? '').toContain(/\((セッションが紐づいたタスク.*)\)。$/.exec(why)![1]);
     // 出所の文は節の「読み方」に畳んである(値が絞り込みに従わないことは畳まずに見せる)
     expect(await panel().locator('.section-head > p').innerText()).toContain('上の絞り込みは掛かりません');
     await panel().locator('details.explain > summary').first().click();
     expect(await panel().innerText()).toContain('送った人がセッションごとに添えた記録から数えています');
-    expect(await page.getByTestId('tasks-work').innerText()).toBe('—');
-    // 「効いているか」: 比べられる完了タスクが 0 件なので、セッション単位で、件数 0 と理由(タスクの節の欄と同じ文)を出す
-    const why = await page.getByTestId('effect-task-hint').innerText();
-    expect(why).toMatch(/^管理ツールのタスクは、比べられる完了タスクが 0 件で下限 \d+ 件に届かないので、セッションの単位で出しています\(セッションが紐づいたタスク \d+ 件のうち。/);
-    expect(why).toContain(await panel().locator('.task-fields .field').nth(1).locator('.n').innerText());
-    expect(await page.getByTestId('cover-tasks-work').count()).toBe(0);
+    expect(await page.getByTestId('task-summary-human').innerText()).toBe('—');
     expect(await page.getByTestId('tasks-table').locator('tbody tr').evaluateAll((trs) => trs.map((tr) => (tr as unknown as { dataset: Record<string, string> }).dataset.task))).toEqual(['DEMO-101']);
     expect(await page.getByTestId('tasks-table').innerText()).toContain('57 時間');
     await page.getByTestId('task-filter').selectOption('DEMO-101');

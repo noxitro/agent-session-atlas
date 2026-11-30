@@ -268,10 +268,11 @@ export function decodeView(s: string): string | null {
 }
 
 /**
- * atlas.html の本文のタブ(概況・内訳・一覧)。URL ハッシュの tab=… に書く(既定の概況は書かない)。
+ * atlas.html の本文のタブ(概況・タスク・内訳・一覧)。URL ハッシュの tab=… に書く(既定の概況は書かない)。
  * 絞り込み(FilterState)とは別の部分で、絞り込みの条件の数にも「解除」にも入らない。id は URL に残るので変えない
+ * (タスクの詳細ページの戻り先も tab=tasks を書く)
  */
-export const TABS = ['overview', 'breakdown', 'list'] as const;
+export const TABS = ['overview', 'tasks', 'breakdown', 'list'] as const;
 export type TabId = (typeof TABS)[number];
 export const DEFAULT_TAB: TabId = 'overview';
 

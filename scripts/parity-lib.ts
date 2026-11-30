@@ -60,6 +60,7 @@ import { mainEffortOf } from '../packages/report/src/lib/main-effort.ts';
 import { HOURS_TEXT_FLOOR, SHORT_ACTIVE_TEXT, hoursPairText, hoursRangeText, hoursShareText, hoursText, ratioRangeText, ratioText, shortActive } from '../packages/report/src/lib/effort-ratio.ts';
 import { PHASES, sessionTurns } from '../packages/report/src/shared/turns.ts';
 import type { SessionRecord, SessionTests } from '../packages/report/src/shared/types.ts';
+import { USD_PER_AIU, usdText } from '../packages/report/src/lib/cost.ts';
 import { cmpJson, firstTextDiff } from './parity-common.ts';
 
 /** vcs-retention.json(atlas vcs の出力)。突き合わせに使う項目だけ */
@@ -128,6 +129,8 @@ function turnStarts(r: SessionRecord): TurnStart[] {
 /** 数の表示の確かめに使う値(Rust 側と同じ並び) */
 /** 比と時間の書き方を比べる値(丸めの境目: 0.1 倍未満・丸めて 60 分・100 時間)。Rust は examples/libdump.rs の同じ名前 */
 const RATIO_HOURS = [0, 0.002, 0.02, 0.15, 0.99, 0.995, 0.9999, 1, 1.04, 9.95, 30.1, 99.96, 100.4, 1000.4];
+/** 費用の目安の書き方を比べる値(crates/atlas-report/examples/libdump.rs の USD_CASES と同じ) */
+const USD_CASES = [0, 0.004, 0.005, 0.1, 12.346, 999.995, 1234.5, 1234567.8];
 const RATIOS = [0, 0.04, 0.0999, 0.1, 0.149, 9.149, 9.96, 26.12, 458.8];
 const NUMBERS = [0, -0, 0.5, 1.005, 0.125, 2.5, -2.5, 1.45, 0.015, 8.345, 1234567.891, 1e21, 2 ** 70, 999.995, 1e-7, 12345, 99999, 1e8 + 5, -123456789, 59_499, 59_500, 3_599_000, 172_800_000, 86_399_999, 850, 1234, 125_000, 7_200_000, Infinity, -Infinity, NaN];
 const MEMO_TEXTS = ['\n\n# 見出し\n本文', '- [ ] **やること** と [リンク](x)', '```\ncode\n```\n\nあと', '![図](a/b.png)', '   \n\n', 'session_id の調査、2*3、~/.copilot', '---\ntitle: x\n---\n\n本文', '---\n\n本文', '> 引用 `code` ~~消し~~ __強調__', '1. 番号付き\n2. 次', '***\n\n___\n本文\r\n次', `${'あ'.repeat(100)}\n![a](x/1.png) ![b](x/2.png)`];
@@ -322,6 +325,9 @@ function dumpWith(
     short: hours.map((h) => shortActive(h)),
     floor: String(HOURS_TEXT_FLOOR),
     shortText: SHORT_ACTIVE_TEXT,
+    // 費用の目安の換算と書き方(画面は lib/cost.ts、タスクの詳細ページは Rust の task_page::usd_text と tasks::metrics::USD_PER_AIU)
+    usdPerAiu: String(USD_PER_AIU),
+    usd: [...USD_CASES.map((u) => usdText(u)), usdText(null)],
   });
 
   // 表示名・メモ・用語

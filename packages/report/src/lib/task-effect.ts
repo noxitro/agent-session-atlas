@@ -10,7 +10,7 @@ import { EFFORT_RATIO_MIN_SESSIONS, effortRatioRange, gatedEffortRatio, shortAct
 import { int, percent } from './format.ts';
 import { keptSummary, type KeptSummary } from './retention.ts';
 import { linkTaskIds } from './tasks.ts';
-import type { SessionSummary, TaskLinkView, TasksReport } from './types.ts';
+import type { SessionSummary, TaskLinkView, TaskRow, TasksReport } from './types.ts';
 import { verdictAggregate, VERDICT_RATE_MIN_TURNS, workDecided } from './verdicts.ts';
 
 const H = 3_600_000;
@@ -64,6 +64,30 @@ export interface TaskRatio {
   high: number | null;
   /** 幅を出さない理由(noRange: 幅の記録が無い推定がある、mismatch: セッションの推定とタスクの集計が合わない)。出すときは null */
   rangeWhy: 'noRange' | 'mismatch' | null;
+}
+
+/**
+ * タスク 1 件の推定の幅(下端・上端。時間): このタスクに数えるセッションの推定の幅を、タスクの工数と同じ等分(countedTaskIds の数で割る。
+ * 判定なしと確信度の低い推定は入れない)で足したもの。taskRatio の幅と同じ決まりで、タスクの詳細ページ(Rust の task_page)も同じ足し方をする。
+ * 推定の無いタスク、幅の記録が無い推定がある、足した推定がタスクの集計の推定人手工数と合わないときは null
+ */
+export function taskRowRange(t: Pick<TaskRow, 'id' | 'humanHours'>, tasks: Pick<TasksReport, 'links'>, all: readonly TaskSession[]): { low: number; high: number } | null {
+  const byId = new Map(all.map((s) => [s.id, s]));
+  let h = 0;
+  let low = 0;
+  let high = 0;
+  let n = 0;
+  for (const x of countedSessions(tasks.links).get(t.id) ?? []) {
+    const j = byId.get(x.sid)?.judgment;
+    if (j?.hours == null || isLowConfidence(j)) continue;
+    if (j.low == null || j.high == null) return null;
+    n++;
+    h += j.hours / x.k;
+    low += j.low / x.k;
+    high += j.high / x.k;
+  }
+  if (n === 0 || Math.abs(h - t.humanHours) > 1e-6 * Math.max(1, Math.abs(t.humanHours))) return null;
+  return { low, high };
 }
 
 export function taskRatio(tasks: Pick<TasksReport, 'items' | 'links'>, all: readonly TaskSession[]): TaskRatio {
@@ -213,6 +237,24 @@ function shareOf(tasks: Pick<TasksReport, 'links'>, ids: ReadonlySet<string>): (
     if (!counted.length) return 0;
     return counted.filter((id) => ids.has(id)).length / counted.length;
   };
+}
+
+/** セッションが紐づいたタスクのどれかに数えるセッションの重み(数えるタスクが一覧にあれば 1。タスクの値を足した全体と同じ) */
+export function linkedShare(tasks: Pick<TasksReport, 'items' | 'links'>): (s: { id: string }) => number {
+  return shareOf(tasks, new Set(tasks.items.map((t) => t.id)));
+}
+
+/**
+ * タスクのタブの要約で、タスク単位の 2 つの時間と比を出さないときの 1 文(「。」なし。概況の「効いているか」がセッションの単位にする理由と同じ件数と下限)。
+ * タスク単位で出すとき・タスクの記録が無いときは空
+ */
+export function taskTabWhyText(st: TaskEffectState): string {
+  if (st.mode === 'tasks' || st.why === 'none') return '';
+  const tail = '人手の推定と比は出していません';
+  if (st.why === 'few') return `比べられる完了タスクが ${int(st.included)} 件で、下限 ${int(st.min)} 件に届かないので、${tail}`;
+  if (st.why === 'fewActive') return `比べられる完了タスク ${int(st.included)} 件のうち、紐づいたセッションのすべてに実働の記録があるものが ${int(st.base)} 件で、下限 ${int(st.min)} 件に届かないので、${tail}`;
+  if (st.why === 'fewSessions') return `${taskSessionsFewText(st)}。数件のセッションの推定で比が決まるので、${tail}`;
+  return `比べられる完了タスクの AI の実働の合計が 0 なので、${tail}`;
 }
 
 /** 比べられる完了タスクに数えるセッションの重み(タスクの工数と同じ等分) */

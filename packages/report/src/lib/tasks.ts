@@ -1,6 +1,7 @@
 // 管理ツールのタスクの表示(値は Rust の tasks::view が決めたもの。ここは言葉と単位にするだけで、数え直さない)
 import { dateTime, dec, int, percent } from './format.ts';
-import type { TaskDoneAtCounts, TaskDoneAtSource, TaskExcluded, TaskFriction, TaskLinkSource, TaskLinkView, TaskRow, TaskSummary, TasksReport, TaskVerdicts } from './types.ts';
+import { REASON_LABEL, type UnattributableReason } from './retention.ts';
+import type { TaskDoneAtCounts, TaskDoneAtSource, TaskEffect, TaskExcluded, TaskFriction, TaskLinkSource, TaskLinkView, TaskRatioWhy, TaskRow, TaskSummary, TasksReport, TaskVerdicts } from './types.ts';
 
 /** 紐づけのタスクの ID の並び(版 20 の埋め込みの taskId(1 つか null)も 0 か 1 件の並びとして読む) */
 export function linkTaskIds(l: Pick<TaskLinkView, 'taskIds'> | { taskId?: string | null; taskIds?: readonly string[] | null }): readonly string[] {
@@ -148,6 +149,65 @@ export function rateText(x: number | null | undefined): string {
 export function verdictBreakdown(v: TaskVerdicts): string {
   const low = v.lowConfidence ? `・確信度が低い ${int(v.lowConfidence)}(割合に入れない)` : '';
   return `直し ${int(v.fix)}(${rateText(v.fixRate)})・不採用 ${int(v.rejected)}(${rateText(v.rejectedRate)})・的外れ ${int(v.offTarget)}(${rateText(v.offTargetRate)})${low}`;
+}
+
+/** タスク 1 件の比を出さない理由の短い言葉(Rust の tasks::metrics::RatioWhy::label と同じ) */
+export const TASK_RATIO_WHY_LABEL: Record<TaskRatioWhy, string> = {
+  notComparable: '比べられる完了タスクでない',
+  noActive: '実働の記録が無いセッションがある',
+  fewSessions: '推定と実働の記録があるセッションが下限に届かない',
+  zeroActive: 'AI の実働が 0',
+};
+
+/** タスク 1 件の比を出さない理由の 1 文(Rust の task_page::ratio_why_text と同じ文)。出すとき・古い埋め込みでは空 */
+export function taskRatioWhyText(t: Pick<TaskRow, 'effect' | 'excluded'>, min: number): string {
+  const e = t.effect;
+  if (!e?.ratioWhy) return '';
+  if (e.ratioWhy === 'notComparable') return t.excluded ? `比べられる完了タスクでない(${TASK_EXCLUDED_LABEL[t.excluded]})` : '比べられる完了タスクでない';
+  if (e.ratioWhy === 'fewSessions') return `推定と実働の記録があるセッションが ${int(e.ratioSessions)} 件で、下限 ${int(min)} 件に届かない`;
+  return TASK_RATIO_WHY_LABEL[e.ratioWhy];
+}
+
+/** タスク 1 件の費用の目安の補足(Rust の task_page::cost_scope_text と同じ文) */
+export function taskCostScopeText(c: TaskEffect['cost']): string {
+  if (c.sessions === 0) return 'セッションがありません';
+  return c.withAiu < c.sessions ? `AIU の記録がある ${int(c.withAiu)} / ${int(c.sessions)} セッション分(等分)` : `AIU の記録がある全 ${int(c.sessions)} セッション分(等分)`;
+}
+
+/**
+ * タスク 1 件の残存の補足(Rust の task_page::kept_scope_text と同じ文)。割合の分母・照合できた / AI の変更があったセッション・
+ * 開始時の基準の記録と推定・照合不可の理由別の件数・比べた時点までの日数の中央値を並べる
+ */
+export function taskKeptScopeText(k: TaskEffect['kept'], min: number): string {
+  const scope = `照合できた ${int(k.measured)} / AI の変更があった ${int(k.withAi)} セッション`;
+  const reasons = k.unattributable.length ? `。照合不可: ${k.unattributable.map(([r, n]) => `${REASON_LABEL[r as UnattributableReason] ?? r} ${int(n)}`).join('・')}` : '';
+  const base = k.measured > 0 ? `。基準は記録 ${int(k.baseline.observed)}・推定 ${int(k.baseline.estimated)}` : '';
+  const lag = k.lagMedian != null ? `。比べた時点まで中央値 ${dec(Math.round(k.lagMedian * 10) / 10)} 日` : '';
+  if (k.why === 'few') return `${scope}。下限 ${min} 件に届かないので割合なし${base}${reasons}`;
+  if (k.why === 'mixed') return `${scope}。比べた版が混ざっているので割合なし${base}${reasons}`;
+  if (k.why === 'none') return `照合できたまとまりがありません(AI の変更があった ${int(k.withAi)} セッション)${reasons}`;
+  return `残っている(そのまま + 直されて)÷ 照合できた ${int(k.hunks)} まとまり。${scope}${base}${reasons}${lag}`;
+}
+
+/**
+ * タスクの表の残存の欄に並べる短い行(全文の taskKeptScopeText は欄の title に置く)。並べるものは全文と同じ:
+ * 割合の分母、照合できた / AI の変更があったセッション、開始時の基準の記録と推定、割合を出さない理由、照合不可の理由別の件数、日数の中央値
+ */
+export function taskKeptLines(k: TaskEffect['kept'], min: number): string[] {
+  const lines: string[] = [];
+  if (k.hunks > 0) lines.push(`残る ${int(k.kept)} / ${int(k.hunks)} まとまり`);
+  lines.push(`照合 ${int(k.measured)} / AI の変更 ${int(k.withAi)} セッション`);
+  if (k.measured > 0) lines.push(`基準 記録 ${int(k.baseline.observed)}・推定 ${int(k.baseline.estimated)}`);
+  if (k.why === 'few') lines.push(`下限 ${int(min)} 件未満で割合なし`);
+  if (k.why === 'mixed') lines.push('比べた版が混ざり割合なし');
+  if (k.unattributable.length) lines.push(`照合不可: ${k.unattributable.map(([r, n]) => `${REASON_LABEL[r as UnattributableReason] ?? r} ${int(n)}`).join('・')}`);
+  if (k.why == null && k.lagMedian != null) lines.push(`比べた時点まで中央値 ${dec(Math.round(k.lagMedian * 10) / 10)} 日`);
+  return lines;
+}
+
+/** タスクの詳細ページへのリンク(atlas.html から)。ページを書いていない(古い埋め込み・セッションの紐づいていないタスク)なら null */
+export function taskPageHref(t: Pick<TaskRow, 'page' | 'sessions'>): string | null {
+  return t.page && t.sessions > 0 ? `tasks/${t.page}` : null;
 }
 
 /** 紐づけの出所ごとの数(0 のものは出さない)。例: 機械 2・手動 1 */

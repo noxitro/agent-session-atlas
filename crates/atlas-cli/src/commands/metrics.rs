@@ -301,6 +301,21 @@ pub fn tasks_table(v: &atlas_report::tasks::view::TasksView) -> atlas_core::tabl
         "直しの割合",
         "不採用の割合",
         "的外れの割合",
+        // 後から足した列(前の列の位置を変えないよう、最後に足す)。依頼ごとの判定(LLM の推定)と、効果の列(atlas_report::tasks::metrics::TaskEffect)。
+        // 判定と残存は別の列で、1 つの点数にしない
+        "そのまま採用",
+        "採用率",
+        "合わなかった点(最多)",
+        "推定人手工数 ÷ AI の実働",
+        "比を出さない理由",
+        "推定と実働の記録があるセッション",
+        "AIU(等分)",
+        "AIU の記録が無いセッション",
+        "AI の変更があったセッション",
+        "照合できたセッション",
+        "照合できたまとまり",
+        "残っているまとまり",
+        "残っている割合(まとまり)",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -351,6 +366,20 @@ pub fn tasks_table(v: &atlas_report::tasks::view::TasksView) -> atlas_core::tabl
                 rate(t.verdicts.as_ref().and_then(|v| v.fix_rate)),
                 rate(t.verdicts.as_ref().and_then(|v| v.rejected_rate)),
                 rate(t.verdicts.as_ref().and_then(|v| v.off_target_rate)),
+                t.verdicts.as_ref().map_or(Cell::Null, |v| v.as_is.into()),
+                rate(t.verdicts.as_ref().and_then(|v| v.adopt_rate)),
+                t.verdicts.as_ref().and_then(|v| v.top_mismatch.as_ref()).map_or(Cell::Null, |m| atlas_core::turns::mismatch_label(m.key).into()),
+                t.effect.ratio.map_or(Cell::Null, |r| Cell::Num(atlas_core::js::round(r * 100.0) / 100.0)),
+                if t.sessions == 0 { Cell::Null } else { t.effect.ratio_why.map_or(Cell::Null, |w| w.label().into()) },
+                if t.sessions == 0 { Cell::Null } else { t.effect.ratio_sessions.into() },
+                if t.effect.cost.with_aiu == 0 { Cell::Null } else { Cell::Num(atlas_core::js::round(t.effect.cost.aiu * 1000.0) / 1000.0) },
+                if t.sessions == 0 { Cell::Null } else { (t.effect.cost.premium_only + t.effect.cost.no_record).into() },
+                // 残存は照合したセッションがあるときだけ(割合は照合できたセッションが下限に届き、比べた版がそろったときだけ)
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.with_ai.into() },
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.measured.into() },
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.hunks.into() },
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.kept.into() },
+                rate(t.effect.kept.rate),
             ]
         })
         .collect();

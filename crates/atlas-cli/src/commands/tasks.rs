@@ -231,7 +231,9 @@ pub fn tasks_view(i: ViewInputs<'_>) -> Option<TasksView> {
 pub fn build_view(p: &Paths, cfg: &TaskConfig, read_only: bool, all: &[SessionRecord], shown: &[&SessionRecord], refreshed: Option<&Refreshed>, human: &HashMap<String, (f64, Option<f64>)>) -> Option<TasksView> {
     let ids: Vec<&str> = shown.iter().map(|s| s.id.as_str()).collect();
     let all_ids: Vec<&str> = all.iter().map(|s| s.id.as_str()).collect();
-    let facts: HashMap<String, SessionFacts> = session_facts(shown, human, &turn_verdict_counts(&p.turn_judgments));
+    // AI の変更の残存はレポート(build)と同じ読み方で(読めなければ照合していないものとして、タスクの残存を出さない)
+    let retention = atlas_core::vcs_step::read_vcs_retention(&p.vcs_retention);
+    let facts: HashMap<String, SessionFacts> = session_facts(shown, human, &turn_verdict_counts(&p.turn_judgments), retention.as_ref());
     tasks_view(ViewInputs { notes: &p.tasks_dir, snapshot: &p.snapshot, cfg, read_only, all: &all_ids, shown: &ids, facts: &facts, refreshed, scoped: shown.len() < all.len() })
 }
 
@@ -655,10 +657,17 @@ mod tests {
         // s3 は DEMO-103 と DEMO-105 の共有のセッション
         let row: Vec<&str> = lines.iter().find(|l| l.starts_with("DEMO-105,")).unwrap().split(',').collect();
         assert_eq!((row[11], row[12]), ("1", "1"));
-        // 詰まりを見る列は後ろに足す。人の記録・依頼ごとの判定が無ければ空、摩擦は 0
+        // 詰まりを見る列は後ろに足す。人の記録・依頼ごとの判定が無ければ空、摩擦は 0。採用・効果の列はさらに後ろ(前の列の位置を変えない)
         let head: Vec<&str> = lines[0].trim_start_matches('\u{feff}').split(',').collect();
         let col = |name: &str| head.iter().position(|h| *h == name).unwrap_or_else(|| panic!("{name}"));
-        assert_eq!(&head[col("比べない理由") + 1..], ["人数", "主なモデル", "主なモデルの割合", "ツールの失敗・拒否", "中断", "文脈圧縮", "判定した依頼", "確信度が低い判定", "判定できた作業の依頼", "直し", "不採用", "判定できた質問", "的外れ", "直しの割合", "不採用の割合", "的外れの割合"]);
+        assert_eq!(
+            &head[col("比べない理由") + 1..],
+            [
+                "人数", "主なモデル", "主なモデルの割合", "ツールの失敗・拒否", "中断", "文脈圧縮", "判定した依頼", "確信度が低い判定", "判定できた作業の依頼", "直し", "不採用", "判定できた質問", "的外れ", "直しの割合", "不採用の割合", "的外れの割合",
+                "そのまま採用", "採用率", "合わなかった点(最多)", "推定人手工数 ÷ AI の実働", "比を出さない理由", "推定と実働の記録があるセッション", "AIU(等分)", "AIU の記録が無いセッション",
+                "AI の変更があったセッション", "照合できたセッション", "照合できたまとまり", "残っているまとまり", "残っている割合(まとまり)"
+            ]
+        );
         let row: Vec<&str> = lines.iter().find(|l| l.starts_with("DEMO-101,")).unwrap().split(',').collect();
         assert_eq!((row[col("人数")], row[col("ツールの失敗・拒否")], row[col("判定した依頼")], row[col("直しの割合")]), ("", "0", "", ""));
         // 依頼ごとの判定(turn-judgments.json)があれば、紐づいたセッションの判定を数える(割合は分母が下限に届いたときだけ)
@@ -667,6 +676,12 @@ mod tests {
         let view_v = build_view(&p, &cfg, false, &sessions, &refs, Some(&r), &human).unwrap();
         let v = view_v.items.iter().find(|t| t.id == "DEMO-101").unwrap().verdicts.clone().unwrap();
         assert_eq!((v.judged, v.work_decided, v.fix, v.fix_rate), (6, 6, 2, Some(2.0 / 6.0)));
+        // 採用率(そのまま採用 ÷ 判定できた作業の依頼)と、いちばん多い合わなかった点
+        assert_eq!((v.as_is, v.adopt_rate, v.top_mismatch.as_ref().map(|m| (m.key, m.count))), (4, Some(4.0 / 6.0), Some(("defect", 2))));
+        let tt = crate::commands::metrics::tasks_table(&view_v);
+        let r101 = tt.rows.iter().find(|r| matches!(&r[0], atlas_core::tables::Cell::Str(id) if id == "DEMO-101")).unwrap();
+        let at = |name: &str| tt.header.iter().position(|h| h == name).unwrap();
+        assert_eq!((&r101[at("そのまま採用")], &r101[at("合わなかった点(最多)")]), (&atlas_core::tables::Cell::from(4_i64), &atlas_core::tables::Cell::from("誤り・不具合")));
         assert_eq!(view_v.summary.verdict_min, atlas_report::tasks::extras::VERDICT_RATE_MIN_TURNS);
         std::fs::remove_file(&p.turn_judgments).unwrap();
         let sess = std::fs::read_to_string(tables.join("sessions.csv")).unwrap();
