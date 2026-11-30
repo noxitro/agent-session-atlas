@@ -541,6 +541,34 @@ impl VcsRepo {
         Ok(rev.map(|rev| Revision { rev, source: RevisionSource::Estimated }))
     }
 
+    /// 作業コピーの対応づけの印(前の照合の結果を使い回すときに、同じ版の番号が今も同じ中身を指すかを確かめる。vcs_reuse.rs)。
+    /// git は版(コミット)が中身を決めるので None。svn は作業コピーの URL(switch・relocate で変わる。作業コピーの記録を読むだけで、
+    /// サーバーには問い合わせない)。p4 はクライアントの根の対応づけ(p4 where。クライアントの view を変えると変わる)と、日時を渡すときのサーバの時差。
+    /// 調べられなければ Err(使い回さない)
+    pub fn workspace_pin(&self) -> Result<Option<String>, String> {
+        match self.kind {
+            VcsKind::Git => Ok(None),
+            VcsKind::Svn => {
+                let args = ["info", "--show-item", "url", &self.root];
+                let r = self.svn(&args)?;
+                let url = js::trim(&r.stdout).to_string();
+                if r.code != 0 || url.is_empty() {
+                    return Err(failed(VcsKind::Svn, &strings(&args), &r));
+                }
+                Ok(Some(format!("svn\n{url}")))
+            }
+            VcsKind::P4 => {
+                let tree = self.p4_tree();
+                let args = ["-ztag", "where", &tree];
+                let r = self.p4(&args)?;
+                if r.code != 0 || js::trim(&r.stdout).is_empty() {
+                    return Err(failed(VcsKind::P4, &strings(&args), &r));
+                }
+                Ok(Some(format!("p4\n{:?}\n{}", self.p4_offset_min, r.stdout.replace("\r\n", "\n"))))
+            }
+        }
+    }
+
     /// 照合時の版の印(git: HEAD、svn: 作業コピーの版、p4: have の最新の変更番号)
     /// まだ版が無い(コミットの無いリポジトリなど)は None。それ以外の失敗は Err
     pub fn current_revision(&self) -> Result<Option<String>, String> {

@@ -166,7 +166,7 @@ pub fn run_command(o: &CliOptions, p: &Paths, log: Log<'_>) -> Result<RunResult>
             Ok(RunResult::default())
         }
         "vcs" => {
-            vcs::run_vcs(p, log, o.vcs_mode.as_deref(), o.config.as_deref())?;
+            vcs::run_vcs(p, log, o.vcs_mode.as_deref(), o.config.as_deref(), o.vcs_full)?;
             Ok(RunResult::default())
         }
         "build" | "export" => {

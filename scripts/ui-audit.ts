@@ -439,7 +439,9 @@ async function openPage(ctx: BrowserContext, url: string, errors: string[]): Pro
 
 /**
  * 本文のタブ(atlas.html の概況・タスク・内訳・一覧。ほかのタブの節は hidden で隠れている)のリンク。
- * 切り替えは目次のタブ(広い幅はサイドバーの第 1 段、狭い幅は上の帯の先頭)の 1 か所だけ
+ * 切り替えは目次のタブ(広い幅はサイドバーの木の行、狭い幅は上の帯の先頭)の 1 か所だけ。
+ * 広い幅の木の行にある開閉の印(.toc-disc。aria-expanded のボタン)と節の数(.cnt)はリンクの外にあり、ここでは選ばない
+ * (印を押しても目次の節が開くだけでタブは替わらない。開いた状態は OPEN_ALL で見る)
  */
 const PAGE_TABS = 'nav.toc a[data-testid^="toc-tab-"]';
 /** 見えている本文のタブのリンクの選び方(無ければ null) */

@@ -452,18 +452,18 @@ fn summary_scope() {
 // ---- SVN と Perforce(偽の CLI) ----
 
 #[derive(Clone)]
-struct FakeRev {
+pub(crate) struct FakeRev {
     rev: u32,
     at: String,
     /// root からの相対パス(/ 区切り) → 本文
     files: Vec<(&'static str, Vec<&'static str>)>,
 }
 
-fn rev(rev: u32, at: String, files: &[(&'static str, &[&'static str])]) -> FakeRev {
+pub(crate) fn rev(rev: u32, at: String, files: &[(&'static str, &[&'static str])]) -> FakeRev {
     FakeRev { rev, at, files: files.iter().map(|(p, l)| (*p, l.to_vec())).collect() }
 }
 
-type Calls = Arc<Mutex<Vec<(VcsKind, Vec<String>)>>>;
+pub(crate) type Calls = Arc<Mutex<Vec<(VcsKind, Vec<String>)>>>;
 
 /// 架空の版の履歴に、svn / p4 の読む系のコマンドだけで答える。呼ばれたコマンドは calls に残す
 fn fake_vcs(kind: VcsKind, root: &str, revs: Vec<FakeRev>) -> (VcsRunner, Calls) {
@@ -472,6 +472,11 @@ fn fake_vcs(kind: VcsKind, root: &str, revs: Vec<FakeRev>) -> (VcsRunner, Calls)
 
 /// p4 の日時指定(@2026/11/01:19:00:00)を、UTC から tz_min 分ずれた地方時として読む fake_vcs(サーバの地方時を真似る)
 fn fake_vcs_tz(kind: VcsKind, root: &str, revs: Vec<FakeRev>, tz_min: i64) -> (VcsRunner, Calls) {
+    fake_vcs_ws(kind, root, revs, tz_min, Arc::new(Mutex::new("ws".into())))
+}
+
+/// fake_vcs_tz に、作業コピーの対応づけ(svn の URL・p4 where の答え)を外から変えられるようにしたもの
+pub(crate) fn fake_vcs_ws(kind: VcsKind, root: &str, revs: Vec<FakeRev>, tz_min: i64, ws: Arc<Mutex<String>>) -> (VcsRunner, Calls) {
     let calls: Calls = Arc::new(Mutex::new(Vec::new()));
     let c2 = calls.clone();
     let root = root.to_string();
@@ -507,6 +512,9 @@ fn fake_vcs_tz(kind: VcsKind, root: &str, revs: Vec<FakeRev>, tz_min: i64) -> (V
             if g(0) == "info" && g(2) == "wc-root" {
                 return ok(format!("{root}\n"));
             }
+            if g(0) == "info" && g(2) == "url" {
+                return ok(format!("https://svn.example.invalid/{}\n", ws.lock().unwrap()));
+            }
             if g(0) == "info" && g(2) == "revision" && g(3) == "-r" {
                 let d = g(4);
                 return match rev_at(&d[1..d.len() - 1]) {
@@ -526,6 +534,9 @@ fn fake_vcs_tz(kind: VcsKind, root: &str, revs: Vec<FakeRev>, tz_min: i64) -> (V
         } else {
             if g(0) == "info" {
                 return ok(format!("... clientName zz-ws\n... clientRoot {root}\n"));
+            }
+            if g(0) == "where" {
+                return ok(format!("... depotFile //depot/{}/...\n... clientFile //zz-ws/...\n", ws.lock().unwrap()));
             }
             if g(0) == "changes" {
                 let spec = a.last().unwrap();

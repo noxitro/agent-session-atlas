@@ -77,6 +77,8 @@
                      開いたフォルダの出力先を --out に指したときは、省いても open が使ったものを使う
   --vcs-mode <v>     vcs・all: 比べる版をどこで見るか。worktree(既定、今の作業ツリー)/ committed(最後に取り込んだ版)/
                      fixed(セッションの終わりから決まった日数後の版。日数は設定の vcs.lagDays、既定 7)
+  --vcs-full         vcs・all: 前の照合の結果を使い回さずに、全部照合し直す(既定は、fixed で比べる日を過ぎ、
+                     照合し直しても同じ結果になるセッションだけ前の結果を使う)
   -h, --help         この説明を出す
   -V, --version      版(Cargo.toml の version と、作ったときの git のコミット)を出す
 
