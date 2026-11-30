@@ -123,6 +123,8 @@
   }
   /** wiki の参照を数えていない集計の短い断り(このときは wiki の列を出さず、並べ替えの対象にもしない。理由の全文は集計明細) */
   const wikiNote = $derived(wikiStateShortNote(wiki));
+  /** 列の見出しの折り返せる所(語の区切り)。「入力|トークン」「実働|(中央値)」「最終|更新」のように分ける(keep-all なので、ここ以外では折らない) */
+  const headParts = (label: string): string[] => label.split(/(?=トークン|[(（]|更新$|の割合$)/);
   const cols: { key: Key; label: string; title?: string }[] = $derived([
     { key: 'updated', label: '最終更新', title: 'いちばん後に更新されたセッションの日時' },
     { key: 'sessions', label: 'セッション' },
@@ -236,12 +238,12 @@
             {#if send}<th scope="col" class="send" title="upload-project.bat がまとめて送るプロジェクト">まとめて送る</th>{/if}
             {#each cols as c}
               <th scope="col" class="num" aria-sort={ariaSort(c.key)} title={c.title}>
-                <button type="button" class="sort" onclick={() => sortBy(c.key)}>{c.label}<SortMark state={sortKey === c.key ? (asc ? 'asc' : 'desc') : 'none'} /></button>
+                <button type="button" class="sort" onclick={() => sortBy(c.key)}><span class="hl">{#each headParts(c.label) as seg, i (i)}{#if i}<wbr />{/if}{seg}{/each}</span><SortMark state={sortKey === c.key ? (asc ? 'asc' : 'desc') : 'none'} /></button>
               </th>
             {/each}
             {#if judged}
               <th scope="col" class="num" aria-sort={ariaSort('human')}>
-                <button type="button" class="sort" onclick={() => sortBy('human')}>推定人手工数<SortMark state={sortKey === 'human' ? (asc ? 'asc' : 'desc') : 'none'} /></button>
+                <button type="button" class="sort" onclick={() => sortBy('human')}><span class="hl">推定人手<wbr />工数</span><SortMark state={sortKey === 'human' ? (asc ? 'asc' : 'desc') : 'none'} /></button>
               </th>
             {/if}
           </tr>
@@ -334,6 +336,18 @@
   }
   .compact td.num .part {
     white-space: normal;
+  }
+  /* 字幅の広いフォント(和文が全角の幅の、Hiragino Sans・Noto Sans CJK など)でも 1440px で横に流さないよう、見出しは語の区切り(<wbr>)でだけ折り返す。
+     収まるときは 1 行のまま(表の幅は内容の最大の幅から決まる) */
+  .compact thead th {
+    white-space: normal;
+  }
+  .compact thead .sort {
+    white-space: normal;
+  }
+  .compact thead .hl {
+    word-break: keep-all;
+    text-align: right;
   }
   td.fric {
     min-width: 7.5em;

@@ -201,7 +201,9 @@ describe('概況の 4 つの問い', () => {
     expect(share({ id: sid(8) })).toBe(0.5);
     const tally = costTally(d.sessions, share);
     expect(await page.getByTestId('effect-cost-usd').innerText()).toBe(tally.usd == null ? '記録なし' : usdText(tally.usd));
-    expect(await page.getByTestId('effect-cost-scope').innerText()).toBe(`${costScopeShortText(tally, int)}(比べられる完了タスクの分。タスクの数で等分)`);
+    expect(await page.getByTestId('effect-cost-scope').innerText()).toBe(costScopeShortText(tally, int));
+    // 母集団(比べられる完了タスクの分・等分)は本文に繰り返さず、「読み方」に 1 回だけ
+    expect(await page.getByTestId('effect-explain').textContent()).toContain('比べられる完了タスクに紐づいたセッション(タスクの数で等分)');
     // 枠の中に残す 3 点の 3 つ目: 記録が一部だけなら、費用が少なく出ること(印と言葉)
     expect(await page.getByTestId('effect-cost-partial').count()).toBe(tally.withAiu < tally.sessions ? 1 : 0);
     // 見える言葉は短い注意(読み上げには「注意:」を前に付ける)

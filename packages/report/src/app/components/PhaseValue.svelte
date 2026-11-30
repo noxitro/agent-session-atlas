@@ -44,7 +44,7 @@
 <!-- 判定の割合のセルの下の小さな行: 割合を出せば分母(n 件中)、「—」なら短い理由 -->
 {#snippet denom(rate: number | null, n: number)}{rate == null ? missingCellWhy(n, '判定なし') : `${int(n)} 件中`}{/snippet}
 
-<section class="section" id="where"aria-labelledby="where-h" data-testid="where">
+<section class="section" id="where" aria-labelledby="where-h" data-testid="where">
   <div class="section-head explained">
     <h2 id="where-h">どこで効くか</h2>
     <p>工程ごとに、AI の成果がどう扱われ、AI がどれだけ動き、どれだけ費用が掛かり、どこで詰まったかを並べます。</p>

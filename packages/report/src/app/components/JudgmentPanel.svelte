@@ -3,7 +3,7 @@
   import { dec, int, missingCellWhy, percent } from '../../lib/format.ts';
   import { confidenceLabel, judgmentOrigins, judgmentOriginText } from '../../lib/judgment-labels.ts';
   import type { ReportData, SessionSummary } from '../../lib/types.ts';
-  import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_CELL, SHORT_ACTIVE_TEXT, effortRatioRange, gatedEffortRatio, hoursRangeText, hoursText, ratioRangeText, ratioText, ratioWhyText, shortRatio } from '../../lib/effort-ratio.ts';
+  import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_CELL, SHORT_ACTIVE_TEXT, effortRatioRange, gatedEffortRatio, hoursRangeText, hoursText, ratioRangeText, ratioScopeText, ratioText, ratioWhyText, shortRatio } from '../../lib/effort-ratio.ts';
   import Explain from './Explain.svelte';
   import Icon from './Icon.svelte';
 
@@ -34,7 +34,7 @@
     <p>推定人手工数は、同じ成果を人が AI なしで出す場合の時間を LLM に推定させた値です(<strong>推定であり実測ではありません</strong>)。</p>
     <Explain of="AI 投入量 vs 推定人手工数">
       <p data-testid="judgments-origin">{provenance}</p>
-      <p>未判定のセッションは両側の比較から除いています。比の母集団の内訳(表示中・判定済み・合計に入れた推定・実働の記録があるもの)は<a href="#trust">信じてよいか</a>の「2 つの時間と比の母集団」の行にあります。</p>
+      <p>未判定のセッションは両側の比較から除いています。比の横の件数は、推定と実働の記録の両方があるセッション(比の母集団)の数です。{#if o.ratioBase.sessions > 0}{ratioScopeText(o)}{/if}</p>
       {#if o.judgedSessions > 0 && overall.ratio != null && !shortRatio(o)}
         <p data-testid="judgments-ratio-hint">「推定人手工数 ÷ AI の実働」は、1 を超えるほど、人手より短い時間で済んだと推定されます。</p>
       {/if}
@@ -78,7 +78,7 @@
           <span class="v" data-testid="judgments-ratio">{ratioText(overall.ratio)}</span>
           {#if shortRatio(o)}<span class="warn-mark" data-testid="judgments-ratio-short"><Icon name="warn" /><span><span class="sr-only">注意: </span>{SHORT_ACTIVE_TEXT}</span></span>{/if}
         </span>
-        <span class="n">{#if overall.ratio != null}<span data-testid="judgments-ratio-range">{rangeOf(o)}</span>{:else}{ratioWhyText(overall, o)}{/if}</span>
+        <span class="n">{#if overall.ratio != null}<span data-testid="judgments-ratio-range">{rangeOf(o)}</span>。<span data-testid="judgments-ratio-scope">表示中 {int(o.sessions)} セッションのうち {int(o.ratioBase.sessions)} 件({percent(o.ratioBase.sessions, o.sessions)})で比べた値</span>{:else}{ratioWhyText(overall, o)}{/if}</span>
       </div>
       <div class="field">
         <span class="k">AI に投入したトークン(合計に入れた推定のセッション)</span>

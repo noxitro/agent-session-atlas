@@ -190,6 +190,8 @@ fn gist(s: &str, max: usize) -> String {
 struct Story {
     /// 依頼ごとの記録のあるセッションがあったか
     with_rows: bool,
+    /// このタスクのセッションに、依頼ごとの判定が 1 件でもあったか(無ければ直し・不採用のことは言わない。詰まりは規則なので言う)
+    judged: bool,
     /// それぞれの依頼の場所(「S1 #2」。S は流れの中のセッションの番号)
     stuck: Vec<String>,
     fix: Vec<String>,
@@ -222,8 +224,9 @@ impl Story {
         add("文脈圧縮".to_string(), st.compactions);
     }
 
-    /// 流れの先頭の要約(2〜3 行)。judged は依頼ごとの判定を取り込んであるか(無ければ直し・不採用は数えない)
-    fn html(&self, judged: bool) -> String {
+    /// 流れの先頭の要約(2〜3 行)。このタスクのセッションに依頼ごとの判定が無ければ、直し・不採用は数えず、言わない
+    fn html(&self) -> String {
+        let judged = self.judged;
         let places = |xs: &[String]| {
             let shown = xs.iter().take(STORY_PLACES).cloned().collect::<Vec<_>>().join("・");
             if xs.len() > STORY_PLACES { format!("{shown} ほか {} 件", int_u(xs.len() - STORY_PLACES)) } else { shown }
@@ -483,6 +486,7 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
         let r = s.record;
         let rows = session_turns(r);
         story.with_rows |= !rows.is_empty();
+        story.judged |= s.verdicts.is_some_and(|m| !m.is_empty());
         let ledger: &[ToolFailure] = r.analysis.failures.as_deref().unwrap_or(&[]);
         let breakdown = r.analysis.failures.as_deref().map(crate::detail::failure_breakdown);
         if let Some(m) = s.verdicts {
@@ -629,7 +633,7 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
     let flow_html = if o.sessions.is_empty() {
         "<p class=\"note\">紐づいたセッションはありません。</p>".to_string()
     } else {
-        format!("{}<ol class=\"flow\" data-testid=\"task-flow\">{flow}</ol>", story.html(o.verdicts))
+        format!("{}<ol class=\"flow\" data-testid=\"task-flow\">{flow}</ol>", story.html())
     };
 
     // 工程ごとの傾向(規則の工程。扱いは LLM の判定)
@@ -938,7 +942,12 @@ mod tests {
         calm.analysis.failures = Some(vec![]);
         let html = page_of(&calm, &summary, &view, None, None);
         assert!(html.contains("<p>詰まりはありません。</p>"), "{html}");
+        // 判定を取り込んであっても、このタスクのセッションに判定が無ければ、直し・不採用のことは言わない
         let html = page_of(&calm, &summary, &view, Some(&TurnVerdicts::new()), None);
+        assert!(html.contains("<p>詰まりはありません。</p>"), "{html}");
+        let mut one = TurnVerdicts::new();
+        one.insert(turn_key(1.0), v(1.0, "as_is", None, 0.8, ""));
+        let html = page_of(&calm, &summary, &view, Some(&one), None);
         assert!(html.contains("<p>詰まり・直し・不採用はありません。</p>"), "{html}");
     }
 

@@ -34,6 +34,7 @@ impl HoursValue {
 /// 読める書き方の説明(注意の文と README で同じ言葉)
 pub const READABLE_HOURS: &str = "読める書き方: 1.5 などの数(時間)、1:30(時:分)、90m・90分・1.5h・1.5時間・1h30m・1時間30分、ISO 8601 の期間(PT1H30M)。負の値と、日(D)を含む期間は読みません";
 
+static SPLIT_NUM: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[\d.]\s+[\d.]").unwrap());
 static NUM: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(?:\d+(?:\.\d+)?|\.\d+)$").unwrap());
 static CLOCK: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(\d+):([0-5]\d)(?::([0-5]\d))?$").unwrap());
 static UNITS: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -44,16 +45,22 @@ static ISO: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^pt(?:
 /// 申告の時間を読む(時間の数にする)。読む書き方:
 /// - 数(時間。小数可): `1.5`
 /// - 時:分(:秒): `1:30`・`1:30:00`
-/// - 単位つき: `90m`・`90min`・`90分`・`1.5h`・`1.5時間`・`1h30m`・`1時間30分`(時間の後に分。大文字と小文字・全角と半角・空白は問わない)
+/// - 単位つき: `90m`・`90min`・`90分`・`1.5h`・`1.5時間`・`1h30m`・`1時間30分`(時間の後に分。大文字と小文字・全角と半角は問わない。
+///   単位の前後の空白は読むが、数どうしの間の空白(`1 30`)は読めない値にする)
 /// - ISO 8601 の期間(時・分・秒だけ): `PT1H30M`。日(D)を含む期間は、1 日を何時間とみるかが決まらないので読まない
 ///
 /// 空は Empty、読めない値・負の値・上限(HOURS_MAX)を超える値は Unreadable
 pub fn parse_hours(s: &str) -> HoursValue {
     use unicode_normalization::UnicodeNormalization;
-    let norm: String = s.nfkc().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
-    if norm.is_empty() {
+    let nfkc: String = s.nfkc().collect();
+    if nfkc.trim().is_empty() {
         return HoursValue::Empty;
     }
+    // 数どうしの間の空白は読まない(「1 30」を 130 時間、「1.5 2」を 1.52 時間と読まないように)。単位の前後の空白は読む
+    if SPLIT_NUM.is_match(&nfkc) {
+        return HoursValue::Unreadable;
+    }
+    let norm: String = nfkc.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
     match hours_of(&norm) {
         Some(h) if h.is_finite() && (0.0..=HOURS_MAX).contains(&h) => HoursValue::Hours(h),
         _ => HoursValue::Unreadable,
@@ -218,6 +225,8 @@ mod tests {
         assert_eq!(h("1.5時間"), Some(1.5));
         assert_eq!(h("1h30m"), Some(1.5));
         assert_eq!(h("1時間30分"), Some(1.5));
+        assert_eq!(h("1 時間 30 分"), Some(1.5));
+        assert_eq!(h("1h 30m"), Some(1.5));
         assert_eq!(h("PT1H30M"), Some(1.5));
         assert_eq!(h("pt45m"), Some(0.75));
         assert_eq!(h("PT90M"), Some(1.5));
@@ -231,7 +240,7 @@ mod tests {
     fn empty_and_unreadable() {
         assert_eq!(parse_hours(""), HoursValue::Empty);
         assert_eq!(parse_hours("  \n "), HoursValue::Empty);
-        for bad in ["-1", "-0.5h", "abc", "1:75", "1,5", "P1D", "P1DT2H", "PT", "1h2h", "30m1h", "h", "1.2.3", "1e3", "200000"] {
+        for bad in ["1 30", "1.5 2", "1 .5", "1: 30h 2", "-1", "-0.5h", "abc", "1:75", "1,5", "P1D", "P1DT2H", "PT", "1h2h", "30m1h", "h", "1.2.3", "1e3", "200000"] {
             assert_eq!(parse_hours(bad), HoursValue::Unreadable, "{bad}");
         }
     }

@@ -138,6 +138,9 @@
         {#if ts && tm.why !== 'none'}
           <p data-testid="effect-task-included">比べられる完了タスク: {taskIncludedNote(ts)}。比に入れるタスクは {int(tm.base)} 件で、いくつかのタスクに紐づいたセッションは、タスクの数で等分しています。</p>
         {/if}
+        {#if mode === 'unjudged' && !editable}
+          <p data-testid="effect-unjudged-shared">このファイルは共有用なので、ここからは判定を実行できません(atlas.bat で開いた画面から実行します)。</p>
+        {/if}
         {#if tm.why === 'none'}
           <p data-testid="effect-task-tool-hint">管理ツールのタスクの XML を設定すると、タスクごとの効果が出ます(<a href="glossary.html#task-tool">設定の仕方</a>)。</p>
         {/if}
@@ -193,7 +196,7 @@
           {#if mode === 'estimate'}
             <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o)}</p>
           {:else if mode === 'unjudged'}
-            <p class="hero-why" data-testid="effect-unjudged">LLM による推定はまだありません。{judgeHint('工数', { editable })}</p>
+            <p class="hero-why" data-testid="effect-unjudged">LLM による推定はまだありません。{editable ? judgeHint('工数', { editable }) : 'atlas.bat で開いた画面の「判定する…」から実行できます。'}</p>
           {:else if mode === 'none-in-filter'}
             <p class="hero-why" data-testid="effect-none">この絞り込みには判定済みのセッションがありません(判定済み {int(meta.items)} セッション)。</p>
           {:else}
@@ -223,7 +226,7 @@
             <a class="fk" href="glossary.html#ai-cost">AI の費用(定価換算の目安)</a>
             <span class="fv" class:off={cost.tally.usd == null} data-testid="effect-cost-usd">{cost.tally.usd == null ? '記録なし' : usdText(cost.tally.usd)}</span>
             <span class="fn"
-              ><span data-testid="effect-cost-scope">{costScopeShortText(cost.tally, int)}{#if cost.mode === 'tasks'}(比べられる完了タスクの分。タスクの数で等分){/if}</span>{#if costPart}。<span class="warn-mark" data-testid="effect-cost-partial"
+              ><span data-testid="effect-cost-scope">{costScopeShortText(cost.tally, int)}</span>{#if costPart}。<span class="warn-mark" data-testid="effect-cost-partial"
                   ><Icon name="warn" /><span><span class="sr-only">注意: </span>{COST_PARTIAL_SHORT}</span></span
                 >{/if}</span
             >
@@ -232,7 +235,7 @@
           <div class="fact" data-testid="effect-cost-per-hour">
             <span class="fk">推定人手 1 時間あたりの AI の費用</span>
             <span class="fv" class:off={cost.perHour.perHour == null} data-testid="effect-cost-per-hour-usd">{usdText(cost.perHour.perHour)}</span>
-            <span class="fn" data-testid="effect-cost-per-hour-scope">{perHourShortText(cost.perHour, int)}{#if cost.mode === 'tasks' && cost.perHour.perHour != null}(タスクの数で等分){/if}</span>
+            <span class="fn" data-testid="effect-cost-per-hour-scope">{perHourShortText(cost.perHour, int)}</span>
           </div>
         </div>
         {#if rep}
@@ -252,14 +255,14 @@
               <div class="fact" data-testid="effect-quality-verdicts">
                 <span class="fk">成果の扱い(LLM の判定): 直し・不採用の割合</span>
                 <span class="fv" class:off={quality.rate == null} data-testid="effect-quality-rate">{quality.rate == null ? '—' : percent(quality.rate, 1)}</span>
-                <span class="fn">{#if quality.judgedSessions === 0}紐づいた {int(quality.sessions)} セッションに、依頼ごとの判定がありません{:else}紐づいた {int(quality.sessions)} セッション(判定あり {int(quality.judgedSessions)})の、判定できた作業の依頼 {int(quality.workDecided)} 件のうち直し {int(quality.fix)}・不採用 {int(quality.rejected)}{#if quality.rate == null}。下限 {int(quality.min)} 件に届かないので割合なし{/if}{/if}</span>
+                <span class="fn">{#if quality.judgedSessions === 0}依頼ごとの判定がありません({int(quality.sessions)} セッション){:else}紐づいた {int(quality.sessions)} セッション(判定あり {int(quality.judgedSessions)})の、判定できた作業の依頼 {int(quality.workDecided)} 件のうち直し {int(quality.fix)}・不採用 {int(quality.rejected)}{#if quality.rate == null}。下限 {int(quality.min)} 件に届かないので割合なし{/if}{/if}</span>
               </div>
             {/if}
             {#if kept}
               <div class="fact" data-testid="effect-quality-retention">
                 <span class="fk">AI の変更の残存(VCS の記録。まとまり)</span>
                 <span class="fv" class:off={kept.rate == null} data-testid="effect-quality-kept">{kept.rate == null ? '—' : percent(kept.rate, 1)}</span>
-                <span class="fn">{keptWhy}。残っているかの記録で、良し悪しではありません</span>
+                <span class="fn">{keptWhy}。良し悪しではありません</span>
               </div>
             {/if}
           </div>
@@ -300,7 +303,7 @@
   .person-note + .task-hint {
     margin-top: 0;
   }
-  /* 主役の枠: 1 枚の面。面の幅 700px 以上で左に主役の組、右に費用などの欄(700〜1000px は 7 : 5、1000px 以上は 5 : 7)。狭い幅は縦に並べる */
+  /* 主役の枠: 1 枚の面。面の幅 700px 以上で左に主役の組、右に費用などの欄(700〜1000px は 7 : 5、1000px 以上は 11 : 13)。狭い幅は縦に並べる */
   .card {
     container-type: inline-size;
     background: var(--surface);
@@ -351,9 +354,11 @@
     }
   }
   /* 広い面: 左に主役の組、右の列に費用の欄とその下のリンクの行(右の列の下の空きに置いて枠を低く保つ) */
+  /* 左右は 11 : 13。左の 2 つの時間の項目名(「人手でやった場合(LLM の推定)」と「推定」の札)が、和文の字幅の広いフォント
+     (Hiragino Sans・Noto Sans CJK など。かなが全角の幅)でも 1 行に収まる幅(5 : 7 では 2 行に折れ、文の行が増える) */
   @container (min-width: 1000px) {
     .main {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      grid-template-columns: minmax(0, 11fr) minmax(0, 13fr);
       grid-template-rows: auto 1fr;
       grid-template-areas: 'hero right' 'hero foot';
       row-gap: 10px;

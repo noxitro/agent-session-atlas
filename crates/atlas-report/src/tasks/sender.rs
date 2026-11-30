@@ -240,6 +240,20 @@ fn observed_ms(t: &SenderTask) -> i64 {
     [t.last_seen_at.as_deref(), t.done_at.as_deref()].into_iter().flatten().filter_map(atlas_core::jsdate::parse_ms).max().unwrap_or(i64::MIN)
 }
 
+/// 記録の並びのうち、値を持つものでいちばん新しく見たもの(observed_ms の遅いもの。同じなら先のもの)の値
+fn newest_value(records: Option<&Vec<&SenderTask>>, value: impl Fn(&SenderTask) -> Option<f64>) -> Option<f64> {
+    let mut best: Option<(i64, f64)> = None;
+    for r in records.into_iter().flatten() {
+        if let Some(v) = value(r) {
+            let at = observed_ms(r);
+            if best.is_none_or(|(b, _)| at > b) {
+                best = Some((at, v));
+            }
+        }
+    }
+    best.map(|(_, v)| v)
+}
+
 /// 送った人たちの記録から、タスクの一覧と紐づけを作る。同じ ID のタスクは 1 つにまとめる。
 /// 記録が食い違うときは、いちばん新しく見た記録(最後に見た時刻・完了を確認した時刻の遅いもの)の名前・状態・完了を使う。
 /// 完了を確認した時刻は、完了に変わるのを見た記録のうち最も早いもの(見た記録が無ければ、完了の時刻は分からない)。開始は最も早いもの
@@ -293,9 +307,10 @@ pub fn tasks_from_senders(per_session: &[(String, Vec<SenderTask>)]) -> (Vec<Tas
                 done_date: if recorded.is_some() && t.done_date_only { super::hours::done_date_text(t.done_date.as_deref(), t.done_at.as_deref()) } else { None },
                 missing: false,
                 start_hint: starts.get(t.id.as_str()).map(|ms| atlas_core::jsdate::to_iso(*ms)),
-                // 申告の時間は、いちばん新しく見た記録のもの(名前・状態と同じ)
-                actual_hours: t.actual_hours,
-                estimate_hours: t.estimate_hours,
+                // 申告の時間は、その項目の値を持つ記録のうち、いちばん新しく見たもの(前の版の atlas の記録には項目が無いので、
+                // いちばん新しい記録がそれでも、値を持つ古い記録を使う。値の無い記録と項目の無い記録は見分けられないので、どちらも飛ばす)
+                actual_hours: newest_value(all.get(t.id.as_str()), |x| x.actual_hours),
+                estimate_hours: newest_value(all.get(t.id.as_str()), |x| x.estimate_hours),
             }
         })
         .collect();
@@ -490,6 +505,12 @@ mod tests {
         assert_eq!((tasks[0].done, tasks[0].name.as_str(), tasks[0].done_at.clone()), (false, "新しい名前", None));
         // 申告の時間も、いちばん新しく見た記録のもの
         assert_eq!((tasks[0].actual_hours, tasks[0].estimate_hours), (Some(2.0), Some(6.0)));
+        // いちばん新しい記録が前の版の atlas のもの(項目が無い)でも、値を持つ記録のうち新しいものを使う(項目ごと)
+        let old_atlas = SenderTask { last_seen_at: Some("2026-11-10T00:00:00.000Z".into()), actual_hours: None, estimate_hours: None, ..reopened.clone() };
+        let (tasks, _) = tasks_from_senders(&[("p1".into(), vec![base.clone()]), ("p2".into(), vec![reopened.clone()]), ("p3".into(), vec![old_atlas])]);
+        assert_eq!((tasks[0].actual_hours, tasks[0].estimate_hours), (Some(2.0), Some(6.0)));
+        let (tasks, _) = tasks_from_senders(&[("p1".into(), vec![base.clone()]), ("p2".into(), vec![SenderTask { actual_hours: None, ..reopened.clone() }])]);
+        assert_eq!((tasks[0].actual_hours, tasks[0].estimate_hours), (Some(9.0), Some(6.0)));
         assert_eq!(tasks[0].start_hint.as_deref(), Some("2026-11-01T00:00:00.000Z"));
         assert_eq!(links.len(), 2);
         // 完了が新しい記録なら完了(並びに依らない)
