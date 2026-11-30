@@ -350,6 +350,8 @@ fn main() -> Result<()> {
                 let s = atlas_report::tasks::reported::ReportedSummary { ratio_why: *why, tasks: *tasks, min: *min, ..Default::default() };
                 atlas_report::tasks::reported::reported_why_text(&s)
             }).collect::<Vec<_>>(),
+            // 主役の組の言葉(タスクの詳細ページは effort_ratio.rs、画面は lib/task-effect.ts)
+            "effectLabels": atlas_report::effort_ratio::EFFECT_TIME_LABELS.iter().copied().chain([atlas_report::effort_ratio::EFFECT_RATIO_LABEL_QUALIFIED, atlas_report::effort_ratio::EFFECT_REPORTED_RATIO_LABEL, atlas_report::effort_ratio::EFFECT_ESTIMATE_NOTE]).collect::<Vec<_>>(),
         }),
     )?;
 

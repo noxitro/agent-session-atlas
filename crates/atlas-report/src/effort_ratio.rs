@@ -60,6 +60,13 @@ fn as_hours(h: f64) -> bool {
 /// 比の注意(比の分母の AI の実働が 1 時間に届かないとき。比そのものは消さない。TS の SHORT_ACTIVE_TEXT と同じ言葉)
 pub const SHORT_ACTIVE_TEXT: &str = "AI の実働が短く、比は数十秒の違いで大きく動きます";
 
+/// 主役の組の言葉(画面の lib/task-effect.ts の EFFECT_TIME_LABELS・EFFECT_RATIO_LABEL_QUALIFIED・EFFECT_REPORTED_RATIO_LABEL・EFFECT_ESTIMATE_NOTE と同じ。parity で比べる)。
+/// 時間の組の項目名は 申告の人手・LLM の推定の人手・申告の実稼働・記録の AI の実働 の順
+pub const EFFECT_TIME_LABELS: [&str; 4] = ["人手でやった場合(申告)", "人手でやった場合(LLM の推定)", "AI を使って終えるまで(申告)", "AI が動いた時間(記録)"];
+pub const EFFECT_RATIO_LABEL_QUALIFIED: &str = "推定人手工数(LLM の推定)÷ AI の実働(記録)";
+pub const EFFECT_REPORTED_RATIO_LABEL: &str = "推定人手工数(申告)÷ 実稼働時間(申告)";
+pub const EFFECT_ESTIMATE_NOTE: &str = "LLM の推定で、削減量ではなく目安です";
+
 /// 比の分母の AI の実働(時間)が短く、比に注意を添えるか(時間の書き方が分・秒になる値。TS の shortActive と同じ判定)
 pub fn short_active(h: f64) -> bool {
     !as_hours(h)

@@ -300,11 +300,13 @@ describe('タスクのタブとタスクの詳細ページ', () => {
     await page.getByTestId('task-page').waitFor();
     expect(await page.locator('h1').innerText()).toBe('架空のタスク Q-1');
     expect(await page.getByTestId('task-when').innerText()).toContain('Q-1');
-    // 要約のカードは表と同じ値
-    const v = async (k: string): Promise<string> => (await page.getByTestId(`task-metric-${k}`).locator('.v').innerText()).trim();
-    expect(await v('human')).toBe(hoursText(q1.humanHours));
-    expect(await v('ai')).toBe(hoursText(q1.aiActiveMs / 3_600_000));
-    expect(await v('ratio')).toBe(ratioText(q1.effect!.ratio));
+    // 要約は表と同じ値。形はタスクのタブの要約・概況の「効いているか」と同じ(時間の組と比の行、右に小さな欄)
+    const tv = async (id: string): Promise<string> => (await page.getByTestId(id).innerText()).trim();
+    const v = async (k: string): Promise<string> => (await page.getByTestId(`task-metric-${k}`).locator('.fv').innerText()).trim();
+    expect(await tv('task-summary-human')).toBe(hoursText(q1.humanHours));
+    expect(await tv('task-summary-ai')).toBe(hoursText(q1.aiActiveMs / 3_600_000));
+    expect(await tv('task-summary-ratio')).toBe(ratioText(q1.effect!.ratio));
+    expect(await page.getByTestId('task-summary-ratio-line').getByTestId('task-ratio-short').count()).toBe(1);
     expect(await page.getByTestId('task-ratio-short').count()).toBe(1);
     expect(await v('cost')).toBe(usdText(q1.effect!.cost.usd));
     expect(await page.getByTestId('task-metric-cost').innerText()).toContain(taskCostScopeText(q1.effect!.cost));
@@ -339,8 +341,8 @@ describe('タスクのタブとタスクの詳細ページ', () => {
     expect(await more.getByTestId('task-flow-why').innerText()).toContain('成果の判定の理由(LLM):');
     expect(await page.getByTestId('task-flow-verdict').first().textContent()).toContain('検査用の架空の判定');
     // 経過は「経過(稼働時間帯)」の名前で、申告があるので参考に下げる
-    expect(await page.getByTestId('task-metric-work').locator('.k').innerText()).toBe('経過(稼働時間帯)');
-    expect(await page.getByTestId('task-metric-work').locator('.n').innerText()).toContain('主は申告の実稼働時間');
+    expect(await page.getByTestId('task-metric-work').locator('.fk').innerText()).toBe('経過(稼働時間帯)');
+    expect(await page.getByTestId('task-metric-work').locator('.fn').innerText()).toContain('主は申告の実稼働時間');
     // 人の名前を出さない(送り先の人のフォルダの記録の無い集計でも、人の列そのものを持たない)
     const heads = await page.getByTestId('task-sessions').locator('thead th').allInnerTexts();
     expect(heads.some((h) => h === '人' || h.includes('人数') || h.includes('送った人'))).toBe(false);
@@ -430,17 +432,60 @@ describe('タスクのタブとタスクの詳細ページ', () => {
     expect(lines[0].slice(-4)).toEqual(['推定人手工数(申告・時間)', '実稼働時間(申告・時間)', '推定人手工数(申告)÷ 実稼働時間(申告)', '浮いた時間(申告・時間)']);
     expect(lines.find((l) => l[0] === 'Q-1')!.slice(-4)).toEqual(['6', '1.5', '4', '4.5']);
     expect(lines.find((l) => l[0] === 'Q-6')!.slice(-4)).toEqual(['', '0.5', '', '']);
-    // 効いているか: 申告どうしの比は主役の組とは別の欄
+    // 効いているか(タスク単位): 主役はタスクのタブの要約と同じ 2 × 2(人手: 申告 | LLM の推定、AI: 申告 | 記録)。値・言葉・札・比の行も同じ部品
+    await openTasks();
+    const ids = ['reported-human', 'human', 'reported-actual', 'ai', 'reported-n', 'human-range', 'reported-ratio', 'reported-saved', 'ratio', 'ratio-range'];
+    const summary: Record<string, string> = {};
+    for (const id of ids) summary[id] = await s.getByTestId(`task-summary-${id}`).innerText();
+    const keys = await s.locator('.time-k').allInnerTexts();
+    const ratioKeys = await s.locator('.ratio-k').allInnerTexts();
     await page.goto(fileUrl(join(out, 'atlas.html')));
-    expect(await page.getByTestId('effect-reported-ratio').innerText()).toBe(plainRatioText(rep.ratio));
-    expect(await page.getByTestId('effect-times').getByText('申告').count()).toBe(0);
-    // 詳細ページ: 申告の欄と申告どうしの比
+    const e = page.getByTestId('effect');
+    expect(await e.getAttribute('data-mode')).toBe('tasks');
+    for (const id of ids) expect(await e.getByTestId(`effect-${id}`).innerText(), id).toBe(summary[id]);
+    expect(summary['reported-human']).toBe(hoursText(rep.estimateHours));
+    expect(summary['reported-actual']).toBe(hoursText(rep.actualHours));
+    expect(await e.locator('.time-k').allInnerTexts()).toEqual(keys);
+    expect(await e.locator('.ratio-k').allInnerTexts()).toEqual(ratioKeys);
+    expect(ratioKeys).toEqual(['推定人手工数(申告)÷ 実稼働時間(申告)', '推定人手工数(LLM の推定)÷ AI の実働(記録)']);
+    // 描き分け: 申告は塗らない薄墨の枠(2 本)、推定と記録は 1 本ずつ。2 × 2 の段(上が人手、下が AI)
+    expect(await e.locator('[data-testid="effect-times"].four').count()).toBe(1);
+    for (const [c, n] of [['.bar.dec', 2], ['.bar.est', 1], ['.bar.rec', 1]] as const) expect(await e.locator(`.times ${c}`).count(), c).toBe(n);
+    const top = async (id: string): Promise<number> => (await e.getByTestId(id).boundingBox())!.y;
+    expect(await top('effect-time-reported-human')).toBeCloseTo(await top('effect-time-human'), 0);
+    expect(await top('effect-time-reported-actual')).toBeCloseTo(await top('effect-time-ai'), 0);
+    expect(await top('effect-time-reported-actual')).toBeGreaterThan(await top('effect-time-reported-human'));
+    expect(await e.getByTestId('effect-times-of').innerText()).toMatch(/^「推定」と「記録」は、比べられる完了タスク/);
+    // 主役に移した申告の比は、右の列に重ねて出さない。人手の 2 つを同じタスクで並べる 1 行は「読み方」に
+    expect(await e.getByTestId('effect-reported').count()).toBe(0);
+    expect(await e.locator('.right').innerText()).not.toContain('申告');
+    expect(await e.locator('.card [data-testid="effect-pair"]').count()).toBe(0);
+    expect(await e.getByTestId('effect-explain').getByTestId('effect-pair-reported').textContent()).toBe(hoursText(rep.pairReportedHours));
+    expect(await e.getByTestId('effect-reported-note').textContent()).toContain('「申告」の札の値は、作業者が管理ツールに入れた時間');
+    // 1440×900 の最初の 1 画面に、枠の全部と「どこで効くか」の見出しが入る
+    for (const sel of ['#effect .card', '#where-h']) {
+      const box = (await page.locator(sel).first().boundingBox())!;
+      expect(box.y + box.height, sel).toBeLessThanOrEqual(900);
+    }
+    // 詳細ページ: 同じ形(時間の組の 2 × 2、比の 2 行、右に費用・採用率・残存・経過の小さな欄)。値はそのタスクの表の値
     await page.goto(fileUrl(join(out, 'tasks', row('Q-1').page!)));
-    const v = async (k: string): Promise<string> => (await page.getByTestId(`task-metric-${k}`).locator('.v').innerText()).trim();
-    expect(await v('reported-human')).toBe(hoursText(6));
-    expect(await v('reported-actual')).toBe(hoursText(1.5));
-    expect(await v('reported-ratio')).toBe(plainRatioText(4));
+    const tp = page.getByTestId('task-summary');
+    expect(await tp.getAttribute('data-reported')).toBe('on');
+    expect(await tp.locator('.time-k').allInnerTexts()).toEqual(keys);
+    expect(await tp.locator('.ratio-k').allInnerTexts()).toEqual(ratioKeys);
+    expect(await tp.getByTestId('task-summary-reported-human').innerText()).toBe(hoursText(6));
+    expect(await tp.getByTestId('task-summary-reported-actual').innerText()).toBe(hoursText(1.5));
+    expect(await tp.getByTestId('task-summary-reported-ratio').innerText()).toBe(plainRatioText(4));
     expect(await page.getByTestId('task-reported-saved').innerText()).toBe(savedHoursText(4.5));
+    for (const [c, n] of [['.bar.dec', 2], ['.bar.est', 1], ['.bar.rec', 1]] as const) expect(await tp.locator(`.times ${c}`).count(), c).toBe(n);
+    expect(await tp.locator('.fact .fk').allInnerTexts()).toEqual(['AI の費用(定価換算の目安)', '採用率(LLM の判定)', 'AI の変更の残存(VCS の記録。まとまり)', '経過(稼働時間帯)']);
+    // 申告が片方だけのタスク(Q-6 は推定人手工数が読めない値)は「申告なし」と、比の「—」と理由
+    await page.goto(fileUrl(join(out, 'tasks', row('Q-6').page!)));
+    expect(await page.getByTestId('task-summary-reported-human').innerText()).toBe('申告なし');
+    expect(await page.getByTestId('task-summary-reported-ratio').innerText()).toBe('—');
+    expect(await page.getByTestId('task-summary-reported-why').innerText()).toBe('2 つの申告がそろうと出ます');
+    expect(await page.getByTestId('task-summary-ratio').innerText()).toBe('—');
+    expect(await page.getByTestId('task-summary-ratio-why').innerText()).toBe(taskRatioWhyText(row('Q-6'), EFFORT_RATIO_MIN_SESSIONS));
   });
 
   it('i. 前の版(23)の埋め込みでは、申告の欄を出さない', async () => {
@@ -468,6 +513,15 @@ describe('タスクのタブとタスクの詳細ページ', () => {
       await narrow.goto(fileUrl(join(out, 'atlas.html')) + '#tab=tasks');
       await narrow.locator('[data-tab-panel="tasks"]:not([hidden])').waitFor();
       expect(await over()).toBe(false);
+      // 概況の「効いているか」の 2 × 2 も、390px では時間を縦に積み、はみ出さない
+      await narrow.goto(fileUrl(join(out, 'atlas.html')));
+      await narrow.getByTestId('effect').waitFor();
+      expect(await over()).toBe(false);
+      const card = (await narrow.locator('#effect .card').boundingBox())!;
+      for (const id of ['effect-time-reported-human', 'effect-time-human', 'effect-time-reported-actual', 'effect-time-ai']) {
+        const b = (await narrow.getByTestId(id).boundingBox())!;
+        expect(b.x + b.width, id).toBeLessThanOrEqual(card.x + card.width);
+      }
       await narrow.goto(fileUrl(join(out, 'tasks', row('Q-1').page!)));
       await narrow.getByTestId('task-page').waitFor();
       expect(await over()).toBe(false);

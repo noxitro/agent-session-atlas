@@ -5,7 +5,7 @@
 //! 上長が個人の評価に使わないよう、人の名前は出さない(タスクの表の人数の列と同じく、数だけ)。
 //! LLM の判定(採用・直し・合わなかった点)と AI の変更の残存(VCS の記録)は、別々の欄と列に置き、1 つの点数にしない。
 
-use crate::effort_ratio::{hours_range_text, hours_text, plain_ratio_text, ratio_text, SHORT_ACTIVE_TEXT};
+use crate::effort_ratio::{hours_range_text, hours_text, plain_ratio_text, ratio_text, EFFECT_ESTIMATE_NOTE, EFFECT_RATIO_LABEL_QUALIFIED, EFFECT_REPORTED_RATIO_LABEL, EFFECT_TIME_LABELS, SHORT_ACTIVE_TEXT};
 use crate::filter::encode_uri_component;
 use crate::format::{date_time_n, duration, int_n, percent};
 use crate::html::esc;
@@ -139,14 +139,6 @@ pub fn task_range(t: &TaskRow, sessions: &[TaskPageSession<'_>]) -> Option<(f64,
         high += hi / k;
     }
     (n > 0 && (h - t.human_hours).abs() <= 1e-6 * t.human_hours.abs().max(1.0)).then_some((low, high))
-}
-
-fn metric(testid: &str, k: &str, v: &str, off: bool, note: &str) -> String {
-    format!(
-        "<div class=\"metric\" data-testid=\"task-metric-{testid}\"><span class=\"k\">{k}</span><span class=\"v{}\">{v}</span>{}</div>",
-        if off { " off" } else { "" },
-        if note.is_empty() { String::new() } else { format!("<span class=\"n\">{note}</span>") }
-    )
 }
 
 /// 依頼の扱い(LLM の判定)の短い言葉(流れの印。全文は title)
@@ -363,20 +355,143 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
     ]
     .join("");
 
-    // 要約のカード(タスクのタブの表と同じ値)
-    let human = if t.sessions == 0 || t.judged_sessions == t.low_confidence_sessions {
-        missing(if t.judged_sessions == 0 { "未判定" } else { "—" })
+    // 要約(タスクのタブの表と同じ値。数え直さない)。形は概況の「効いているか」とタスクのタブの要約(画面の EffectHours.svelte)と同じ:
+    // 左に主役の時間の組(申告があれば 2 × 2。上の段が人手: 申告 | LLM の推定、下の段が AI: 申告 | 記録)と、その下の共通の 1 行と比の 2 行、
+    // 右(狭い幅では下)に費用・採用率・残存・経過の小さな欄。棒の物差しは、申告の組と、LLM の推定と記録の組で別に取る(母集団が違うため)
+    let [l_rep_human, l_human, l_rep_actual, l_ai] = EFFECT_TIME_LABELS;
+    let human_on = t.sessions > 0 && t.judged_sessions > t.low_confidence_sessions;
+    let human_off = if t.judged_sessions == 0 { "未判定" } else { "—" };
+    let ai_h = t.ai_active_ms / 3_600_000.0;
+    let range = if human_on { task_range(t, &o.sessions) } else { None };
+    let pct = |v: f64, m: f64| -> f64 { (v / m * 100.0).clamp(0.0, 100.0) };
+    // 棒の幅。0 より大きい値は、物差しに比べて小さくても 2px は描く(画面と同じ)
+    let bar_w = |v: f64, m: f64| -> String { if v > 0.0 { format!("max(2px, {}%)", atlas_core::js::num_to_string(pct(v, m))) } else { "0".into() } };
+    let scale = if human_on { range.map_or(0.0, |r| r.1).max(t.human_hours).max(ai_h) } else { 0.0 };
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    // 値を数と単位に分ける(単位は 1 段小さい字で、数を主役の大きさにする)
+    let big = |text: &str| -> String {
+        let mut out = String::new();
+        let mut cur = String::new();
+        let mut cur_num: Option<bool> = None;
+        for ch in text.chars() {
+            let num = ch.is_ascii_digit() || ch == ',' || ch == '.';
+            if cur_num.is_some_and(|n| n != num) {
+                out.push_str(&format!("<span class=\"{}\">{}</span>", if cur_num == Some(true) { "num" } else { "unit" }, esc(&cur)));
+                cur.clear();
+            }
+            cur_num = Some(num);
+            cur.push(ch);
+        }
+        if !cur.is_empty() {
+            out.push_str(&format!("<span class=\"{}\">{}</span>", if cur_num == Some(true) { "num" } else { "unit" }, esc(&cur)));
+        }
+        out
+    };
+    let time_cell = |testid: &str, key: &str, value: &str, off: bool, sub: &str, track: &str| -> String {
+        format!(
+            "<div class=\"time\" data-testid=\"task-summary-time-{testid}\"><span class=\"time-k\">{key}</span><span class=\"time-v{}\" data-testid=\"task-summary-{testid}\">{value}</span>{sub}{track}</div>",
+            if off { " off" } else { "" }
+        )
+    };
+    // 申告の時間(管理ツールの XML)。どのタスクにも申告が無ければ、2 つの時間だけ(このタスクに無ければ「申告なし」)
+    let rep = &t.reported;
+    let any_reported = v.summary.reported.with_estimate + v.summary.reported.with_actual > 0 || rep.estimate_hours.is_some() || rep.actual_hours.is_some();
+    let rep_scale = rep.estimate_hours.unwrap_or(0.0).max(rep.actual_hours.unwrap_or(0.0));
+    let rep_scale = if rep_scale > 0.0 { rep_scale } else { 1.0 };
+    let rep_cell = |testid: &str, key: &str, h: Option<f64>, sub: &str| -> String {
+        let key = format!("<span class=\"swatch dec\" aria-hidden=\"true\"></span>{}<span class=\"dec-tag\">申告</span>", esc(key));
+        match h {
+            Some(h) => time_cell(
+                testid,
+                &key,
+                &big(&hours_text(h)),
+                false,
+                &format!("<span class=\"time-sub\">{}</span>", esc(sub)),
+                &format!("<span class=\"track\" aria-hidden=\"true\"><span class=\"bar dec\" style=\"width:{}\"></span></span>", bar_w(h, rep_scale)),
+            ),
+            None => time_cell(testid, &key, "申告なし", true, &format!("<span class=\"time-sub off\">{}</span>", esc(sub)), ""),
+        }
+    };
+    let mut cells: Vec<String> = Vec::new();
+    if any_reported {
+        cells.push(rep_cell("reported-human", l_rep_human, rep.estimate_hours, "管理ツールの推定人手工数"));
+    }
+    let human_key = format!("<span class=\"swatch est\" aria-hidden=\"true\"></span>{}<span class=\"est-tag\">推定</span>", esc(l_human));
+    cells.push(if human_on {
+        let sub = match range {
+            Some((l, h)) => format!("<span class=\"time-sub\" data-testid=\"task-human-range\">幅 {}</span>", esc(&hours_range_text(l, h))),
+            None => "<span class=\"time-sub off\">幅は出していません</span>".to_string(),
+        };
+        let whisker = range.map_or_else(String::new, |(l, h)| {
+            format!("<span class=\"whisker\" style=\"left:{}%;width:{}%\"></span>", atlas_core::js::num_to_string(pct(l, scale)), atlas_core::js::num_to_string(pct(h, scale) - pct(l, scale)))
+        });
+        time_cell(
+            "human",
+            &human_key,
+            &big(&hours_text(t.human_hours)),
+            false,
+            &sub,
+            &format!("<span class=\"track\" aria-hidden=\"true\"><span class=\"bar est\" style=\"width:{}\"></span>{whisker}</span>", bar_w(t.human_hours, scale)),
+        )
     } else {
-        esc(&hours_text(t.human_hours))
+        time_cell("human", &human_key, human_off, true, "", "")
+    });
+    if any_reported {
+        cells.push(rep_cell("reported-actual", l_rep_actual, rep.actual_hours, "管理ツールの実稼働時間"));
+    }
+    let ai_key = format!("<span class=\"swatch rec-ai\" aria-hidden=\"true\"></span>{}", esc(l_ai));
+    cells.push(if t.sessions == 0 {
+        time_cell("ai", &ai_key, "—", true, "", "")
+    } else {
+        let track = if human_on { format!("<span class=\"track\" aria-hidden=\"true\"><span class=\"bar rec\" style=\"width:{}\"></span></span>", bar_w(ai_h, scale)) } else { String::new() };
+        time_cell("ai", &ai_key, &big(&hours_text(ai_h)), false, "", &track)
+    });
+    // 時間の組に共通の 1 行: 何の合計か(紐づいたセッション・判定・等分)と、推定であること
+    let times_of = format!(
+        "<p class=\"times-of\" data-testid=\"task-summary-times-of\">{}紐づいた {} セッション(LLM の推定は判定 {} セッション{})の合計で、いくつかのタスクに紐づいたセッションは等分(集計したときの値)。{}</p>",
+        if any_reported { "「推定」と「記録」は、" } else { "" },
+        int_u(t.sessions),
+        int_u(t.judged_sessions),
+        if t.low_confidence_sessions > 0 { format!("。確信度の低い {} は除く", int_u(t.low_confidence_sessions)) } else { String::new() },
+        if human_on { format!("{EFFECT_ESTIMATE_NOTE}。") } else { String::new() },
+    );
+    // 比の行: 申告どうし(「約」を付けない)と、LLM の推定 ÷ AI の実働(記録)。出せないときは「—」と理由
+    let reported_ratio = if any_reported {
+        format!(
+            "<p class=\"ratio\" data-testid=\"task-summary-reported-ratio-line\"><span class=\"ratio-k\">{}</span><span class=\"ratio-v\"><strong data-testid=\"task-summary-reported-ratio\">{}</strong></span>{}</p>",
+            esc(EFFECT_REPORTED_RATIO_LABEL),
+            esc(&plain_ratio_text(rep.ratio)),
+            match rep.saved_hours {
+                Some(s) => format!("<span class=\"ratio-saved\">浮いた時間(申告)<strong data-testid=\"task-reported-saved\">{}</strong></span>", esc(&saved_hours_text(s))),
+                None => "<span class=\"ratio-why\" data-testid=\"task-summary-reported-why\">2 つの申告がそろうと出ます</span>".into(),
+            }
+        )
+    } else {
+        String::new()
     };
-    let ratio_v = match t.effect.ratio {
-        Some(r) => esc(&ratio_text(Some(r))),
-        None => "—".into(),
-    };
-    let ratio_n = match t.effect.ratio {
+    let ratio_tail = match t.effect.ratio {
         Some(_) if t.effect.short_active => format!("<span class=\"warn-mark\" data-testid=\"task-ratio-short\">{WARN}<span><span class=\"sr-only\">注意: </span>{}</span></span>", esc(SHORT_ACTIVE_TEXT)),
-        Some(_) => format!("推定と実働の記録がある {} セッションのタスクの値どうし", int_u(t.effect.ratio_sessions)),
-        None => esc(&ratio_why_text(t)),
+        Some(_) => String::new(),
+        None => format!("<span class=\"ratio-why\" data-testid=\"task-summary-ratio-why\">{}</span>", esc(&ratio_why_text(t))),
+    };
+    let llm_ratio = format!(
+        "<p class=\"ratio\" data-testid=\"task-summary-ratio-line\"><a class=\"ratio-k\" href=\"../glossary.html#human-vs-ai\">{}</a><span class=\"ratio-v\"><strong data-testid=\"task-summary-ratio\">{}</strong></span>{ratio_tail}</p>",
+        esc(EFFECT_RATIO_LABEL_QUALIFIED),
+        esc(&ratio_text(t.effect.ratio)),
+    );
+    let hero = format!(
+        "<div class=\"eff-hero\"><div class=\"times{}\" data-testid=\"task-summary-times\">{}</div>{times_of}{reported_ratio}{llm_ratio}</div>",
+        if any_reported { " four" } else { "" },
+        cells.join("")
+    );
+
+    // 右の列: 費用・経過、その下に上の線で区切って採用率(LLM の判定)と残存(VCS の記録)。別々の名前の欄で、1 つの点数にしない
+    let fact = |testid: &str, k: &str, v: &str, off: bool, note: &str| -> String {
+        format!(
+            "<div class=\"fact\" data-testid=\"task-metric-{testid}\"><span class=\"fk\">{k}</span><span class=\"fv{}\">{v}</span>{}</div>",
+            if off { " off" } else { "" },
+            if note.is_empty() { String::new() } else { format!("<span class=\"fn\">{note}</span>") }
+        )
     };
     let c = &t.effect.cost;
     let cost_n = format!(
@@ -386,7 +501,7 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
         if c.with_aiu > 0 && c.with_aiu < c.sessions { format!("。<span class=\"warn-mark\" data-testid=\"task-cost-partial\">{WARN}<span><span class=\"sr-only\">注意: </span>実際より少なく出ます</span></span>") } else { String::new() }
     );
     let (adopt_v, adopt_n) = match &t.verdicts {
-        None => (missing("—"), if o.verdicts { "依頼ごとの判定がありません".to_string() } else { "依頼ごとの判定(LLM)をすると出ます".to_string() }),
+        None => ("—".to_string(), if o.verdicts { "依頼ごとの判定がありません".to_string() } else { "依頼ごとの判定(LLM)をすると出ます".to_string() }),
         Some(vd) => (
             vd.adopt_rate.map_or_else(|| "—".to_string(), |r| esc(&percent(r, 1.0))),
             if vd.adopt_rate.is_some() {
@@ -396,52 +511,15 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
             },
         ),
     };
-    // 申告の時間(管理ツールの XML)。どのタスクにも申告が無ければ、欄を出さない(このタスクに無ければ「申告なし」)
-    let rep = &t.reported;
-    let any_reported = v.summary.reported.with_estimate + v.summary.reported.with_actual > 0 || rep.estimate_hours.is_some() || rep.actual_hours.is_some();
-    let rep_hours = |h: Option<f64>| h.map_or_else(|| missing("申告なし"), |h| esc(&hours_text(h)));
-    let reported_card = |testid: &str, k: &str, h: Option<f64>, note: &str| metric(testid, &format!("{k}<span class=\"dec-tag\">申告</span>"), &rep_hours(h), h.is_none(), note);
-    let mut cards: Vec<String> = Vec::new();
-    if any_reported {
-        cards.push(reported_card("reported-human", "人手でやった場合(申告)", rep.estimate_hours, "管理ツールの推定人手工数"));
-    }
-    cards.extend([
-        metric(
-            "human",
-            "人手でやった場合(LLM の推定)<span class=\"est-tag\">推定</span>",
-            &human,
-            t.judged_sessions == t.low_confidence_sessions || t.sessions == 0,
-            &format!(
-                "{}判定 {} / {} セッション{}・共有は等分",
-                match task_range(t, &o.sessions) {
-                    Some((l, h)) if t.judged_sessions > t.low_confidence_sessions => format!("<span data-testid=\"task-human-range\">幅 {}</span>・", esc(&hours_range_text(l, h))),
-                    _ => String::new(),
-                },
-                int_u(t.judged_sessions),
-                int_u(t.sessions),
-                if t.low_confidence_sessions > 0 { format!("・確度が低い {}", int_u(t.low_confidence_sessions)) } else { String::new() }
-            ),
-        ),
-    ]);
-    if any_reported {
-        cards.push(reported_card("reported-actual", "AI を使って終えるまで(申告)", rep.actual_hours, "管理ツールの実稼働時間"));
-    }
-    cards.push(metric("ai", "AI が動いた時間(記録)", &if t.sessions == 0 { missing("—") } else { esc(&hours_text(t.ai_active_ms / 3_600_000.0)) }, t.sessions == 0, "紐づいたセッションの実働の合計・共有は等分"));
-    if any_reported {
-        let note = match rep.saved_hours {
-            Some(s) => format!("浮いた時間(申告)<span data-testid=\"task-reported-saved\">{}</span>", esc(&saved_hours_text(s))),
-            None => "2 つの申告がそろうと出ます".into(),
-        };
-        cards.push(metric("reported-ratio", "推定人手工数(申告)÷ 実稼働時間(申告)", &esc(&plain_ratio_text(rep.ratio)), rep.ratio.is_none(), &note));
-    }
-    cards.extend([
-        metric("ratio", "<a href=\"../glossary.html#human-vs-ai\">推定人手工数(LLM の推定)÷ AI の実働(記録)</a>", &ratio_v, t.effect.ratio.is_none(), &ratio_n),
-        metric("cost", "<a href=\"../glossary.html#ai-cost\">AI の費用(定価換算の目安)</a>", &if c.usd.is_some() { esc(&usd_text(c.usd)) } else { missing("記録なし") }, c.usd.is_none(), &cost_n),
-        metric("adopt", "採用率(LLM の判定)", &adopt_v, t.verdicts.as_ref().is_none_or(|v| v.adopt_rate.is_none()), &esc(&adopt_n)),
-    ]);
+    let facts_top = [
+        fact("cost", "<a href=\"../glossary.html#ai-cost\">AI の費用(定価換算の目安)</a>", &if c.usd.is_some() { esc(&usd_text(c.usd)) } else { "記録なし".into() }, c.usd.is_none(), &cost_n),
+        fact("adopt", "採用率(LLM の判定)", &adopt_v, t.verdicts.as_ref().is_none_or(|v| v.adopt_rate.is_none()), &esc(&adopt_n)),
+    ]
+    .join("");
+    let mut facts_sep: Vec<String> = Vec::new();
     if o.retention {
         let k = &t.effect.kept;
-        cards.push(metric(
+        facts_sep.push(fact(
             "kept",
             "AI の変更の残存(VCS の記録。まとまり)",
             &k.rate.map_or_else(|| "—".to_string(), |r| esc(&percent(r, 1.0))),
@@ -450,14 +528,18 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
         ));
     }
     // 経過(稼働時間帯): タイムスタンプと稼働時間帯から数えた経過。申告の実稼働時間とは別物なので名前で分け、申告があるときは参考に下げる
-    cards.push(metric(
+    facts_sep.push(fact(
         "work",
         "経過(稼働時間帯)",
-        &t.work_ms.map_or_else(|| missing("—"), |ms| esc(&hours_text(ms / 3_600_000.0))),
+        &t.work_ms.map_or_else(|| "—".to_string(), |ms| esc(&hours_text(ms / 3_600_000.0))),
         t.work_ms.is_none(),
         if rep.actual_hours.is_some() { "参考。待ち・並行を含む経過(主は申告の実稼働時間)" } else { "待ち・並行を含む経過。比に入れません" },
     ));
-    let summary = format!("<div class=\"metrics-wrap\"><div class=\"metrics\" data-testid=\"task-metrics\">{}</div></div>", cards.join(""));
+    let summary = format!(
+        "<div class=\"eff\" data-testid=\"task-summary\" data-reported=\"{}\"><div class=\"eff-main\">{hero}<div class=\"eff-right\"><div class=\"facts\">{facts_top}</div><div class=\"facts sep\">{}</div></div></div></div>",
+        if any_reported { "on" } else { "off" },
+        facts_sep.join("")
+    );
     let reported_more = if any_reported {
         format!(
             "<p>「申告」の札の値は、作業者が管理ツールに入れた時間です(記録でも LLM の推定でもありません)。「人手でやった場合(申告)」は推定人手工数、「AI を使って終えるまで(申告)」は実稼働時間で、比と浮いた時間は申告どうしで出します。LLM の推定や記録と 1 つの点数にはしません。タスクのタブの合計は、2 つの申告がそろった完了タスクだけで数えます{}。</p>",
@@ -469,8 +551,9 @@ pub fn render_task_html(o: &TaskPageOptions<'_>) -> String {
     } else {
         String::new()
     };
+    let ratio_base = if t.effect.ratio.is_some() { format!("このタスクの比は、推定と実働の記録がある {} セッションのタスクの値どうしです。", int_u(t.effect.ratio_sessions)) } else { String::new() };
     let summary_more = format!(
-        "<p>「人手でやった場合(LLM の推定)」は紐づいたセッションの推定人手工数の合計、「AI が動いた時間(記録)」は同じセッションの実働の合計で、いくつかのタスクに紐づいたセッションはタスクの数で等分しています。比(推定人手工数(LLM の推定)÷ AI の実働(記録))は概況の「効いているか」のタスク単位と同じ物差しで、比べられる完了タスクで、紐づいたセッションのすべてに実働の記録があり、推定と実働の記録の両方があるセッションが下限以上のときだけ出します。AI の実働が分・秒で書くほど短いときは、比に注意を添えます(倍率として読まないでください)。</p>{reported_more}<p>費用の目安は AIU の記録を 1 AIU = $0.01 で換算した定価の目安で、請求額ではありません。採用率は依頼ごとの LLM の判定、AI の変更の残存は VCS の記録で、別の数え方です(1 つの点数にしません)。経過(稼働時間帯)は、紐づいた最初のセッションの開始から完了の確認までのうち稼働時間帯に入る時間で、待ちやほかの作業を含むので、比には入れていません。</p>"
+        "<p>「人手でやった場合(LLM の推定)」は紐づいたセッションの推定人手工数の合計、「AI が動いた時間(記録)」は同じセッションの実働の合計で、いくつかのタスクに紐づいたセッションはタスクの数で等分しています。比(推定人手工数(LLM の推定)÷ AI の実働(記録))は概況の「効いているか」のタスク単位と同じ物差しで、比べられる完了タスクで、紐づいたセッションのすべてに実働の記録があり、推定と実働の記録の両方があるセッションが下限以上のときだけ出します。AI の実働が分・秒で書くほど短いときは、比に注意を添えます(倍率として読まないでください)。{ratio_base}値の下の細い棒は、LLM の推定と記録の組で同じ物差しです(申告の組は別の物差し)。</p>{reported_more}<p>費用の目安は AIU の記録を 1 AIU = $0.01 で換算した定価の目安で、請求額ではありません。採用率は依頼ごとの LLM の判定、AI の変更の残存は VCS の記録で、別の数え方です(1 つの点数にしません)。経過(稼働時間帯)は、紐づいた最初のセッションの開始から完了の確認までのうち稼働時間帯に入る時間で、待ちやほかの作業を含むので、比には入れていません。</p>"
     );
 
     // 着手から完了までの流れ
@@ -963,21 +1046,23 @@ mod tests {
             render_task_html(&TaskPageOptions { css: "", code: "c", generated_at: "2026-11-30T00:00:00.000Z", view: &view, task: &view.items[0], sessions: vec![TaskPageSession { record: &r, summary: &summary, verdicts: None, counted_k: 1, name: "s1".into(), judgment: None }], retention: false, verdicts: false })
         };
         let html = html_of(crate::tasks::metrics::TaskInfo { estimate_hours: Some(6.0), actual_hours: Some(2.0), ..info("T") });
-        for k in ["reported-human", "reported-actual", "reported-ratio"] {
-            assert!(html.contains(&format!("data-testid=\"task-metric-{k}\"")), "{k}");
-        }
+        // 申告があれば、時間の組は 2 × 2(人手: 申告 | LLM の推定、AI: 申告 | 記録)。画面の EffectHours と同じ並びと札
+        assert!(html.contains("<div class=\"times four\" data-testid=\"task-summary-times\">"), "{html}");
+        let order: Vec<usize> = ["task-summary-time-reported-human", "task-summary-time-human", "task-summary-time-reported-actual", "task-summary-time-ai"].iter().map(|k| html.find(&format!("data-testid=\"{k}\"")).unwrap_or_else(|| panic!("{k}"))).collect();
+        assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
         assert!(html.contains("人手でやった場合(申告)<span class=\"dec-tag\">申告</span>"));
+        assert!(html.contains("<span class=\"bar dec\""));
         assert!(html.contains("推定人手工数(申告)÷ 実稼働時間(申告)"));
-        assert!(html.contains(&format!("<span class=\"v\">3{}倍</span>", crate::effort_ratio::NB)), "{html}");
-        assert!(html.contains("浮いた時間(申告)<span data-testid=\"task-reported-saved\">4 時間</span>"), "{html}");
+        assert!(html.contains(&format!("<strong data-testid=\"task-summary-reported-ratio\">3{}倍</strong>", crate::effort_ratio::NB)), "{html}");
+        assert!(html.contains("浮いた時間(申告)<strong data-testid=\"task-reported-saved\">4 時間</strong>"), "{html}");
         assert!(html.contains("推定人手工数(LLM の推定)÷ AI の実働(記録)"));
         assert!(html.contains("経過(稼働時間帯)") && !html.contains("着手から完了まで(稼働時間)"));
         // 片方だけ
         let html = html_of(crate::tasks::metrics::TaskInfo { estimate_hours: Some(6.0), ..info("T") });
         assert!(html.contains("申告なし") && html.contains("2 つの申告がそろうと出ます"), "{html}");
-        // どれにも無ければ欄を出さない
+        // どれにも無ければ 2 つの時間だけ(申告の欄を出さない)
         let html = html_of(info("T"));
-        assert!(!html.contains("task-metric-reported") && !html.contains("dec-tag"));
+        assert!(!html.contains("task-summary-time-reported") && !html.contains("dec-tag") && html.contains("<div class=\"times\" data-testid=\"task-summary-times\">"));
     }
 
     /// 費用と残存の補足は、画面の表(lib/tasks.ts の taskCostScopeText・taskKeptScopeText。packages/report/test/task-tab.test.ts)と同じ文

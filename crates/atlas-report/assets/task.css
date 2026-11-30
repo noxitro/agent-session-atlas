@@ -1,11 +1,63 @@
 /* タスクの詳細ページ(task_page.rs)。詳細ページの detail.css の後に置き、流れの節の部品だけを足す */
 .title .back{margin:10px 0 0;font-size:.8125rem}
 .title .back a{display:inline-flex;align-items:center;min-height:24px}
-/* 指標の補足の注意(印 + 言葉 + warn の色。概況の主役の枠と同じ形) */
-.metric .warn-mark{display:inline-flex;align-items:baseline;gap:4px;color:var(--warn)}
-.metric .warn-mark .icon{align-self:center;flex:none}
-.metric>.k a{color:inherit;text-decoration-color:var(--rule-strong)}
-.metric>.k a:hover{color:var(--accent)}
+/* 要約: 概況の「効いているか」とタスクのタブの要約(画面の EffectHours.svelte・Effect.svelte)と同じ形の面 1 枚。
+   面の幅 700px 以上で左に時間の組と比の行、右に小さな欄(7 : 5。タスクのタブの要約と同じ割合)。狭い幅は縦に積む */
+.eff{container-type:inline-size;margin-bottom:var(--gap-grid);padding:16px 24px 12px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-card)}
+.eff-main{display:grid;grid-template-columns:minmax(0,1fr);gap:16px 32px}
+.eff-hero{container-type:inline-size;min-width:0}
+.eff-right{min-width:0;display:flex;flex-direction:column;gap:8px;container-type:inline-size;border-top:1px solid var(--rule);padding-top:12px}
+@container (min-width:700px){.eff-main{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}.eff-right{border-top:0;padding-top:0}}
+@media (max-width:720px){.eff{padding:16px 16px 12px}}
+/* 時間の組: 各列は 項目名・値・幅(申告は出所)・細い棒 の 4 段で、横に並べたときは段をそろえる(subgrid)。申告があれば 2 × 2 */
+.eff .times{display:grid;grid-template-columns:minmax(0,1fr);gap:2px 24px}
+.eff .time{display:grid;grid-template-rows:subgrid;grid-row:span 4;min-width:0}
+.eff .time+.time{margin-top:12px}
+@container (min-width:340px){.eff .times{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.eff .time+.time{margin-top:0}.eff .times.four .time:nth-child(n+3){margin-top:12px}.eff .time-v .num{font-size:min(var(--fs-hero),12.5cqi)}}
+.eff .time-k{align-self:end;font-size:var(--fs-note);color:var(--ink-2)}
+/* 主役の大きさの字(このページで 1 組だけ)。数を主役の大きさに、単位を 1 段小さく */
+.eff .time-v{display:block;font-weight:600;line-height:1.1;white-space:nowrap}
+.eff .time-v .num{font-size:min(var(--fs-hero),20cqi);letter-spacing:-.02em}
+.eff .time-v .unit{font-size:var(--fs-field);letter-spacing:0}
+/* 値の無いときの「—」「未判定」「申告なし」は主役の大きさにしない */
+.eff .time-v.off{font-size:var(--fs-metric);color:var(--ink-3);line-height:1.25}
+.eff .time-sub{grid-row:3;font-size:var(--fs-table);font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.eff .time-sub.off{font-size:var(--fs-note);font-weight:400;color:var(--ink-3)}
+.eff .track{grid-row:4;position:relative;display:block;height:8px;margin-top:6px}
+/* 棒の根元は直角、値の側の端だけ角を丸める。記録 = 濃い塗り、推定 = 淡い塗りと線と幅のひげ、申告 = 塗らない薄墨の 2px の枠 */
+.eff .bar{position:absolute;left:0;top:0;bottom:0;border-radius:0 var(--r-bar) var(--r-bar) 0}
+.eff .bar.rec{background:var(--s1)}
+.eff .bar.est{background:var(--est-wash);border:1px solid var(--s2);border-left:0}
+.eff .bar.dec{background:var(--surface);border:2px solid var(--ink-2);border-left:0}
+.eff .whisker{position:absolute;top:50%;height:12px;transform:translateY(-50%);border-left:1.5px solid var(--s2);border-right:1.5px solid var(--s2)}
+.eff .whisker::before{content:'';position:absolute;left:0;right:0;top:50%;border-top:1.5px solid var(--s2);transform:translateY(-50%)}
+/* 時間の組に共通の 1 行と、比の小さな行(上の 1px の線で区切る) */
+.eff .times-of{margin:10px 0 0;font-size:var(--fs-note);color:var(--ink-2);max-width:60ch}
+.eff .ratio{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;margin:10px 0 0;padding-top:6px;border-top:1px solid var(--rule);max-width:60ch;font-size:var(--fs-table)}
+.eff .ratio+.ratio{margin-top:4px}
+.eff .ratio-k{display:inline-flex;align-items:center;min-height:24px;color:var(--ink-2);text-decoration-color:var(--rule-strong)}
+.eff a.ratio-k:hover{color:var(--accent)}
+.eff .ratio-v{white-space:nowrap}
+.eff .ratio-v strong{font-size:var(--fs-body);font-weight:600;color:var(--ink)}
+.eff .ratio-why,.eff .ratio-saved{color:var(--ink-2);font-size:var(--fs-note)}
+.eff .ratio-saved strong{margin-left:6px;font-weight:600;color:var(--ink)}
+/* 右の小さな欄(費用・採用率・残存・経過)。欄の間は縦の 1px の線(カードを入れ子にしない)。置き場の幅に応じて 1〜2 列 */
+.eff .facts{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));margin:0 0 0 -14px;overflow:clip}
+.eff .facts.sep::before{content:'';position:absolute;top:0;left:14px;right:0;border-top:1px solid var(--rule)}
+.eff .fact{display:flex;flex-direction:column;gap:1px;min-width:0;padding:0 14px 4px;border-left:1px solid var(--rule);margin-left:-1px}
+.eff .facts.sep .fact{padding-top:8px}
+.eff .fk{display:inline-flex;align-items:center;min-height:20px;font-size:var(--fs-note);color:var(--ink-2)}
+.eff .fk a{display:inline-flex;align-items:center;min-height:24px;color:inherit;text-decoration-color:var(--rule-strong)}
+.eff .fk a:hover{color:var(--accent)}
+.eff .fv{font-size:1.125rem;font-weight:600;line-height:1.3}
+.eff .fv.off{color:var(--ink-3)}
+.eff .fn{font-size:var(--fs-note);color:var(--ink-3);overflow-wrap:anywhere}
+@container (max-width:26em){.eff .facts{margin-left:0}.eff .facts.sep::before{left:0}.eff .fact{margin-left:0;padding-left:0;border-left:0;border-top:1px solid var(--rule);padding-top:6px}.eff .fact:first-child{border-top:0;padding-top:0}.eff .facts.sep .fact:first-child{padding-top:8px}}
+/* 注意(記録が一部だけ・AI の実働が短い)。印 + 言葉 + warn の色(概況の主役の枠と同じ形) */
+.eff .warn-mark{display:inline-flex;align-items:baseline;gap:4px;color:var(--warn)}
+.eff .ratio .warn-mark{font-size:var(--fs-note)}
+.eff .warn-mark .icon{align-self:center;flex:none}
+@media (forced-colors:active){.eff .bar,.eff .whisker{forced-color-adjust:none}.eff .bar.rec{background:CanvasText}.eff .bar.est{background:Canvas;border:1px dashed CanvasText}.eff .bar.dec{background:Canvas;border:2px solid CanvasText}.eff .whisker,.eff .whisker::before{border-color:CanvasText}}
 /* 着手から完了までの流れ: セッションごとに 1 枚の面。見出しの行(名前・数え方・開始と実働)、要所の 1 行、依頼ごとの印の並び */
 .flow{display:flex;flex-direction:column;gap:var(--gap-grid);margin:0;padding:0;list-style:none}
 .flow-s{padding:12px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-card);min-width:0}
