@@ -56,7 +56,6 @@
     <p class="note">依頼ごとの記録がありません。</p>
   {:else}
     <h3 class="sub" id="phase-table-h">工程別</h3>
-    <p class="note">列の意味は表のすぐ下の「表の読み方」にあります。</p>
     <div class="table-scroll">
       <table class="ledger small" data-testid="phase-table" aria-labelledby="phase-table-h">
         <thead>
@@ -78,7 +77,8 @@
         <tbody>
           {#each rows as r (r.key)}
             <tr>
-              <th scope="row"><span class="name">{r.label}</span><span class="part">{r.note}</span></th>
+              <!-- 工程の決め方の短い説明は title と読み上げに(全文は「表の読み方」) -->
+              <th scope="row" title={r.note}><span class="name">{r.label}</span><span class="sr-only">、{r.note}</span></th>
               <td class="num">{int(r.b.turns)}<span class="part"><span class="sr-only">、</span>{percent(r.b.turns, agg.turns)}</span></td>
               <td class="num">{duration(r.b.activeMs, '—')}</td>
               <td class="num">{aiu(r.b)}</td>
@@ -175,12 +175,9 @@
     font-weight: normal;
     color: var(--ink-3);
   }
-  th .part {
-    color: var(--ink-2);
-  }
-  /* 工程の名前と説明の列。狭い幅で数値の列に押されて 1〜2 文字ずつ折り返さないよう幅を確保する(表は横にスクロールする) */
+  /* 工程の名前の列(説明は title)。狭い幅で数値の列に押されて折り返さないよう幅を確保する(表は横にスクロールする) */
   tbody th[scope='row'] {
-    min-width: 11em;
+    min-width: 6em;
   }
   .zero {
     color: var(--ink-3);

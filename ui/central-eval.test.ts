@@ -291,7 +291,10 @@ describe('集計する人が見る列と行', () => {
     expect(await cell('retention-unattributable', 1).innerText()).toBe('2');
     expect(await cell('retention-unattributable-too_recent', 1).innerText()).toBe('1');
     expect(await cell('retention-unattributable-outside_repo', 1).innerText()).toBe('1');
-    expect(await section.locator('[data-testid="compare-table"] tr[data-key="retention-kept"] .how').innerText()).toContain('単位はまとまり');
+    // 行の数え方は見出しの説明と「読み方」に。残存の割合の単位は本文の行の見出しの下に残す
+    expect(await section.locator('[data-testid="compare-table"] tr[data-key="retention-kept"] th .part').innerText()).toBe('単位はまとまり');
+    expect(await section.locator('[data-testid="compare-table"] tr[data-key="retention-kept"] th').getAttribute('title')).toContain('単位はまとまり');
+    expect(await section.getByTestId('compare-how').textContent()).toContain('単位はまとまり');
     // A と B で版が違う、の文は出さない(A の側の中で混ざっているので、そちらの文)
     expect(await section.getByTestId('compare-retention-differ').count()).toBe(0);
     await page.setViewportSize({ width: 390, height: 900 });
@@ -350,7 +353,8 @@ describe('集計する人が見る列と行', () => {
     const row = (key: string) => section.locator(`[data-testid="compare-table"] tr[data-key="${key}"]`);
     const cell = (key: string, col: number) => row(key).locator('td').nth(col);
     await row('retention-baseline-observed').waitFor({ state: 'visible' });
-    expect(await row('retention-baseline-observed').locator('th').innerText()).toBe('開始時の基準: 記録(母集団)');
+    // 行の見出しの見える字は名前だけ(数え方は title と読み上げ)
+    expect(await row('retention-baseline-observed').locator('th').evaluate((e) => e.firstChild?.textContent)).toBe('開始時の基準: 記録(母集団)');
     // 母集団の数を A と B に同じ数で並べ、差は出さない
     for (const k of ['retention-baseline-observed', 'retention-baseline-estimated', 'retention-mode-worktree', 'retention-mode-fixed', 'retention-unattributable', 'retention-unattributable-too_recent']) {
       expect(await cell(k, 0).innerText(), k).toBe(await cell(k, 1).innerText());
@@ -386,7 +390,8 @@ describe('集計する人が見る列と行', () => {
     expect((await t.locator('tfoot td').nth(5).innerText()).split('\n')[0]).toMatch(/%$/);
     // 質問の依頼が無いので、役に立った率はどの行も —
     expect(await t.locator('tfoot td').nth(9).innerText()).toBe('—');
-    expect(await page.locator('#phases').innerText()).toContain('分母が 5 件に届かない割合は、人別の表・タスクの表と同じく「—」にします');
+    // 割合の定義と下限は、表の上の「読み方」に(閉じた中身は innerText に入らないので textContent で読む)
+    expect(await page.getByTestId('verdicts-explain').textContent()).toContain('分母が 5 件に届かない割合は、人別の表・タスクの表と同じく「—」にします');
   });
 
   it('i. 確信度の低い判定は割合に入れず件数を出す。合わなかった点は工程ごとの割合と分母を並べ、モデルの表も同じ定義の列名にする', async () => {
@@ -412,25 +417,25 @@ describe('集計する人が見る列と行', () => {
     /** セルの行(読み上げ用の区切り「、」は除く) */
     const lines = async (l: ReturnType<Page['locator']>): Promise<string[]> => (await l.innerText()).split('\n').filter((x) => x !== '、');
     expect(await lines(foot.nth(5))).toEqual(['50%', `${sessions} / ${sessions * 2}`]);
-    expect(await page.getByTestId('verdicts-low').innerText()).toBe(`${sessions * 2} 件`);
+    expect(await page.getByTestId('verdicts-low').textContent()).toBe(`${sessions * 2} 件`);
     // 合わなかった点: 実装の列は、合わなかった点のある依頼(確信度の低いものを除く)に占める割合と件数。下の行が分母
     const mm = page.getByTestId('mismatch-table');
     expect(await mm.locator('thead th').allInnerTexts()).toEqual(['合わなかった点', '実装', '合計']);
     const defect = mm.locator('tbody tr', { has: page.getByRole('rowheader', { name: '誤り・不具合', exact: true }) }).locator('td');
     expect(await lines(defect.nth(0))).toEqual(['100%', `${sessions} 件`]);
     expect((await page.getByTestId('mismatch-base').locator('td').allInnerTexts())).toEqual([String(sessions), String(sessions)]);
-    const note = await page.getByTestId('mismatch-note').innerText();
+    const note = await page.getByTestId('mismatch-note').textContent();
     expect(note).toContain('合わなかった点のある依頼(中身・体裁の修正、不採用、的外れ)に占める種類ごとの割合');
     expect(note).toContain('確信度が 30% 以下の判定は入れていません');
     // 人別の表・信じてよいか・モデルの表にも、外した件数を出す
-    expect(await page.getByTestId('people-verdict-low').innerText()).toBe(`${sessions * 2} 件`);
+    expect(await page.getByTestId('people-verdict-low').textContent()).toBe(`${sessions * 2} 件`);
     expect(await page.getByTestId('trust-verdicts-low').innerText()).toContain(`${sessions * 2} 件`);
     const mv = page.getByTestId('model-value-table');
     const head = await mv.locator('thead th').allInnerTexts();
     expect(head).toContain('採用率');
     expect(head).toContain('役に立った率');
     expect(head).not.toContain('依頼の採用率');
-    expect(await page.getByTestId('model-value-low-verdicts').innerText()).toContain(`${sessions * 2} 件`);
+    expect(await page.getByTestId('model-value-low-verdicts').textContent()).toContain(`${sessions * 2} 件`);
   });
 
   it('i. 合わなかった点の割合は、分母が下限に届かない工程では件数だけ', async () => {
@@ -449,7 +454,7 @@ describe('集計する人が見る列と行', () => {
     await mm.waitFor({ state: 'visible' });
     const defect = mm.locator('tbody tr', { has: page.getByRole('rowheader', { name: '誤り・不具合', exact: true }) }).locator('td');
     expect(await defect.nth(0).innerText()).toBe('1 件');
-    expect((await page.getByTestId('mismatch-base').locator('td').first().innerText()).split('\n')).toEqual(['1', '割合なし']);
-    expect(await page.getByTestId('mismatch-note').innerText()).toContain('分母が 5 件に届かない列は、件数だけを出します');
+    expect((await page.getByTestId('mismatch-base').locator('td').first().innerText()).split('\n')).toEqual(['1', '件数不足']);
+    expect(await page.getByTestId('mismatch-note').textContent()).toContain('分母が 5 件に届かない列は、件数だけを出します');
   });
 });

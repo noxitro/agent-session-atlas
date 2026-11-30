@@ -5,6 +5,7 @@
   // 確信度の低い推定・合計に入れた推定全体の合計)と、推定人手工数の偏り(中央値・上位のセッションへの偏り)を置く(主役の枠からここへ移したもの)。
   // 良し悪しの色は付けない(下限に届かない・比を出していない・記録が一部だけ・推定が偏っているときだけ、注意の印と言葉と warn の色)。値はどれも上の節と同じ計算から
   import Icon from './Icon.svelte';
+  import Explain from './Explain.svelte';
   import { LOW_CONFIDENCE, type Aggregate } from '../../lib/aggregate.ts';
   import { dec, int, percent } from '../../lib/format.ts';
   import { COST_PARTIAL_TEXT, costPartial, perHourText } from '../../lib/cost.ts';
@@ -116,9 +117,14 @@
 {/snippet}
 
 <section class="section" id="trust" aria-labelledby="trust-h" data-testid="trust">
-  <div class="section-head">
+  <div class="section-head explained">
     <h2 id="trust-h">信じてよいか</h2>
-    <p>上の数字が、どれだけの記録と判定に支えられているかです。下限に届かないものには注意の印を付けます。</p>
+    <p>上の数字を支える記録と判定の件数です。下限に届かないものには注意の印を付けます。</p>
+    <Explain of="信じてよいか" testid="trust-explain">
+      <p>どの行も、上の 3 つの節(効いているか・どこで効くか・何が効くか)と同じ計算から出した件数です。良し悪しの色は付けず、下限に届かない・比を出していない・記録が一部だけ・推定が偏っているときだけ、注意の印と言葉を添えます。</p>
+      <p data-testid="trust-version-why">LLM の判定の版: 古い版の判定と、判定の後にセッションが続いたものは、次に「判定する…」で作る束に入ります。版の記録なしは前の版の atlas で取り込んだ判定で、判定し直しません(まだの工数や依頼だけを束に入れます)。</p>
+      <p>費用の換算の前提: 1 AIU = 1 AI クレジット($0.01)とみなした定価換算の目安で、プランに含まれる枠と割引は引いていません(<a href="glossary.html#ai-cost">用語の説明</a>)。</p>
+    </Explain>
   </div>
   <div class="table-scroll">
     <table class="ledger" data-testid="trust-table" aria-labelledby="trust-h">
@@ -174,7 +180,7 @@
           <th scope="row">LLM の判定の版</th>
           <td class="v">{#if versions.judged > 0}判定が 1 つでもある {int(versions.judged)} セッションのうち、今の版 <span data-testid="trust-version-current">{int(versions.current)}</span>・古い版 <span data-testid="trust-version-old">{int(versions.old)}</span>・版の記録なし <span data-testid="trust-version-none">{int(versions.none)}</span> セッション{:else}<span class="missing-value">未判定</span>{/if}</td>
           <td>
-            {#if versions.judged > 0}判定の後にセッションが続いたもの <span data-testid="trust-continued">{int(versions.continued)}</span> セッション。古い版と、判定の後に続いたものは、次に「判定する…」で作る束に入ります。版の記録なしは前の版の atlas で取り込んだ判定で、判定し直しません(まだの工数や依頼だけを束に入れます)。{/if}
+            {#if versions.judged > 0}判定の後にセッションが続いたもの <span data-testid="trust-continued">{int(versions.continued)}</span> セッション(古い版と合わせて、次の判定の束に入ります){/if}
           </td>
         </tr>
         <tr data-testid="trust-aiu">
@@ -192,7 +198,7 @@
         </tr>
         <tr data-testid="trust-cost">
           <th scope="row">費用の換算の前提</th>
-          <td class="v" colspan="2">1 AIU = 1 AI クレジット($0.01)とみなした定価換算の目安で、プランに含まれる枠と割引は引いていません(請求額ではありません)。<a href="glossary.html#ai-cost">換算の前提</a></td>
+          <td class="v" colspan="2">1 AIU = $0.01 の定価換算の目安(請求額ではありません)。<a href="glossary.html#ai-cost">換算の前提</a></td>
         </tr>
         <tr data-testid="trust-missing">
           <th scope="row">欠測の語</th>
