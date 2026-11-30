@@ -5,14 +5,14 @@
   // 2 つの時間・比・費用・採用率(LLM の判定)・残存(VCS の記録)は別々の列に並べるだけで、1 つの点数にしない
   import { dateTime, int, percent } from '../../lib/format.ts';
   import { NO_TASK, filterHref, emptyFilter } from '../../lib/filter.ts';
-  import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_CELL, SHORT_ACTIVE_TEXT, hoursRangeText, hoursText, ratioText } from '../../lib/effort-ratio.ts';
+  import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_CELL, SHORT_ACTIVE_TEXT, hoursRangeText, hoursText, plainRatioText, ratioText } from '../../lib/effort-ratio.ts';
   import { LOW_CONFIDENCE } from '../../lib/aggregate.ts';
   import { COST_PARTIAL_SHORT, usdText } from '../../lib/cost.ts';
   import { RETENTION_MIN_SESSIONS } from '../../lib/retention.ts';
   import { VERDICT_RATE_MIN_TURNS } from '../../lib/verdicts.ts';
   import { taskRowRange } from '../../lib/task-effect.ts';
   import { MISMATCH_LABEL, type Mismatch } from '../../shared/turns.ts';
-  import { DONE_AT_SOURCE_LABEL, doneAtSourceText, doneAtText, frictionText, frictionTotal, linkCounts, taskCostScopeText, taskIncludedNote, taskKeptLines, taskKeptScopeText, taskPageHref, taskRatioWhyText, workHoursText } from '../../lib/tasks.ts';
+  import { DONE_AT_SOURCE_LABEL, doneAtSourceText, doneAtText, frictionText, frictionTotal, hasReported, linkCounts, savedHoursText, taskCostScopeText, taskIncludedNote, taskKeptLines, taskKeptScopeText, taskPageHref, taskRatioWhyText, workHoursText } from '../../lib/tasks.ts';
   import type { SessionSummary, TaskRow, TasksReport } from '../../lib/types.ts';
   import SortMark from './SortMark.svelte';
   import Explain from './Explain.svelte';
@@ -61,10 +61,12 @@
   /** 人の記録のあるタスクが 1 つでもあれば人数の列を出す(送り先から集計したとき。人の名前は出さず、数だけ) */
   const withPeople = $derived(tasks.items.some((t) => t.people != null));
   const withKept = $derived(retention && withEffect);
+  /** 申告の時間の列(版 24 からの埋め込みで、どれかのタスクに申告があるときだけ。前の版の埋め込みには reported が無い) */
+  const withReported = $derived(hasReported(tasks) && tasks.items.some((t) => t.reported != null));
   const ranges = $derived(new Map(tasks.items.map((t) => [t.id, t.sessions > 0 ? taskRowRange(t, tasks, allSessions) : null])));
   const pageOf = (t: TaskRow): string | null => (pages && pages.get(t.id) !== t.page ? null : taskPageHref(t));
 
-  type Key = 'name' | 'status' | 'start' | 'work' | 'human' | 'active' | 'ratio' | 'cost' | 'adopt' | 'mismatch' | 'kept' | 'friction' | 'sessions' | 'people';
+  type Key = 'name' | 'status' | 'start' | 'work' | 'rhuman' | 'human' | 'ractual' | 'active' | 'rratio' | 'ratio' | 'cost' | 'adopt' | 'mismatch' | 'kept' | 'friction' | 'sessions' | 'people';
   const timeOf = (iso: string | null): number => {
     const t = iso ? Date.parse(iso) : NaN;
     return Number.isNaN(t) ? -Infinity : t;
@@ -76,8 +78,11 @@
     status: (t) => t.status,
     start: (t) => timeOf(t.start),
     work: (t) => t.workMs ?? -1,
+    rhuman: (t) => t.reported?.estimateHours ?? -1,
     human: (t) => (hasHuman(t) ? t.humanHours : -1),
+    ractual: (t) => t.reported?.actualHours ?? -1,
     active: (t) => (t.sessions ? t.aiActiveMs : -1),
+    rratio: (t) => t.reported?.ratio ?? -1,
     ratio: (t) => t.effect?.ratio ?? -1,
     cost: (t) => t.effect?.cost.usd ?? -1,
     adopt: (t) => t.verdicts?.adoptRate ?? -1,
@@ -131,14 +136,17 @@
 <section class="section" id="tasks" aria-labelledby="tasks-h" data-testid="tasks-panel">
   <div class="section-head explained">
     <h2 id="tasks-h">タスクごと</h2>
-    <p>管理ツールのタスクごとに、紐づいたセッションの値を並べます。値は集計したときのもので、上の絞り込みは掛かりません。タスクの名前を押すと詳細ページ(着手から完了までの流れ)を開きます。</p>
+    <p>管理ツールのタスクごとの値です(集計したときの値で、上の絞り込みは掛かりません)。名前を押すと詳細ページを開きます。</p>
     <Explain of="タスクごと" testid="tasks-explain">
       <ul class="defs" data-testid="tasks-defs">
-        <li><strong>人手でやった場合(推定)</strong>: 紐づいたセッションの推定人手工数(LLM の推定)の合計。確信度が {Math.round(LOW_CONFIDENCE * 100)}% 以下の推定は入れません。幅は、同じセッションの推定の幅を同じ決まりで足したものです。</li>
+        {#if withReported}
+          <li data-testid="tasks-reported-defs"><strong>申告</strong>の札の列: 作業者が管理ツールに入れた時間(記録でも LLM の推定でもありません)。「人手でやった場合(申告)」は推定人手工数、「AI を使って終えるまで(申告)」は実稼働時間です。「推定人手(申告)÷ 実稼働(申告)」と浮いた時間(その差)は、2 つの申告がそろったタスクだけに出します。LLM の推定や記録と 1 つの点数にはしません。</li>
+        {/if}
+        <li><strong>人手でやった場合(LLM の推定)</strong>: 紐づいたセッションの推定人手工数(LLM の推定)の合計。確信度が {Math.round(LOW_CONFIDENCE * 100)}% 以下の推定は入れません。幅は、同じセッションの推定の幅を同じ決まりで足したものです。</li>
         <li><strong>AI が動いた時間(記録)</strong>: 紐づいたセッションの実働時間(5 分を超えて記録の無い間を除いた時間)の合計。</li>
-        <li><strong>推定人手工数 ÷ AI の実働</strong>: 概況の<a href="#effect">効いているか</a>のタスク単位と同じ物差しです。比べられる完了タスクで、紐づいたセッションのすべてに実働の記録があり、推定と実働の記録の両方があるセッションが {int(effectMin)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。AI の実働が分・秒で書くほど短いときは、比の下に「{SHORT_ACTIVE_CELL}」と注意を添えます(倍率として読まないでください)。</li>
+        <li><strong>推定人手(LLM)÷ AI の実働(記録)</strong>: 概況の<a href="#effect">効いているか</a>のタスク単位と同じ物差しです。比べられる完了タスクで、紐づいたセッションのすべてに実働の記録があり、推定と実働の記録の両方があるセッションが {int(effectMin)} 件以上のときだけ出します(数件の比は、その数件の推定でほぼ決まるため)。AI の実働が分・秒で書くほど短いときは、比の下に「{SHORT_ACTIVE_CELL}」と注意を添えます(倍率として読まないでください)。</li>
         <li>
-          <strong>着手から完了まで(稼働時間)</strong>: 紐づいた最初のセッションの開始から、完了を確認した時刻までのうち、稼働時間帯({wh}、この PC の時刻)に入る時間。祝日は区別しません。待ち・ほかの作業・並行したタスクの時間を含む経過なので、比には入れません。完了を確認した時刻は、設定の <code>tasks.doneAt</code> で XML の完了日時を読めればその日時(記録)、無ければ XML で完了と分かった時刻(書き出しのファイルの更新時刻。観測)で、観測は書き出しの間隔の分だけ遅れます。{#if doneSrc}今は{doneSrc}です。{/if}
+          <strong>経過(稼働時間帯)</strong>: 紐づいた最初のセッションの開始から、完了を確認した時刻までのうち、稼働時間帯({wh}、この PC の時刻)に入る時間。祝日は区別しません。待ち・ほかの作業・並行したタスクの時間を含む経過なので、比には入れません(申告の実稼働時間とは別のものです)。完了を確認した時刻は、設定の <code>tasks.doneAt</code> で XML の完了日時を読めればその日時(記録)、無ければ XML で完了と分かった時刻(書き出しのファイルの更新時刻。観測)で、観測は書き出しの間隔の分だけ遅れます。{#if doneSrc}今は{doneSrc}です。{/if}
         </li>
         <li><strong>費用の目安</strong>: 紐づいたセッションの AIU を 1 AIU = $0.01 とみなした定価換算の目安で、請求額ではありません。AIU の記録の無いセッションは足さないので、記録が一部だけなら実際より少なく出ます(<a href="glossary.html#ai-cost">用語の説明</a>)。</li>
         <li data-testid="tasks-split">
@@ -181,18 +189,21 @@
         <table class="ledger" aria-labelledby="tasks-h" data-testid="tasks-table">
           <thead>
             <tr>
-              {#snippet head(k: Key, label: string, num = true, title = '', est = false)}
+              {#snippet head(k: Key, label: string, num = true, title = '', tag: '' | 'est' | 'dec' = '')}
                 <th scope="col" class:num aria-sort={ariaSort(k)} title={title || undefined}>
-                  <button type="button" class="sort" onclick={() => sortBy(k)}>{label}{#if est}<span class="est-tag">推定</span>{/if}<SortMark state={st(k)} /></button>
+                  <button type="button" class="sort" onclick={() => sortBy(k)}>{label}{#if tag === 'est'}<span class="est-tag">推定</span>{:else if tag === 'dec'}<span class="dec-tag">申告</span>{/if}<SortMark state={st(k)} /></button>
                 </th>
               {/snippet}
               {@render head('name', 'タスク', false)}
               {@render head('status', '状態', false)}
               {@render head('start', '着手〜完了', false)}
-              {@render head('human', '人手でやった場合', true, 'LLM の推定', true)}
+              {#if withReported}{@render head('rhuman', '人手でやった場合', true, '管理ツールの推定人手工数(作業者の申告)', 'dec')}{/if}
+              {@render head('human', '人手でやった場合', true, 'LLM の推定', 'est')}
+              {#if withReported}{@render head('ractual', 'AI を使って終えるまで', true, '管理ツールの実稼働時間(作業者の申告)', 'dec')}{/if}
               {@render head('active', 'AI が動いた時間(記録)')}
+              {#if withReported}{@render head('rratio', '推定人手(申告)÷ 実稼働(申告)', true, '2 つの申告がそろったタスクだけ。下に浮いた時間(申告)')}{/if}
               {#if withEffect}
-                {@render head('ratio', '推定人手 ÷ AI の実働', true, `比べられる完了タスクで、推定と実働の記録があるセッションが ${effectMin} 件以上のときだけ`)}
+                {@render head('ratio', '推定人手(LLM)÷ AI の実働(記録)', true, `比べられる完了タスクで、推定と実働の記録があるセッションが ${effectMin} 件以上のときだけ`)}
                 {@render head('cost', '費用の目安')}
               {/if}
               {#if withVerdicts}
@@ -203,7 +214,7 @@
               {#if withFriction}{@render head('friction', '詰まり')}{/if}
               {@render head('sessions', 'セッション')}
               {#if withPeople}{@render head('people', '人数')}{/if}
-              {@render head('work', '着手から完了まで(稼働時間)')}
+              {@render head('work', '経過(稼働時間帯)', true, '待ち・並行を含む経過。比に入れない(申告の実稼働時間とは別)')}
             </tr>
           </thead>
           <tbody>
@@ -227,13 +238,24 @@
                 <td class="when">
                   {dateTime(t.start, '—')}<span class="part">〜 {doneAtText(t)}{#if t.doneAt && t.doneAtSource}<span data-testid="task-done-source" title={t.doneAtSource === 'recorded' ? (t.doneDate ? '管理ツールの XML にあった完了日(日付だけ。工数はその日の稼働時間帯の終わりまでを数えます)' : '管理ツールの XML にあった完了日時') : '完了を最初に見た書き出しの時刻(XML の更新時刻)'}>({DONE_AT_SOURCE_LABEL[t.doneAtSource]})</span>{/if}</span>
                 </td>
+                {#if withReported}
+                  <td class="num" data-testid="task-reported-human">{#if t.reported?.estimateHours != null}{hoursText(t.reported.estimateHours)}{:else}<span class="missing-value">申告なし</span>{/if}</td>
+                {/if}
                 <td class="num" data-testid="task-human">
                   <!-- 確信度の低い推定だけなら、合計に入れる推定が無い(0 時間とは書かない) -->
                   {#if t.sessions === 0}—{:else if t.judgedSessions === 0}<span class="missing-value">未判定</span>{:else if !hasHuman(t)}—{:else}{hoursText(t.humanHours)}{/if}
                   {#if hasHuman(t) && range}<span class="part" data-testid="task-human-range">幅 {hoursRangeText(range.low, range.high)}</span>{/if}
                   {#if t.sessions > 0}<span class="part">判定 {int(t.judgedSessions)} / {int(t.sessions)}{t.lowConfidenceSessions ? `・確度が低い ${int(t.lowConfidenceSessions)}` : ''}</span>{/if}
                 </td>
+                {#if withReported}
+                  <td class="num" data-testid="task-reported-actual">{#if t.reported?.actualHours != null}{hoursText(t.reported.actualHours)}{:else}<span class="missing-value">申告なし</span>{/if}</td>
+                {/if}
                 <td class="num" data-testid="task-active">{t.sessions ? hoursText(t.aiActiveMs / 3_600_000) : '—'}</td>
+                {#if withReported}
+                  <td class="num" data-testid="task-reported-ratio">
+                    {plainRatioText(t.reported?.ratio ?? null)}{#if t.reported?.savedHours != null}<span class="part" data-testid="task-reported-saved">浮いた {savedHoursText(t.reported.savedHours)}</span>{/if}
+                  </td>
+                {/if}
                 {#if withEffect}
                   <td class="num ratio" data-testid="task-ratio">
                     {#if t.effect?.ratio != null}

@@ -55,6 +55,11 @@ pub struct SenderTask {
     pub source: LinkSource,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// 実稼働時間(申告)と推定人手工数(申告)。時間。送った人の tasks.json の値(無ければ書かない)。前の版の記録には無い
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actual_hours: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate_hours: Option<f64>,
 }
 
 /// 送るときの、セッション id → 紐づいたタスクの記録の並び(紐づいていないセッション・「どのタスクでもない」セッションは入れない)。
@@ -94,6 +99,8 @@ pub fn sender_tasks(state: &TasksFile, links: &LinksFile, starts: &HashMap<Strin
                     start: first.get(tid.as_str()).map(|ms| atlas_core::jsdate::to_iso(*ms)),
                     source: l.source,
                     reason: l.reason.clone(),
+                    actual_hours: t.actual_hours,
+                    estimate_hours: t.estimate_hours,
                 })
             })
             .collect();
@@ -120,6 +127,11 @@ fn iso(v: Option<&Value>, now_ms: i64) -> Option<Option<i64>> {
         Some(Value::String(s)) if s.len() <= 64 => atlas_core::jsdate::parse_ms(s).filter(|ms| (DATE_MIN_MS..=now_ms + DAY_MS).contains(ms)).map(Some),
         _ => None,
     }
+}
+
+/// 申告の時間の項目(0 以上・上限以下の数だけ。形が違えば、その項目だけを無しにする。タスクの紐づけは読む)
+fn hours(v: Option<&Value>) -> Option<f64> {
+    v.and_then(Value::as_f64).filter(|h| h.is_finite() && (0.0..=super::reported::HOURS_MAX).contains(h))
 }
 
 fn to_iso(ms: Option<i64>) -> Option<String> {
@@ -180,6 +192,8 @@ fn sender_task_at(v: Option<&Value>, now_ms: i64) -> Option<SenderTask> {
         start: to_iso(start),
         source,
         reason: text(o.get("reason"), REASON_MAX, true).unwrap_or_default(),
+        actual_hours: hours(o.get("actualHours")),
+        estimate_hours: hours(o.get("estimateHours")),
     })
 }
 
@@ -279,6 +293,9 @@ pub fn tasks_from_senders(per_session: &[(String, Vec<SenderTask>)]) -> (Vec<Tas
                 done_date: if recorded.is_some() && t.done_date_only { super::hours::done_date_text(t.done_date.as_deref(), t.done_at.as_deref()) } else { None },
                 missing: false,
                 start_hint: starts.get(t.id.as_str()).map(|ms| atlas_core::jsdate::to_iso(*ms)),
+                // 申告の時間は、いちばん新しく見た記録のもの(名前・状態と同じ)
+                actual_hours: t.actual_hours,
+                estimate_hours: t.estimate_hours,
             }
         })
         .collect();
@@ -306,6 +323,17 @@ mod tests {
             }
             sender_task_of(Some(&v))
         };
+        // 申告の時間: 0 以上の数だけ読む。形が違えば、その項目だけを無しにする(紐づけは読む)
+        assert_eq!((t.actual_hours, t.estimate_hours), (None, None));
+        let h = |a: Value, e: Value| {
+            let mut v = ok.clone();
+            v["actualHours"] = a;
+            v["estimateHours"] = e;
+            sender_task_of(Some(&v)).map(|t| (t.actual_hours, t.estimate_hours))
+        };
+        assert_eq!(h(json!(1.5), json!(6)), Some((Some(1.5), Some(6.0))));
+        assert_eq!(h(json!(-1), json!("6")), Some((None, None)));
+        assert_eq!(h(json!(1e9), Value::Null), Some((None, None)));
         assert!(bad(json!({ "id": "" })).is_none());
         assert!(bad(json!({ "id": "x".repeat(ID_MAX + 1) })).is_none());
         assert!(bad(json!({ "name": "a\u{0007}b" })).is_none());
@@ -396,9 +424,9 @@ mod tests {
     #[test]
     fn builds_sender_records_and_merges_them() {
         let mut state = TasksFile::default();
-        state.tasks.insert("T".into(), TaskState { name: "仕事".into(), status: "Done".into(), done: true, first_seen_at: "a".into(), done_at: Some("2026-11-05T00:00:00.000Z".into()), last_seen_at: "2026-11-05T00:00:00.000Z".into(), missing: false, done_observed: true, done_at_source: None, done_date_only: false, done_date: None });
+        state.tasks.insert("T".into(), TaskState { name: "仕事".into(), status: "Done".into(), done: true, first_seen_at: "a".into(), done_at: Some("2026-11-05T00:00:00.000Z".into()), last_seen_at: "2026-11-05T00:00:00.000Z".into(), missing: false, done_observed: true, done_at_source: None, done_date_only: false, done_date: None, actual_hours: Some(2.0), estimate_hours: Some(5.0) });
         let mut links = LinksFile::default();
-        state.tasks.insert("U".into(), TaskState { name: "もう一つ".into(), status: "Open".into(), done: false, first_seen_at: "a".into(), done_at: None, last_seen_at: "2026-11-05T00:00:00.000Z".into(), missing: false, done_observed: false, done_at_source: None, done_date_only: false, done_date: None });
+        state.tasks.insert("U".into(), TaskState { name: "もう一つ".into(), status: "Open".into(), done: false, first_seen_at: "a".into(), done_at: None, last_seen_at: "2026-11-05T00:00:00.000Z".into(), missing: false, done_observed: false, done_at_source: None, done_date_only: false, done_date: None, actual_hours: None, estimate_hours: None });
         let l = |t: &[&str], s: LinkSource| TaskLink { task_ids: t.iter().map(|x| x.to_string()).collect(), source: s, reason: "r".into(), confidence: None, at: "t".into() };
         links.links.insert("s1".into(), l(&["T"], LinkSource::Machine));
         links.links.insert("s2".into(), l(&["T"], LinkSource::Manual));
@@ -420,6 +448,11 @@ mod tests {
         assert_eq!(st["s2"][0].source, LinkSource::Manual);
         assert!(st["s1"][0].done_observed);
         assert_eq!(st["s1"][0].last_seen_at.as_deref(), Some("2026-11-05T00:00:00.000Z"));
+        // 申告の時間も添える(無いタスクには書かない)
+        assert_eq!((st["s1"][0].actual_hours, st["s1"][0].estimate_hours), (Some(2.0), Some(5.0)));
+        let j = serde_json::to_value(&st["s6"]).unwrap();
+        assert!(j[0].get("actualHours").is_none());
+        assert_eq!(j[1]["estimateHours"], 5.0);
         // 送った記録を読み直すと同じ並び
         let v = json!({ "tasks": serde_json::to_value(&st["s6"]).unwrap() });
         assert_eq!(sender_tasks_of(&v), st["s6"]);
@@ -448,11 +481,15 @@ mod tests {
             start: Some("2026-11-02T00:00:00.000Z".into()),
             source: LinkSource::Machine,
             reason: String::new(),
+            actual_hours: Some(9.0),
+            estimate_hours: None,
         };
-        let reopened = SenderTask { name: "新しい名前".into(), status: "Open".into(), done: false, done_at: None, done_observed: false, last_seen_at: Some("2026-11-08T00:00:00.000Z".into()), start: Some("2026-11-01T00:00:00.000Z".into()), source: LinkSource::Llm, ..base.clone() };
+        let reopened = SenderTask { name: "新しい名前".into(), status: "Open".into(), done: false, done_at: None, done_observed: false, last_seen_at: Some("2026-11-08T00:00:00.000Z".into()), start: Some("2026-11-01T00:00:00.000Z".into()), source: LinkSource::Llm, actual_hours: Some(2.0), estimate_hours: Some(6.0), ..base.clone() };
         let (tasks, links) = tasks_from_senders(&[("p1".into(), vec![base.clone()]), ("p2".into(), vec![reopened.clone()])]);
         assert_eq!(tasks.len(), 1);
         assert_eq!((tasks[0].done, tasks[0].name.as_str(), tasks[0].done_at.clone()), (false, "新しい名前", None));
+        // 申告の時間も、いちばん新しく見た記録のもの
+        assert_eq!((tasks[0].actual_hours, tasks[0].estimate_hours), (Some(2.0), Some(6.0)));
         assert_eq!(tasks[0].start_hint.as_deref(), Some("2026-11-01T00:00:00.000Z"));
         assert_eq!(links.len(), 2);
         // 完了が新しい記録なら完了(並びに依らない)

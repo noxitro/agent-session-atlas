@@ -762,7 +762,15 @@ pub fn build_report(input: BuildInput<'_>) -> Result<BuildResult> {
                     let record = records.get(sid.as_str())?;
                     let summary = summaries_by_id.get(sid.as_str())?;
                     let k = if l.counted_task_ids.iter().any(|x| *x == t.id) { l.counted_task_ids.len() } else { 0 };
-                    Some(crate::task_page::TaskPageSession { record, summary, verdicts: vx.and_then(|v| v.by_session.get(sid)), counted_k: k, name: names.get(sid.as_str()).cloned().unwrap_or_else(|| sid.clone()) })
+                    Some(crate::task_page::TaskPageSession {
+                        record,
+                        summary,
+                        verdicts: vx.and_then(|v| v.by_session.get(sid)),
+                        counted_k: k,
+                        name: names.get(sid.as_str()).cloned().unwrap_or_else(|| sid.clone()),
+                        // 根拠を含む判定(埋め込みの要約には根拠が無い)。流れに要約と成果の判定を短く出す
+                        judgment: j.and_then(|j| j.by_session.get(sid)),
+                    })
                 })
                 .collect();
             // 開始の順(開始の記録が無いものは後ろ。同じなら ID の順)

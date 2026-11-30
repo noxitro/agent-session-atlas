@@ -30,7 +30,8 @@ import type { VerdictTuple } from './verdicts.ts';
 // 21: tasks.links の taskId(1 つ)を taskIds(いくつかのタスク)に。tasks.links[].countedTaskIds(工数を等分するタスク)・tasks.items[].sharedSessions・tasks.summary.sharedSessions(いくつかのタスクに数えたセッション)
 // 22: judgeState(LLM の判定の状態。工数と依頼ごとをまとめた印と、判定の版・判定の後に続いたか)
 // 23: tasks.items[].page(タスクの詳細ページ)・tasks.items[].effect(比・費用の目安・残存)・tasks.items[].verdicts の採用と合わなかった点・tasks.summary.effectMin・retentionMin。tasks.summary.ratio(経過で割る比)をやめた
-export const REPORT_DATA_VERSION = 23;
+// 24: tasks.items[].reported・tasks.summary.reported(管理ツールの XML の申告の時間: 推定人手工数と実稼働時間。申告どうしの比と浮いた時間)
+export const REPORT_DATA_VERSION = 24;
 
 /** LLM の判定の状態(crates/atlas-core/src/judge_basis.rs の JudgeState。build が決める) */
 export interface JudgeState {
@@ -158,6 +159,8 @@ export interface JudgmentSummary {
   effects: { instructions: number | null; wiki: number | null; skillsAgents: number | null };
   /** 工数推定の根拠(自由記述)。HTML 本体には埋め込まず詳細ページだけに出す(埋め込みでは null) */
   rationale: string | null;
+  /** 成果(aiOutcome)の判定の理由。タスクの詳細ページだけに出し、埋め込みには入れない(無い) */
+  outcomeRationale?: string;
   /** この判定を出したバックエンド(external / copilot-cli など) */
   backend: string | null;
   /** この判定を出したモデル(項目の judge.model。項目に judge が無い古い判定は、ファイル全体の judge.model)。分からなければ無い */
@@ -405,6 +408,46 @@ export interface TaskRow {
   page?: string;
   /** 比・費用の目安・AI の変更の残存(Rust の tasks::metrics::TaskEffect。画面は出すだけ)。版 22 以前の埋め込みには無い */
   effect?: TaskEffect;
+  /** 申告の時間(管理ツールの XML。Rust の tasks::reported::TaskReported)。版 23 以前の埋め込みには無い(申告の欄を出さない) */
+  reported?: TaskReported;
+}
+
+/**
+ * タスク 1 件の申告の時間(作業者が管理ツールに入れた値。記録でも LLM の推定でもない)と、申告どうしの比・浮いた時間。
+ * 記録や LLM の推定と 1 つの点数にしない
+ */
+export interface TaskReported {
+  /** 推定人手工数(申告。AI を使わずに人がやった場合の見込み。時間) */
+  estimateHours: number | null;
+  /** 実稼働時間(申告。AI を使ってそのタスクを終えるまでにかかった時間。時間) */
+  actualHours: number | null;
+  /** 推定人手工数(申告)÷ 実稼働時間(申告)。両方あり、実稼働時間が 0 でないときだけ */
+  ratio: number | null;
+  /** 浮いた時間(申告)= 推定人手工数(申告)− 実稼働時間(申告)。両方あるときだけ(負なら実稼働の方が長い) */
+  savedHours: number | null;
+}
+
+/** 申告の合計の比を出さない理由(Rust の tasks::reported::ReportedWhy) */
+export type ReportedWhy = 'none' | 'few' | 'zeroActual';
+
+/** 申告の時間の合計(Rust の tasks::reported::ReportedSummary)。比べるのは、セッションが紐づいた完了タスクで、2 つの申告がそろったものだけ */
+export interface ReportedSummary {
+  /** セッションが紐づいたタスクのうち、推定人手工数(申告)・実稼働時間(申告)があるもの */
+  withEstimate: number;
+  withActual: number;
+  /** 比べるタスクの数と、その合計(時間) */
+  tasks: number;
+  estimateHours: number;
+  actualHours: number;
+  savedHours: number;
+  /** 合計の比。tasks が min に届かない・実稼働の合計が 0 なら null */
+  ratio: number | null;
+  ratioWhy: ReportedWhy | null;
+  min: number;
+  /** 推定人手工数を、申告と LLM の推定の両方で出せる完了タスクの数と、同じタスクでのそれぞれの合計(並べるだけで、差を点数にしない) */
+  pairTasks: number;
+  pairReportedHours: number;
+  pairLlmHours: number;
 }
 
 /** タスク 1 件の比を出さない理由(Rust の tasks::metrics::RatioWhy) */
@@ -480,6 +523,8 @@ export interface TaskSummary {
   effectMin?: number;
   /** タスク 1 件の残存の割合を出す、照合できたセッションの数の下限(RETENTION_MIN_SESSIONS と同じ数)。古い埋め込みには無い */
   retentionMin?: number;
+  /** 申告の時間の合計(版 24 から。前の版の埋め込みには無い) */
+  reported?: ReportedSummary;
 }
 
 export interface TaskLinkView {

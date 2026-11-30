@@ -51,6 +51,12 @@ function ratioNum(r: number): string {
   return dec(r >= 10 ? Math.round(r) : Math.round(r * 10) / 10);
 }
 
+/**
+ * 申告どうしの比の書き方: 「3 倍」「5.5 倍」(丸めは ratioText と同じ。LLM の推定の比ではないので「約」を付けない)。0.1 未満は「0.1 倍未満」。null は「—」
+ * (Rust の effort_ratio::plain_ratio_text と同じ。parity の format-ratio で確かめる)
+ */
+export const plainRatioText = (r: number | null): string => (r == null ? '—' : r < RATIO_FLOOR ? `0.1${NB}倍未満` : `${ratioNum(r)}${NB}倍`);
+
 /** 「約 20 倍」「約 5.5 倍」の形(推定の比なので「約」を付ける)。0.1 未満は「0.1 倍未満」。null は「—」 */
 export const ratioText = (r: number | null): string => (r == null ? '—' : r < RATIO_FLOOR ? `0.1${NB}倍未満` : `約${NB}${ratioNum(r)}${NB}倍`);
 

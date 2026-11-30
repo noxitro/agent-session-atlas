@@ -1,7 +1,8 @@
 // 管理ツールのタスクの表示(値は Rust の tasks::view が決めたもの。ここは言葉と単位にするだけで、数え直さない)
+import { hoursText } from './effort-ratio.ts';
 import { dateTime, dec, int, percent } from './format.ts';
 import { REASON_LABEL, type UnattributableReason } from './retention.ts';
-import type { TaskDoneAtCounts, TaskDoneAtSource, TaskEffect, TaskExcluded, TaskFriction, TaskLinkSource, TaskLinkView, TaskRatioWhy, TaskRow, TaskSummary, TasksReport, TaskVerdicts } from './types.ts';
+import type { ReportedSummary, TaskDoneAtCounts, TaskDoneAtSource, TaskEffect, TaskExcluded, TaskFriction, TaskLinkSource, TaskLinkView, TaskRatioWhy, TaskRow, TaskSummary, TasksReport, TaskVerdicts } from './types.ts';
 
 /** 紐づけのタスクの ID の並び(版 20 の埋め込みの taskId(1 つか null)も 0 か 1 件の並びとして読む) */
 export function linkTaskIds(l: Pick<TaskLinkView, 'taskIds'> | { taskId?: string | null; taskIds?: readonly string[] | null }): readonly string[] {
@@ -208,6 +209,28 @@ export function taskKeptLines(k: TaskEffect['kept'], min: number): string[] {
 /** タスクの詳細ページへのリンク(atlas.html から)。ページを書いていない(古い埋め込み・セッションの紐づいていないタスク)なら null */
 export function taskPageHref(t: Pick<TaskRow, 'page' | 'sessions'>): string | null {
   return t.page && t.sessions > 0 ? `tasks/${t.page}` : null;
+}
+
+/**
+ * 申告の時間(管理ツールの XML の推定人手工数・実稼働時間)の欄を出すか: 版 24 からの埋め込みで、セッションの紐づいたタスクのどれかに申告があるとき。
+ * 前の版の埋め込み(reported が無い)と、申告を設定していない集計では出さない
+ */
+export function hasReported(tasks: Pick<TasksReport, 'summary'> | null | undefined): boolean {
+  const r = tasks?.summary.reported;
+  return !!r && r.withEstimate + r.withActual > 0;
+}
+
+/** 浮いた時間(申告)の書き方(Rust の tasks::reported::saved_hours_text と同じ): 0 以上は時間の書き方のまま、負は「−n 時間(実稼働の方が長い)」 */
+export function savedHoursText(h: number): string {
+  return h < 0 ? `−${hoursText(-h)}(実稼働の方が長い)` : hoursText(h);
+}
+
+/** 申告の合計の比を出さない理由の 1 文(「。」なし。Rust の tasks::reported::reported_why_text と同じ)。出すときは空 */
+export function reportedWhyText(s: Pick<ReportedSummary, 'ratioWhy' | 'tasks' | 'min'>): string {
+  if (s.ratioWhy == null) return '';
+  if (s.ratioWhy === 'none') return '推定人手工数と実稼働時間の申告がそろった完了タスクがありません';
+  if (s.ratioWhy === 'few') return `申告がそろった完了タスクが ${int(s.tasks)} 件で、下限 ${int(s.min)} 件に届きません`;
+  return '実稼働時間(申告)の合計が 0 です';
 }
 
 /** 紐づけの出所ごとの数(0 のものは出さない)。例: 機械 2・手動 1 */

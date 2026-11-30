@@ -90,6 +90,7 @@ export function parseJudgments(raw: unknown): JudgmentsIndex {
       rework: num(a.rework),
       effects: { instructions: num(obj(x.instructionsEffect).score), wiki: num(obj(x.wikiEffect).score), skillsAgents: num(obj(x.skillsAgentsEffect).score) },
       rationale: str(h.rationale),
+      ...(str(a.rationale) != null ? { outcomeRationale: str(a.rationale)! } : {}),
       backend: str(obj(x.judge).backend) ?? str(judge.backend),
       ...(model ? { model } : {}),
       ...(ranAt ? { ranAt } : {}),

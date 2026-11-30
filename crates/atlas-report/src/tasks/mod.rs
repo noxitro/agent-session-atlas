@@ -8,6 +8,7 @@ pub mod hours;
 pub mod links;
 pub mod metrics;
 pub mod page;
+pub mod reported;
 pub mod sender;
 pub mod state;
 pub mod view;
@@ -45,6 +46,10 @@ pub struct TaskSource {
     pub done_status: Vec<String>,
     /// 完了日時の項目(任意。id などと同じ書き方で、@ を付けると属性だけ)。読めれば、それを完了の時刻(記録)にする
     pub done_at: Option<String>,
+    /// 実稼働時間(申告。AI を使ってそのタスクを終えるまでにかかった時間)の項目(任意。書き方は id などと同じ)。reported::parse_hours で読む
+    pub actual_hours: Option<String>,
+    /// 推定人手工数(申告。AI を使わずに人がやった場合の見込み)の項目(任意)
+    pub estimate_hours: Option<String>,
     pub work_hours: WorkHours,
 }
 
@@ -59,6 +64,8 @@ impl TaskSource {
             status: DEFAULT_STATUS_FIELD.into(),
             done_status: DEFAULT_DONE_STATUS.iter().map(|s| s.to_string()).collect(),
             done_at: None,
+            actual_hours: None,
+            estimate_hours: None,
             work_hours: WorkHours::default(),
         }
     }
@@ -76,7 +83,7 @@ impl TaskSource {
     }
 
     /// 稼働時間帯を除いた読み方の目印(完了かどうかの読み方。state.rs が「同じ読み方」かを比べるのに使う)。
-    /// 完了日時の項目を指さなければ settings_key と同じ
+    /// 完了日時の項目と申告の時間の項目を指さなければ settings_key と同じ
     pub fn reading_key(&self) -> String {
         self.key(false)
     }
@@ -100,6 +107,15 @@ impl TaskSource {
             if with_work_hours {
                 h.update([2u8]);
                 h.update(format!("{:?}/{}/{}", self.work_hours.days, self.work_hours.start_min, self.work_hours.end_min).as_bytes());
+            }
+        }
+        // 申告の時間の項目も、指したときだけ読み直しの目印に入れる(完了かどうかの読み方ではないので、reading_key には入れない)
+        if with_work_hours {
+            for (tag, f) in [(3u8, &self.actual_hours), (4u8, &self.estimate_hours)] {
+                if let Some(f) = f {
+                    h.update([tag]);
+                    h.update(f.as_bytes());
+                }
             }
         }
         hex::encode(&h.finalize()[..8])
@@ -500,5 +516,11 @@ mod tests {
         c.work_hours.start_min = 0;
         // 稼働時間帯は読み方ではない(数え方だけが変わる)
         assert_eq!(a.settings_key(), c.settings_key());
+        // 申告の時間の項目を指すと読み直す(完了かどうかの読み方は変わらない)
+        let d = TaskSource { actual_hours: Some("ActualHours".into()), ..a.clone() };
+        assert_ne!(a.settings_key(), d.settings_key());
+        assert_eq!(a.reading_key(), d.reading_key());
+        let e = TaskSource { estimate_hours: Some("ActualHours".into()), ..a.clone() };
+        assert_ne!(d.settings_key(), e.settings_key());
     }
 }

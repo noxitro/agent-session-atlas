@@ -62,7 +62,7 @@ pub struct AtlasConfig {
 }
 
 const KEYS: [&str; 7] = ["wikis", "phases", "uploadRoot", "uploadProjects", "judgeModel", "vcs", "tasks"];
-const TASKS_KEYS: [&str; 8] = ["file", "item", "id", "name", "status", "doneStatus", "doneAt", "workHours"];
+const TASKS_KEYS: [&str; 10] = ["file", "item", "id", "name", "status", "doneStatus", "doneAt", "actualHours", "estimateHours", "workHours"];
 /// tasks の要素の名前・項目の名前の長さの上限
 const TASKS_NAME_MAX: usize = 100;
 const VCS_LABEL_MAX: usize = 40;
@@ -236,6 +236,9 @@ fn parse_tasks(v: &Value) -> R<TaskSource> {
         t.status = v;
     }
     t.done_at = name("doneAt", true)?;
+    // 申告の時間(任意): 実稼働時間(AI を使って終えるまでにかかった時間)と推定人手工数(AI を使わずに人がやった場合の見込み)
+    t.actual_hours = name("actualHours", true)?;
+    t.estimate_hours = name("estimateHours", true)?;
     if let Some(d) = o.get("doneStatus") {
         let list: Vec<String> = string_list(d, "tasks.doneStatus")?.iter().map(|x| js::trim(x).to_string()).collect();
         if list.is_empty() {
@@ -893,6 +896,12 @@ mod tests {
         assert_eq!(parse_config(&json!({"tasks": {"file": "x", "doneAt": " @ClosedDate "}})).unwrap().tasks.unwrap().done_at.as_deref(), Some("@ClosedDate"));
         assert!(err(json!({"tasks": {"file": "x", "doneAt": "完了 日"}})).contains("tasks.doneAt"));
         assert!(err(json!({"tasks": {"file": "x", "doneAt": 1}})).contains("tasks.doneAt"));
+        // 申告の時間の項目(任意。@ で属性だけ)
+        let t = parse_config(&json!({"tasks": {"file": "x", "actualHours": "ActualHours", "estimateHours": "@Estimate"}})).unwrap().tasks.unwrap();
+        assert_eq!((t.actual_hours.as_deref(), t.estimate_hours.as_deref()), (Some("ActualHours"), Some("@Estimate")));
+        assert_eq!(parse_config(&json!({"tasks": {"file": "x"}})).unwrap().tasks.unwrap().actual_hours, None);
+        assert!(err(json!({"tasks": {"file": "x", "actualHours": "実 稼働"}})).contains("tasks.actualHours"));
+        assert!(err(json!({"tasks": {"file": "x", "estimateHours": 2}})).contains("tasks.estimateHours"));
         assert!(err(json!({"tasks": {"file": "x", "doneStatus": []}})).contains("tasks.doneStatus"));
         assert!(err(json!({"tasks": {"file": "x", "doneStatus": "Done"}})).contains("tasks.doneStatus"));
         for days in [json!([]), json!([0]), json!([8]), json!([1, 1]), json!([1.5]), json!("1")] {

@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import type { SessionsFile } from '../packages/report/src/shared/types.ts';
 import { aggregate, bucket, coverageBreakdown, monthRange, unusedSkills } from '../packages/report/src/lib/aggregate.ts';
 import { judgedWikiPages, WIKI_JUDGED_PAGES_MAX, WIKI_NO_RECORD, WIKI_NOT_COUNTED, wikiPageIndex } from '../packages/report/src/lib/wiki.ts';
-import type { SessionSummary } from '../packages/report/src/lib/types.ts';
+import type { ReportedWhy, SessionSummary } from '../packages/report/src/lib/types.ts';
 import { embedData, extractEmbedded, serializeForScript } from '../packages/report/src/lib/embed.ts';
 import { execAggregate, quantilesOf } from '../packages/report/src/lib/exec.ts';
 import { effortLabel, errorTypeLabel, initiatorLabel, modeLabel, subagentFailureLabel, todoStatusLabel } from '../packages/report/src/lib/exec-labels.ts';
@@ -57,7 +57,8 @@ import { turnAggregate } from '../packages/report/src/lib/turns.ts';
 import { parseVerdicts, verdictAggregate, verdictTuples } from '../packages/report/src/lib/verdicts.ts';
 import { REPORT_DATA_VERSION } from '../packages/report/src/lib/types.ts';
 import { mainEffortOf } from '../packages/report/src/lib/main-effort.ts';
-import { HOURS_TEXT_FLOOR, SHORT_ACTIVE_TEXT, hoursPairText, hoursRangeText, hoursShareText, hoursText, ratioRangeText, ratioText, shortActive } from '../packages/report/src/lib/effort-ratio.ts';
+import { HOURS_TEXT_FLOOR, SHORT_ACTIVE_TEXT, hoursPairText, hoursRangeText, hoursShareText, hoursText, plainRatioText, ratioRangeText, ratioText, shortActive } from '../packages/report/src/lib/effort-ratio.ts';
+import { reportedWhyText, savedHoursText } from '../packages/report/src/lib/tasks.ts';
 import { PHASES, sessionTurns } from '../packages/report/src/shared/turns.ts';
 import type { SessionRecord, SessionTests } from '../packages/report/src/shared/types.ts';
 import { USD_PER_AIU, usdText } from '../packages/report/src/lib/cost.ts';
@@ -157,6 +158,14 @@ const WIKI_CASES = `[
   { "indexReads": 0, "pageReads": 0, "skillCalls": 1, "writes": 0, "otherCalls": 0 },
   { "indexReads": 1, "pageReads": 0, "skillCalls": 0, "writes": 0 }
 ]`;
+/** 申告の合計の比を出さない理由の書き方の入力(crates/atlas-report/examples/libdump.rs の REPORTED_WHY_CASES と同じ) */
+const REPORTED_WHY_CASES: [ReportedWhy | null, number, number][] = [
+  [null, 6, 5],
+  ['none', 0, 5],
+  ['few', 1234, 5000],
+  ['zeroActual', 7, 5],
+];
+
 /** タスクの絞り込みの割り振りに使う ID(crates/atlas-report/examples/libdump.rs の TASK_CASE_IDS と同じ) */
 const TASK_CASE_IDS = ['T-1', 'T-2 β'];
 const FILE_NAMES = ['メモ.md', 'a b.txt', 'x', '', '.x', '..', 'a/b', 'x.', 'x ', 'CON', 'nul.log', 'Com1', 'a:b', 'abc-1_2.x', 'あ'];
@@ -328,6 +337,10 @@ function dumpWith(
     // 費用の目安の換算と書き方(画面は lib/cost.ts、タスクの詳細ページは Rust の task_page::usd_text と tasks::metrics::USD_PER_AIU)
     usdPerAiu: String(USD_PER_AIU),
     usd: [...USD_CASES.map((u) => usdText(u)), usdText(null)],
+    // 申告の時間の書き方(タスクの詳細ページは Rust の tasks::reported と effort_ratio::plain_ratio_text)
+    plainRatios: [...RATIOS.map((r) => plainRatioText(r)), plainRatioText(null)],
+    saved: hours.flatMap((h) => [savedHoursText(h), savedHoursText(-h - 0.25)]),
+    reportedWhy: REPORTED_WHY_CASES.map(([ratioWhy, tasks, min]) => reportedWhyText({ ratioWhy, tasks, min })),
   });
 
   // 表示名・メモ・用語

@@ -1,8 +1,9 @@
 // 管理ツールのタスクの絞り込み(filter.ts の task)と、表示の言葉・一覧の「タスク」の欄(lib/tasks.ts)
 import { describe, expect, it } from 'vitest';
 import { applyFilter, decodeFilter, emptyFilter, encodeFilter, matchesTask, NO_TASK, taskOf, taskOptions } from '../src/lib/filter.ts';
-import { doneAtText, frictionText, frictionTotal, hours, linkCounts, linkTaskIds, msHours, rateText, sortByTask, TASK_CELL_SHOWN, TASK_EXCLUDED, taskCell, taskExcludedText, taskIncludedNote, verdictBreakdown, workHoursText } from '../src/lib/tasks.ts';
-import type { SessionSummary, TaskLinkView } from '../src/lib/types.ts';
+import { plainRatioText } from '../src/lib/effort-ratio.ts';
+import { doneAtText, frictionText, frictionTotal, hasReported, hours, linkCounts, linkTaskIds, msHours, rateText, sortByTask, TASK_CELL_SHOWN, TASK_EXCLUDED, reportedWhyText, savedHoursText, taskCell, taskExcludedText, taskIncludedNote, verdictBreakdown, workHoursText } from '../src/lib/tasks.ts';
+import type { ReportedSummary, SessionSummary, TaskLinkView, TasksReport } from '../src/lib/types.ts';
 
 describe('タスクの絞り込み', () => {
   // d は 2 つのタスクに紐づく。c と e は「どのタスクでもない」(版 20 の null と、今の空の並び)
@@ -151,5 +152,32 @@ describe('タスクの表示の言葉', () => {
     expect(verdictBreakdown({ judged: 9, workDecided: 6, questionDecided: 2, fix: 2, rejected: 1, offTarget: 1, fixRate: 2 / 6, rejectedRate: 1 / 6, offTargetRate: null })).toBe('直し 2(33%)・不採用 1(17%)・的外れ 1(—)');
     // 確信度の低い判定があれば、割合に入れない件数を後ろに足す
     expect(verdictBreakdown({ judged: 12, lowConfidence: 3, workDecided: 6, questionDecided: 2, fix: 2, rejected: 1, offTarget: 1, fixRate: 2 / 6, rejectedRate: 1 / 6, offTargetRate: null })).toBe('直し 2(33%)・不採用 1(17%)・的外れ 1(—)・確信度が低い 3(割合に入れない)');
+  });
+});
+
+describe('申告の時間(管理ツールの XML の推定人手工数・実稼働時間)', () => {
+  const NB = '\u00a0';
+  const rep = (x: Partial<ReportedSummary>): ReportedSummary => ({ withEstimate: 0, withActual: 0, tasks: 0, estimateHours: 0, actualHours: 0, savedHours: 0, ratio: null, ratioWhy: 'none', min: 5, pairTasks: 0, pairReportedHours: 0, pairLlmHours: 0, ...x });
+  const of = (reported?: ReportedSummary): Pick<TasksReport, 'summary'> => ({ summary: { reported } as TasksReport['summary'] });
+
+  it('申告の欄は、版 24 からの埋め込みで、どれかのタスクに申告があるときだけ', () => {
+    expect(hasReported(null)).toBe(false);
+    // 前の版の埋め込み(reported が無い)
+    expect(hasReported(of(undefined))).toBe(false);
+    expect(hasReported(of(rep({})))).toBe(false);
+    expect(hasReported(of(rep({ withActual: 1 })))).toBe(true);
+  });
+
+  it('申告どうしの比は「約」を付けない。浮いた時間は負なら実稼働の方が長いと書く。比を出さない理由', () => {
+    expect(plainRatioText(3)).toBe(`3${NB}倍`);
+    expect(plainRatioText(2.06)).toBe(`2.1${NB}倍`);
+    expect(plainRatioText(0.05)).toBe(`0.1${NB}倍未満`);
+    expect(plainRatioText(null)).toBe('—');
+    expect(savedHoursText(4.5)).toBe('4.5 時間');
+    expect(savedHoursText(-0.5)).toBe('−30分(実稼働の方が長い)');
+    expect(reportedWhyText(rep({ ratioWhy: null }))).toBe('');
+    expect(reportedWhyText(rep({ ratioWhy: 'few', tasks: 2 }))).toBe('申告がそろった完了タスクが 2 件で、下限 5 件に届きません');
+    expect(reportedWhyText(rep({ ratioWhy: 'zeroActual' }))).toBe('実稼働時間(申告)の合計が 0 です');
+    expect(reportedWhyText(rep({}))).toBe('推定人手工数と実稼働時間の申告がそろった完了タスクがありません');
   });
 });

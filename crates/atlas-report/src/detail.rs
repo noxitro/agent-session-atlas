@@ -676,7 +676,7 @@ fn failure_label(f: &ToolFailure) -> &'static str {
 }
 
 /// 依頼ごとの失敗の内訳: 台帳の turn(0 からの依頼の番号)→「ツール・要因(か拒否)・回数」。多い順、同じ回数は出た順
-fn failure_breakdown(ledger: &[ToolFailure]) -> std::collections::HashMap<i64, Vec<(&str, &'static str, i64)>> {
+pub(crate) fn failure_breakdown(ledger: &[ToolFailure]) -> std::collections::HashMap<i64, Vec<(&str, &'static str, i64)>> {
     let mut by_turn: std::collections::HashMap<i64, Vec<(&str, &'static str, i64)>> = std::collections::HashMap::new();
     for f in ledger {
         let Some(turn) = f.turn else { continue };

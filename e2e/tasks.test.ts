@@ -200,7 +200,7 @@ describe('管理ツールのタスク(XML の読み込み・紐づけ・工数)'
     // tasks.csv: 後から足した列は最後に並べる(前の列の位置を変えない)
     const head = (await readFile(join(out, 'tables', 'tasks.csv'), 'utf8')).split(/\r?\n/)[0];
     expect(head.indexOf('的外れの割合')).toBeLessThan(head.indexOf('そのまま採用'));
-    expect(head.endsWith('残っている割合(まとまり),開始時の基準(記録),開始時の基準(推定),照合不可(理由別),比べた時点までの日数(中央値),AI の実働が短い')).toBe(true);
+    expect(head.endsWith('残っている割合(まとまり),開始時の基準(記録),開始時の基準(推定),照合不可(理由別),比べた時点までの日数(中央値),AI の実働が短い,推定人手工数(申告・時間),実稼働時間(申告・時間),推定人手工数(申告)÷ 実稼働時間(申告),浮いた時間(申告・時間)')).toBe(true);
     expect(row(t, 'DEMO-101')).toMatchObject({ '推定と実働の記録があるセッション': '1', '比を出さない理由': '推定と実働の記録があるセッションが下限に届かない' });
   });
 

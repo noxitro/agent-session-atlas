@@ -133,6 +133,7 @@ pub fn parse_judgments(raw: &Value) -> Result<JudgmentsIndex> {
             rework: num(a.get("rework")),
             effects: JudgmentEffects { instructions: score("instructionsEffect"), wiki: score("wikiEffect"), skills_agents: score("skillsAgentsEffect") },
             rationale: str_of(h.get("rationale")),
+            outcome_rationale: str_of(a.get("rationale")),
             backend: str_of(obj(x.get("judge")).get("backend")).or_else(|| str_of(judge.get("backend"))),
             model: match item_judge {
                 Some(ij) => str_of(ij.get("model")),

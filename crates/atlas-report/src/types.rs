@@ -14,7 +14,7 @@ use atlas_core::types::{Friction, LineChanges, ProjectSource, TodoSummary, Token
 use serde::{Deserialize, Serialize};
 
 /// 埋め込みデータの版(lib/types.ts の REPORT_DATA_VERSION。版の履歴はそちらの先頭のコメントを参照)
-pub const REPORT_DATA_VERSION: i64 = 23;
+pub const REPORT_DATA_VERSION: i64 = 24;
 
 /// llm-wiki のページごとの LLM の見立て [ページの名前, yes | no | unknown, 理由](judgments.json から読んだ形。lib/types.ts の WikiPageVerdict)
 pub type WikiPageVerdict = (String, String, String);
@@ -121,6 +121,9 @@ pub struct JudgmentSummary {
     pub effects: JudgmentEffects,
     /// 工数推定の根拠。HTML 本体には埋め込まず詳細ページだけに出す
     pub rationale: Option<String>,
+    /// 成果(aiOutcome)の判定の理由。HTML 本体には埋め込まず、タスクの詳細ページだけに出す(埋め込みの要約では None にして省く)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome_rationale: Option<String>,
     /// この判定を出したバックエンド
     pub backend: Option<String>,
     /// この判定を出したモデル(項目の judge.model。項目に judge が無い古い判定は、ファイル全体の judge.model)。分からなければ省く
