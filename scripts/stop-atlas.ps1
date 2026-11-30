@@ -1,7 +1,7 @@
-﻿# このフォルダの atlas を、すべて止める(stop.bat が呼ぶ)。atlas.bat も、開くたびに最初に -ViewersOnly で呼ぶ。
-# どこかのブラウザのタブが開いたままで画面のサーバが動き続けていると、atlas.bat は更新を飛ばし、前のサーバを開き直すだけになる。
-# そのため atlas.bat は、画面のサーバだけが動いていれば、それを止めてから更新・集計・新しいサーバの起動に進む(-ViewersOnly)。
-# 集計などが動いているときと、ATLAS_NO_AUTO_UPDATE=1 のときは atlas.bat は止めないので、そういうときに stop.bat で止める。
+﻿# このフォルダの atlas を、すべて止める(stop.bat が呼ぶ)。atlas.bat と open-folder.bat も、開くたびに最初に -ViewersOnly で呼ぶ。
+# どこかのブラウザのタブが開いたままで画面のサーバが動き続けていると、更新が飛ばされ、前の版のまま開くことになる。
+# そのため atlas.bat と open-folder.bat は、画面のサーバだけが動いていれば、それを止めてから更新・集計・新しいサーバの起動に進む(-ViewersOnly)。
+# 集計などが動いているときと、ATLAS_NO_AUTO_UPDATE=1 のときは止めないので、そういうときに stop.bat で止める。
 # 画面から別のフォルダを開いたときのサーバは、窓の無いまま動く(crates/atlas-cli/src/folders.rs の launch_detached)。そういうものも止める。
 #
 # 止めるもの: 実行ファイルが、このフォルダの bin\atlas.exe(置き換えで移した bin\atlas.prev.exe・bin\atlas.old-*.exe を含む)のプロセスと、その子孫
@@ -12,7 +12,7 @@
 # 止めた後、残った印(out\ と out-folders\<キー>\out\ の .serve.json・.job.json)と、置き換えで移した前の実行ファイルを消す。
 #
 #   -Yes          尋ねずに止める
-#   -ViewersOnly  atlas.bat が呼ぶ。動いているのが画面のサーバだけのときだけ、尋ねずに止める。画面のサーバとみなすのは、
+#   -ViewersOnly  atlas.bat と open-folder.bat が呼ぶ。動いているのが画面のサーバだけのときだけ、尋ねずに止める。画面のサーバとみなすのは、
 #                 中の atlas がどれも serve・open で、集計の印(.job.json)の pid でもなく、atlas でも窓の付き物(conhost.exe)でもない子がいないもの
 #                 (サーバの中の集計・全文の書き出し・フォルダを選ぶ画面などが動いていれば、画面のサーバとみなさない)。
 #                 ほかの処理が動いていれば、何も止めず・尋ねずに、その旨を 1 行出して終わる。何も動いていなければ何も出さない。
