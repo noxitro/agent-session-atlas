@@ -59,6 +59,7 @@ import { REPORT_DATA_VERSION } from '../packages/report/src/lib/types.ts';
 import { mainEffortOf } from '../packages/report/src/lib/main-effort.ts';
 import { HOURS_TEXT_FLOOR, SHORT_ACTIVE_TEXT, hoursPairText, hoursRangeText, hoursShareText, hoursText, plainRatioText, ratioRangeText, ratioText, shortActive } from '../packages/report/src/lib/effort-ratio.ts';
 import { reportedWhyText, savedHoursText } from '../packages/report/src/lib/tasks.ts';
+import { EFFECT_ESTIMATE_NOTE, EFFECT_RATIO_LABEL_QUALIFIED, EFFECT_REPORTED_RATIO_LABEL, EFFECT_TIME_LABELS } from '../packages/report/src/lib/task-effect.ts';
 import { PHASES, sessionTurns } from '../packages/report/src/shared/turns.ts';
 import type { SessionRecord, SessionTests } from '../packages/report/src/shared/types.ts';
 import { USD_PER_AIU, usdText } from '../packages/report/src/lib/cost.ts';
@@ -341,6 +342,8 @@ function dumpWith(
     plainRatios: [...RATIOS.map((r) => plainRatioText(r)), plainRatioText(null)],
     saved: hours.flatMap((h) => [savedHoursText(h), savedHoursText(-h - 0.25)]),
     reportedWhy: REPORTED_WHY_CASES.map(([ratioWhy, tasks, min]) => reportedWhyText({ ratioWhy, tasks, min })),
+    // 主役の組の言葉(概況の「効いているか」・タスクのタブの要約は lib/task-effect.ts、タスクの詳細ページは effort_ratio.rs)
+    effectLabels: [...Object.values(EFFECT_TIME_LABELS), EFFECT_RATIO_LABEL_QUALIFIED, EFFECT_REPORTED_RATIO_LABEL, EFFECT_ESTIMATE_NOTE],
   });
 
   // 表示名・メモ・用語

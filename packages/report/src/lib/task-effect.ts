@@ -195,6 +195,22 @@ export function effectTimes(state: TaskEffectState, o: TimesBucket, judged: bool
 /** 主役の組の下の共通の 1 行の後半(推定の値を出すときだけ)。詳しい限定の文(人が付き添った時間などを含まない)は「読み方」に置く */
 export const EFFECT_ESTIMATE_NOTE = 'LLM の推定で、削減量ではなく目安です';
 
+/** LLM の推定の比の行の項目名。申告の比の行と並べるとき(と、タスクのタブの要約・タスクの詳細ページ)は、どちらの比かを言葉で分ける */
+export const EFFECT_RATIO_LABEL = '推定人手工数 ÷ AI の実働';
+export const EFFECT_RATIO_LABEL_QUALIFIED = '推定人手工数(LLM の推定)÷ AI の実働(記録)';
+/** 申告どうしの比の行の項目名 */
+export const EFFECT_REPORTED_RATIO_LABEL = '推定人手工数(申告)÷ 実稼働時間(申告)';
+/**
+ * 主役の組の時間の項目名(概況の「効いているか」・タスクのタブの要約・タスクの詳細ページ(Rust の effort_ratio::EFFECT_TIME_LABELS)で同じ。parity で比べる)。
+ * 申告の 2 つは、申告があるときだけ並べる
+ */
+export const EFFECT_TIME_LABELS = {
+  reportedHuman: '人手でやった場合(申告)',
+  human: '人手でやった場合(LLM の推定)',
+  reportedActual: 'AI を使って終えるまで(申告)',
+  ai: 'AI が動いた時間(記録)',
+} as const;
+
 /**
  * 主役の組(2 つの時間)の下に 1 回だけ置く、何の合計かの句(「。」なし)。人手と AI は同じ母集団なので、値ごとに繰り返さない。
  * AI が動いた時間が、同じ画面の「規模と推移」の実働時間(表示中の全セッション)と違って見えるとき、どの母集団の値かを数字の近くで読めるように。

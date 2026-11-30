@@ -1,13 +1,14 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import EffectHours from './EffectHours.svelte';
   import type { Aggregate } from '../../lib/aggregate.ts';
   import { activeTotal, dec, int, percent } from '../../lib/format.ts';
   import { judgeHint } from '../../lib/hints.ts';
-  import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_TEXT, gatedEffortRatio, hoursRangeText, hoursText, plainRatioText, ratioRangeText, ratioText, ratioWhyText } from '../../lib/effort-ratio.ts';
+  import { EFFORT_RATIO_MIN_SESSIONS, gatedEffortRatio, hoursText, plainRatioText, ratioWhyText } from '../../lib/effort-ratio.ts';
   import { COST_PARTIAL_SHORT, costPartial, costScopeShortText, perHourShortText, usdText } from '../../lib/cost.ts';
   import { REASON_LABEL, RETENTION_MIN_SESSIONS } from '../../lib/retention.ts';
-  import { hasReported, reportedWhyText, savedHoursText, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
-  import { EFFECT_ESTIMATE_NOTE, effectCost, effectTimes, effectTimesScopeText, taskEffectState, taskQuality, taskRangeWhyText, taskRetention, taskSessionsFewText } from '../../lib/task-effect.ts';
+  import { hasReported, reportedDefsText, reportedWhyText, savedHoursText, taskIncludedNote, workHoursText } from '../../lib/tasks.ts';
+  import { EFFECT_ESTIMATE_NOTE, EFFECT_RATIO_LABEL, EFFECT_RATIO_LABEL_QUALIFIED, effectCost, effectTimes, effectTimesScopeText, taskEffectState, taskQuality, taskRangeWhyText, taskRetention, taskSessionsFewText } from '../../lib/task-effect.ts';
   import type { ReportData, SessionSummary, TasksReport } from '../../lib/types.ts';
   import Explain from './Explain.svelte';
 
@@ -22,6 +23,8 @@
   // 比を出さない(未判定・判定済みが無い・下限未満)ときは、人手の推定を「未判定」「—」と理由にし、AI の時間は表示中の全セッションの実働の合計を出す。
   // タスクの所要(開始〜完了の経過)は待ち・並行を含み工数ではないので、比にも主役にも入れず、値は「読み方」とタスクのタブの表に出す。
   // タスクの値は集計したときのもの(tasks.items)で絞り込みに従わず、セッションの値は絞り込み後の集計(agg)から。
+  // タスク単位で管理ツールの XML に申告の時間があれば、主役の組をタスクのタブの要約と同じ 2 × 2(人手: 申告 | LLM の推定、AI: 申告 | 記録)にし、
+  // 申告どうしの比と浮いた時間を LLM の推定の比とは別の行に出す(時間の組と比の行は EffectHours.svelte をタスクのタブと共有する)。
   // 右の列に費用(定価換算の目安)と、タスク単位のときは成果の扱い(LLM の判定)と AI の変更の残存(VCS の記録)を別々の欄に置く(1 つの点数にしない)
   let {
     agg,
@@ -64,17 +67,6 @@
   /** 主役の組の 2 つの時間と比(同じ母集団) */
   const times = $derived(effectTimes(tm, o, judged));
   const aiH = $derived((times.aiMs ?? 0) / H);
-  /** 2 つの時間の下の細い棒の物差しの最大(推定の幅の上端が収まるように) */
-  const scale = $derived(times.human ? Math.max(times.human.high ?? 0, times.human.hours, aiH) || 1 : 1);
-  const pct = (v: number, m: number): number => Math.max(0, Math.min(100, (v / m) * 100));
-  /** 棒の幅。0 より大きい値は、物差しに比べて小さくても 2px は描く(0 と、ごく小さい値を分ける) */
-  const w = (v: number, m: number): string => (v > 0 ? `max(2px, ${pct(v, m)}%)` : '0');
-  /** 主役の組の値を、数と単位に分ける(単位は 1 段小さい字で、数を主役の大きさにする) */
-  const parts = (t: string): { t: string; num: boolean }[] =>
-    t
-      .split(/([\d,.]+)/)
-      .filter(Boolean)
-      .map((x) => ({ t: x, num: /^[\d,.]+$/.test(x) }));
   /** AI が動いた時間の値。比を出すときは比と同じ書き方(hoursText)、出さないときは規模と推移の実働時間と同じ値・同じ書き方 */
   const aiText = $derived(times.aiMs == null ? '記録なし' : times.base === 'shown' ? activeTotal(times.aiMs) : hoursText(aiH));
   /** 2 つの時間の下の共通の 1 行の前半(何の合計か。人手と AI で同じ母集団なので 1 回だけ) */
@@ -91,8 +83,13 @@
     if (tm.why === 'fewSessions') return `管理ツールのタスクは、${taskSessionsFewText(tm)}。セッションの単位で出しています。`;
     return `管理ツールのタスクは、比べられる完了タスクの AI の実働の合計が 0 なので、セッションの単位で出しています。`;
   });
-  /** 申告の時間(管理ツールの XML)。2 つの申告がそろった完了タスクがあれば、申告どうしの比を別の欄に出す(主役の組には入れない) */
-  const rep = $derived(hasReported(tasks) && tasks?.summary.reported && tasks.summary.reported.tasks > 0 ? tasks.summary.reported : null);
+  /**
+   * 申告の時間(管理ツールの XML)。タスク単位のときは、タスクのタブの要約と同じ条件(どれかのタスクに申告がある)で、主役の組を 4 つの時間の 2 × 2 にする
+   * (人手: 申告 | LLM の推定、AI: 申告 | 記録。部品も同じ EffectHours)。セッション単位のときは主役の組(絞り込みに従うセッションの値)に入れず、
+   * 2 つの申告がそろった完了タスクがあれば、申告どうしの比を右の列の別の欄に出す
+   */
+  const repMain = $derived(tm.mode === 'tasks' && hasReported(tasks) ? tasks!.summary.reported! : null);
+  const repSide = $derived(tm.mode !== 'tasks' && hasReported(tasks) && tasks?.summary.reported && tasks.summary.reported.tasks > 0 ? tasks.summary.reported : null);
 
   // 費用(定価換算の目安)。主の額は記録のある全体(セッション単位なら表示中のセッション全体)、1 時間あたりは比の母集団で。
   // 母集団の言い方の全文・premium request だけのセッション・換算の前提は「信じてよいか」の AIU の行と費用の換算の前提の行に
@@ -112,10 +109,6 @@
     return `残っている(そのまま + 直されて)÷ 照合できた ${int(kept.hunks)} まとまり。${scope}${base}${reasons}`;
   });
 </script>
-
-{#snippet big(t: string)}
-  {#each parts(t) as p, i (i)}<span class={p.num ? 'num' : 'unit'}>{p.t}</span>{/each}
-{/snippet}
 
 <section class="section effect" id="effect" aria-labelledby="effect-h" data-mode={tm.mode} data-state={tm.mode === 'tasks' ? 'tasks' : mode === 'estimate' ? (gated.ratio != null ? 'ratio' : gated.why) : mode} data-testid="effect">
   <div class="section-head explained">
@@ -145,7 +138,9 @@
           <p data-testid="effect-task-tool-hint">管理ツールのタスクの XML を設定すると、タスクごとの効果が出ます(<a href="glossary.html#task-tool">設定の仕方</a>)。</p>
         {/if}
       {/if}
-      {#if rep}
+      {#if repMain}
+        <p data-testid="effect-reported-note">{reportedDefsText(repMain)}値は絞り込みに従いません。時間の棒は、申告の組と、LLM の推定と記録の組で別の物差しです(母集団が違うため)。{#if repMain.pairTasks > 0}<span data-testid="effect-pair">人手を申告と LLM の推定の両方で出せる完了タスク {int(repMain.pairTasks)} 件では、申告 <strong data-testid="effect-pair-reported">{hoursText(repMain.pairReportedHours)}</strong>・LLM の推定 <strong data-testid="effect-pair-llm">{hoursText(repMain.pairLlmHours)}</strong> です(タスクのタブの要約では枠の中に出します)。</span>{/if}</p>
+      {:else if repSide}
         <p data-testid="effect-reported-note">「申告」の欄は、管理ツールに作業者が入れた推定人手工数と実稼働時間を、2 つの申告がそろった完了タスクで足して割ったものです(記録でも LLM の推定でもなく、主役の 2 つの時間とは別に出します。値は絞り込みに従いません)。</p>
       {/if}
       <p>AI の費用は、AIU の合計を 1 AIU = 1 AI クレジット($0.01)とみなして USD にした定価換算の目安です。プランに含まれる枠や割引を引いていないので、実際の請求額ではありません。主の額は、{tm.mode === 'tasks' ? '比べられる完了タスクに紐づいたセッション(タスクの数で等分)' : '表示中のセッション全体'}のうち AIU の記録がある分の合計で、記録の無いセッションは足さずに件数を書きます(記録が一部だけなら、実際より少なく出ます)。推定人手 1 時間あたりの費用は、比と同じ母集団のうち推定人手工数と AIU の記録の両方があるセッションで数えます(<a href="glossary.html#ai-cost">用語の説明</a>)。</p>
@@ -163,59 +158,38 @@
     <div class="main">
       <div class="hero">
         <!-- 主役の組: 2 つの時間を同じ重さで並べる(広い列は横、狭い列は縦)。どちらの単位でも同じ言葉。
-             値の下の細い棒は同じ物差し(推定 = 淡い塗りと線と幅のひげ、記録 = 濃い塗り)で、大きさの違いを目で見せる(値の字は繰り返さない) -->
-        <div class="times" data-testid="effect-times">
-          <div class="time" data-testid="effect-time-human">
-            <span class="time-k"><span class="swatch est" aria-hidden="true"></span>人手でやった場合(LLM の推定)<span class="est-tag">推定</span></span>
-            {#if times.human}
-              <span class="time-v" data-testid="effect-human">{@render big(hoursText(times.human.hours))}</span>
-              {#if times.human.low != null && times.human.high != null}
-                <span class="time-sub" data-testid="effect-human-range">幅 {hoursRangeText(times.human.low, times.human.high)}</span>
+             値の下の細い棒は同じ物差し(推定 = 淡い塗りと線と幅のひげ、記録 = 濃い塗り)で、大きさの違いを目で見せる(値の字は繰り返さない)。
+             タスク単位で申告があるときは、タスクのタブの要約と同じ 2 × 2(人手: 申告 | LLM の推定、AI: 申告 | 記録)と、申告どうしの比の行。部品も同じ(EffectHours) -->
+        <EffectHours
+          id="effect"
+          {times}
+          aiHours={aiH}
+          {aiText}
+          aiOff={times.aiMs == null}
+          aiTestid={times.base === 'shown' ? 'effect-ai-total' : 'effect-ai'}
+          humanOff={mode === 'unjudged' ? '未判定' : '—'}
+          rangeWhy={taskRangeWhyText(tm.mode === 'tasks' ? tm.rangeWhy : null)}
+          rep={repMain}
+          ratioLabel={repMain ? EFFECT_RATIO_LABEL_QUALIFIED : EFFECT_RATIO_LABEL}
+          pair={false}
+        >
+          {#snippet scope()}
+            {#if times.base === 'shown'}
+              <!-- 人手の推定を出さない理由(1 行) -->
+              {#if mode === 'estimate'}
+                <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o)}</p>
+              {:else if mode === 'unjudged'}
+                <p class="hero-why" data-testid="effect-unjudged">LLM による推定はまだありません。{editable ? judgeHint('工数', { editable }) : 'atlas.bat で開いた画面の「判定する…」から実行できます。'}</p>
+              {:else if mode === 'none-in-filter'}
+                <p class="hero-why" data-testid="effect-none">この絞り込みには判定済みのセッションがありません(判定済み {int(meta.items)} セッション)。</p>
               {:else}
-                <span class="time-sub off" data-testid="effect-ratio-range-why">{taskRangeWhyText(tm.mode === 'tasks' ? tm.rangeWhy : null) || '幅は出していません'}</span>
+                <p class="hero-why" data-testid="effort-uncertain">LLM の推定。判定済み {int(o.judgedSessions)} セッションはどれも確信度の低い推定(計 {dec(o.humanUncertain.hours)} 時間)なので、合計にしていません</p>
               {/if}
-              <span class="track" aria-hidden="true">
-                <span class="bar est" style="width:{w(times.human.hours, scale)}"></span>
-                {#if times.human.low != null && times.human.high != null}<span class="whisker" style="left:{pct(times.human.low, scale)}%;width:{pct(times.human.high, scale) - pct(times.human.low, scale)}%"></span>{/if}
-              </span>
-            {:else}
-              <span class="time-v off" data-testid="effect-human">{mode === 'unjudged' ? '未判定' : '—'}</span>
             {/if}
-          </div>
-          <div class="time" data-testid="effect-time-ai">
-            <span class="time-k"><span class="swatch rec-ai" aria-hidden="true"></span>AI が動いた時間(記録)</span>
-            <span class="time-v" class:off={times.aiMs == null} data-testid={times.base === 'shown' ? 'effect-ai-total' : 'effect-ai'}>{@render big(aiText)}</span>
-            {#if times.human}
-              <span class="track" aria-hidden="true"><span class="bar rec" style="width:{w(aiH, scale)}"></span></span>
-            {/if}
-          </div>
-        </div>
-
-        {#if times.base === 'shown'}
-          <!-- 人手の推定を出さない理由(1 行) -->
-          {#if mode === 'estimate'}
-            <p class="hero-why" data-testid="effect-ratio-why">{ratioWhyText(gated, o)}</p>
-          {:else if mode === 'unjudged'}
-            <p class="hero-why" data-testid="effect-unjudged">LLM による推定はまだありません。{editable ? judgeHint('工数', { editable }) : 'atlas.bat で開いた画面の「判定する…」から実行できます。'}</p>
-          {:else if mode === 'none-in-filter'}
-            <p class="hero-why" data-testid="effect-none">この絞り込みには判定済みのセッションがありません(判定済み {int(meta.items)} セッション)。</p>
-          {:else}
-            <p class="hero-why" data-testid="effort-uncertain">LLM の推定。判定済み {int(o.judgedSessions)} セッションはどれも確信度の低い推定(計 {dec(o.humanUncertain.hours)} 時間)なので、合計にしていません</p>
-          {/if}
-        {/if}
-        <!-- 2 つの時間に共通の 1 行: 何件の合計か(表示中の何 % か)と、推定であること。大きな数字だけを読む人が全体の値と受け取らないように、組のすぐ下に 1 回だけ -->
-        <p class="times-of" data-testid="effect-times-of">{timesOf}{#if tm.mode === 'tasks'}<span data-testid="effect-tasks-fixed">(絞り込みに従いません)</span>{/if}。{#if times.human}{EFFECT_ESTIMATE_NOTE}。{/if}</p>
-
-        {#if times.ratio != null}
-          <!-- 比は小さな 1 行(項目名は用語の説明へのリンク。比が何を含まないかを、そこで読める)。AI の実働が短いときは、同じ行に注意 -->
-          <p class="ratio" data-testid="effect-ratio-line">
-            <a class="ratio-k" href="glossary.html#human-vs-ai">推定人手工数 ÷ AI の実働</a>
-            <span class="ratio-v"><strong data-testid="effect-ratio">{ratioText(times.ratio)}</strong>{#if times.range}<span class="ratio-range">(<span data-testid="effect-ratio-range">{ratioRangeText(times.range)}</span>)</span>{/if}</span>
-            {#if times.short}
-              <span class="warn-mark" data-testid="effect-ratio-short"><Icon name="warn" /><span><span class="sr-only">注意: </span>{SHORT_ACTIVE_TEXT}</span></span>
-            {/if}
-          </p>
-        {/if}
+            <!-- 時間の組に共通の 1 行: 何件の合計か(表示中の何 % か)と、推定であること。大きな数字だけを読む人が全体の値と受け取らないように、組のすぐ下に 1 回だけ -->
+            <p class="times-of" data-testid="effect-times-of">{repMain ? '「推定」と「記録」は、' : ''}{timesOf}{#if tm.mode === 'tasks'}<span data-testid="effect-tasks-fixed">(絞り込みに従いません)</span>{/if}。{#if times.human}{EFFECT_ESTIMATE_NOTE}。{/if}</p>
+          {/snippet}
+        </EffectHours>
       </div>
 
       <!-- 右の列: 費用の欄(記録のある全体の額と、その隣に推定人手 1 時間あたりの費用)。タスク単位なら、その下に成果の扱いと残存の欄。
@@ -238,13 +212,14 @@
             <span class="fn" data-testid="effect-cost-per-hour-scope">{perHourShortText(cost.perHour, int)}</span>
           </div>
         </div>
-        {#if rep}
-          <!-- 申告どうしの比(管理ツールの推定人手工数 ÷ 実稼働時間)。記録・LLM の推定とは別の欄で、1 つの点数にしない -->
+        {#if repSide}
+          <!-- セッション単位のときの申告どうしの比(管理ツールの推定人手工数 ÷ 実稼働時間)。主役の組(絞り込みに従うセッションの値)とは別の欄で、1 つの点数にしない。
+               タスク単位のときは主役の 2 × 2 と比の行に出すので、ここには重ねない -->
           <div class="facts sep" data-testid="effect-reported">
             <div class="fact">
               <span class="fk">推定人手工数(申告)÷ 実稼働時間(申告)<span class="dec-tag">申告</span></span>
-              <span class="fv" class:off={rep.ratio == null} data-testid="effect-reported-ratio">{plainRatioText(rep.ratio)}</span>
-              <span class="fn">申告がそろった完了タスク {int(rep.tasks)} 件(推定人手 {hoursText(rep.estimateHours)}・実稼働 {hoursText(rep.actualHours)}・浮いた {savedHoursText(rep.savedHours)}){#if rep.ratio == null}。{reportedWhyText(rep)}{/if}</span>
+              <span class="fv" class:off={repSide.ratio == null} data-testid="effect-reported-ratio">{plainRatioText(repSide.ratio)}</span>
+              <span class="fn">申告がそろった完了タスク {int(repSide.tasks)} 件(推定人手 {hoursText(repSide.estimateHours)}・実稼働 {hoursText(repSide.actualHours)}・浮いた {savedHoursText(repSide.savedHours)}){#if repSide.ratio == null}。{reportedWhyText(repSide)}{/if}</span>
             </div>
           </div>
         {/if}
@@ -365,128 +340,6 @@
     }
   }
 
-  /* 主役の組: 2 つの時間。各列は 項目名・値・幅・細い棒 の 4 段で、横に並べたときは段をそろえる(subgrid。項目名の行数が違っても、値と棒の高さがそろう。
-     AI の側の幅の段は空けておき、棒の段が人手の側とそろう) */
-  .times {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px 24px;
-  }
-  .time {
-    display: grid;
-    grid-template-rows: subgrid;
-    grid-row: span 4;
-    min-width: 0;
-    /* container-type を付けない(包含のある要素は subgrid にならず、段がそろわない)。字の大きさは主役の列の幅(.hero)で抑える */
-  }
-  /* 縦に積むときは、2 つの時間の間を空ける */
-  .time + .time {
-    margin-top: 12px;
-  }
-  /* 横に並べるのは、主役の列が 2 つの値を主役に近い大きさで置ける幅のとき(列の幅は px で決める。em は列の字の大きさで変わるため) */
-  @container (min-width: 340px) {
-    .times {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-    .time + .time {
-      margin-top: 0;
-    }
-    /* 横に並べたときの値の字は、列の半分の幅で抑える */
-    .time-v .num {
-      font-size: min(var(--fs-hero), 12.5cqi);
-    }
-  }
-  .time-k {
-    align-self: end;
-    font-size: var(--fs-note);
-    color: var(--ink-2);
-  }
-  /* この画面でいちばん大きい字(主役の組は 1 画面に 1 つ)。数を主役の大きさに、単位を 1 段小さく。等幅数字にしない */
-  .time-v {
-    display: block;
-    font-weight: 600;
-    line-height: 1.1;
-    white-space: nowrap;
-  }
-  /* 縦に積むときは、列の幅で抑える(数と単位の間は改行しないので、はみ出さないように) */
-  .time-v .num {
-    font-size: min(var(--fs-hero), 20cqi);
-    letter-spacing: -0.02em;
-  }
-  .time-v .unit {
-    font-size: var(--fs-field);
-    letter-spacing: 0;
-  }
-  /* 値の無いときの「—」「未判定」「記録なし」は、主役の大きさにしない(空の値を大きな字で見せない) */
-  .time-v.off {
-    font-size: var(--fs-metric);
-    color: var(--ink-3);
-    line-height: 1.25;
-  }
-  .time-v.off :is(.num, .unit) {
-    font-size: inherit;
-  }
-  .time-sub {
-    grid-row: 3;
-    font-size: var(--fs-table);
-    font-weight: 600;
-    color: var(--ink-2);
-    font-variant-numeric: tabular-nums;
-  }
-  /* 幅を出さないときの理由(幅の場所に、幅より 1 段弱く) */
-  .time-sub.off {
-    font-size: var(--fs-note);
-    font-weight: 400;
-    color: var(--ink-3);
-  }
-  /* 2 つの時間の細い棒(同じ物差し。値の字は繰り返さない)。値の段がそろうよう、4 段目に置く */
-  .track {
-    grid-row: 4;
-    position: relative;
-    display: block;
-    height: 8px;
-    margin-top: 6px;
-  }
-  /* 棒の根元は直角、値の側の端だけ角を丸める */
-  .bar {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    border-radius: 0 var(--r-bar) var(--r-bar) 0;
-    transition: var(--bar-move);
-  }
-  .bar.rec {
-    background: var(--s1);
-  }
-  /* 推定: 淡い塗りと、推定の色の細い線(淡い塗りだけでは地との差が小さいため) */
-  .bar.est {
-    background: var(--est-wash);
-    border: 1px solid var(--s2);
-    border-left: 0;
-  }
-  /* 推定の幅(low〜high)のひげ: 細い横線と両端の短い縦線 */
-  .whisker {
-    position: absolute;
-    top: 50%;
-    height: 12px;
-    transform: translateY(-50%);
-    border-left: 1.5px solid var(--s2);
-    border-right: 1.5px solid var(--s2);
-    transition:
-      left var(--dur-bar) var(--ease-out),
-      width var(--dur-bar) var(--ease-out);
-  }
-  .whisker::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    border-top: 1.5px solid var(--s2);
-    transform: translateY(-50%);
-  }
-
   /* 人手の推定を出さない理由の 1 行(墨) */
   .hero-why {
     margin: 10px 0 0;
@@ -504,40 +357,6 @@
   .hero-why + .times-of {
     margin-top: 4px;
   }
-  /* 比の小さな 1 行: 上の 1px の線で区切り、項目名(用語のリンク)・墨の値・幅と、要るときは注意を 1 行に */
-  .ratio {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 8px;
-    margin: 10px 0 0;
-    padding-top: 6px;
-    border-top: 1px solid var(--rule);
-    max-width: 60ch;
-    font-size: var(--fs-table);
-  }
-  .ratio-k {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    color: var(--ink-2);
-    text-decoration-color: var(--rule-strong);
-  }
-  .ratio-k:hover {
-    color: var(--accent);
-  }
-  .ratio-v {
-    white-space: nowrap;
-  }
-  .ratio-v strong {
-    font-size: var(--fs-body);
-    font-weight: 600;
-    color: var(--ink);
-  }
-  .ratio-range {
-    color: var(--ink-2);
-  }
-
   /* 最後の行: 内訳と「信じてよいか」へのリンク(広い面では右の列の下端、それより狭い面では幅いっぱいの右寄せ) */
   .links {
     display: flex;
@@ -620,9 +439,6 @@
     gap: 4px;
     color: var(--warn);
   }
-  .ratio .warn-mark {
-    font-size: var(--fs-note);
-  }
   .warn-mark :global(svg.icon) {
     align-self: center;
     flex: none;
@@ -653,24 +469,6 @@
     }
     .facts.sep .fact:first-child {
       padding-top: 8px;
-    }
-  }
-  /* ハイコントラスト(forced-colors): 塗りが消えるので、記録は塗り、推定は破線の枠で描く */
-  @media (forced-colors: active) {
-    .bar,
-    .whisker {
-      forced-color-adjust: none;
-    }
-    .bar.rec {
-      background: CanvasText;
-    }
-    .bar.est {
-      background: Canvas;
-      border: 1px dashed CanvasText;
-    }
-    .whisker,
-    .whisker::before {
-      border-color: CanvasText;
     }
   }
 </style>

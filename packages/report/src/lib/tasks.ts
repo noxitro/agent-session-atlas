@@ -233,6 +233,14 @@ export function reportedWhyText(s: Pick<ReportedSummary, 'ratioWhy' | 'tasks' | 
   return '実稼働時間(申告)の合計が 0 です';
 }
 
+/**
+ * 申告の時間の読み方の 1 段落(タスクのタブの要約と概況の「効いているか」の「読み方」で同じ文)。
+ * 申告が記録でも LLM の推定でもないこと・2 つの項目名が何か・合計と比を数えるタスク・下限・片方だけのタスクの数・1 つの点数にしないこと
+ */
+export function reportedDefsText(s: Pick<ReportedSummary, 'min' | 'withEstimate' | 'withActual'>): string {
+  return `「申告」の札の値は、作業者が管理ツールに入れた時間で、記録でも LLM の推定でもありません。「人手でやった場合(申告)」は推定人手工数(AI を使わずに人がやった場合の見込み)、「AI を使って終えるまで(申告)」は実稼働時間です。合計と比(推定人手工数(申告)÷ 実稼働時間(申告))と浮いた時間(その差)は、セッションが紐づいた完了タスクのうち、2 つの申告がそろったものだけで数え、そのタスクが下限(${int(s.min)} 件)に届かなければ比を出しません。片方だけのタスクは比べません(推定人手工数の申告 ${int(s.withEstimate)} 件・実稼働時間の申告 ${int(s.withActual)} 件)。申告と LLM の推定は、同じタスクでの合計を並べるだけで、差を 1 つの点数にしません。`;
+}
+
 /** 紐づけの出所ごとの数(0 のものは出さない)。例: 機械 2・手動 1 */
 export function linkCounts(c: Record<TaskLinkSource, number>): string {
   return (Object.keys(LINK_SOURCE_LABEL) as TaskLinkSource[])
