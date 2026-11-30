@@ -188,11 +188,11 @@ describe('概況の 4 つの問い', () => {
     expect(await explain.getByTestId('effect-task-work').textContent()).toContain('タスクの所要(最初のセッションの開始から完了を確認した時刻までの、稼働時間帯に入る時間)');
     expect(await explain.getByTestId('effect-task-work').textContent()).toContain('工数ではないので、比にも 2 つの時間にも入れていません');
     expect(await page.getByTestId('cover-tasks-work').textContent()).toBe(hoursText(t.summary.workMs / 3_600_000));
-    expect(await page.getByTestId('trust-tasks-included').innerText()).toBe(await page.getByTestId('tasks-included').innerText());
+    expect(await page.getByTestId('trust-tasks-included').innerText()).toBe(await page.getByTestId('tasks-included').textContent());
     expect(await page.getByTestId('effect-task-hint').count()).toBe(0);
-    // タスクの節の比は所要で割ったもの(言葉と比はそのまま)。主役の枠からタスクの節へ辿れる
-    expect(await page.getByTestId('tasks-ratio').innerText()).toBe(ratioText(t.summary.ratio));
-    expect(await effect().locator('a[href="#tasks"]').count()).toBeGreaterThan(0);
+    // 所要で割った比はもう出さない。主役の枠からタスクのタブの表へ辿れる
+    expect(await page.getByTestId('tasks-ratio').count()).toBe(0);
+    expect(await effect().getByTestId('effect-tasks-link').getAttribute('href')).toBe('#tasks');
     // 推定人手 1 時間あたりの費用は、右の列の費用の欄の隣(同じ欄の並び)
     expect(await effect().locator('.right [data-testid="effect-facts"] > [data-testid="effect-cost"] + [data-testid="effect-cost-per-hour"]').count()).toBe(1);
     expect(await effect().locator('.hero [data-testid="effect-cost-per-hour"]').count()).toBe(0);

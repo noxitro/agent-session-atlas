@@ -181,8 +181,8 @@ pub struct BuildInput<'a> {
     pub library: Option<bool>,
     /// sessions.json の desktop(data.db の読み取りの状態)
     pub desktop_meta: Option<&'a SessionsDesktop>,
-    /// 管理ツールのタスクの節(tasks::view::TasksView を値にしたもの)。設定もタスクの記録も無ければ None
-    pub tasks: Option<Value>,
+    /// 管理ツールのタスクの節。設定もタスクの記録も無ければ None(あれば out/tasks/ にタスクの詳細ページも書く)
+    pub tasks: Option<crate::tasks::view::TasksView>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -327,7 +327,7 @@ struct ReportData<'a> {
     warnings: WarningsOut,
     /// 管理ツールのタスク(tasks::view::TasksView)。設定もタスクの記録も無ければ省く
     #[serde(skip_serializing_if = "Option::is_none")]
-    tasks: Option<&'a Value>,
+    tasks: Option<&'a crate::tasks::view::TasksView>,
 }
 
 #[derive(Serialize)]
@@ -699,7 +699,8 @@ pub fn build_report(input: BuildInput<'_>) -> Result<BuildResult> {
     let library_href = library_on.then(|| format!("../{INSTRUCTIONS_FILE}"));
     let retention_meta_ref = retention_out.as_ref();
     // 管理ツールのタスクの行(タスクの節があるときだけ。セッションの並びと同じ)
-    let task_row_of: Vec<crate::detail::DetailTask> = match &input.tasks {
+    let task_value: Option<Value> = input.tasks.as_ref().map(serde_json::to_value).transpose()?;
+    let task_row_of: Vec<crate::detail::DetailTask> = match &task_value {
         Some(t) => input.sessions.iter().map(|r| crate::detail::DetailTask::from_view(t, &r.id)).collect(),
         None => vec![],
     };
@@ -744,6 +745,41 @@ pub fn build_report(input: BuildInput<'_>) -> Result<BuildResult> {
         .collect();
     writer.finish()?;
     let detail_bytes: u64 = pages.iter().sum();
+
+    // タスクの詳細ページ: 前回の生成物を消してから、セッションの紐づいたタスクの分を書く(タスクの節が無ければフォルダごと残さない)
+    let task_dir = input.out_dir.join(crate::tasks::page::TASK_PAGE_DIR);
+    atlas_core::fs_retry::remove_tree(&task_dir)?;
+    if let Some(view) = &input.tasks {
+        std::fs::create_dir_all(&task_dir)?;
+        let records: HashMap<&str, &SessionRecord> = input.sessions.iter().map(|r| (r.id.as_str(), *r)).collect();
+        let summaries_by_id: HashMap<&str, &SessionSummary> = sessions.iter().map(|s| (s.id.as_str(), s)).collect();
+        for t in view.items.iter().filter(|t| t.sessions > 0) {
+            let mut linked: Vec<crate::task_page::TaskPageSession<'_>> = view
+                .links
+                .iter()
+                .filter(|(_, l)| l.task_ids.iter().any(|x| *x == t.id))
+                .filter_map(|(sid, l)| {
+                    let record = records.get(sid.as_str())?;
+                    let summary = summaries_by_id.get(sid.as_str())?;
+                    let k = if l.counted_task_ids.iter().any(|x| *x == t.id) { l.counted_task_ids.len() } else { 0 };
+                    Some(crate::task_page::TaskPageSession { record, summary, verdicts: vx.and_then(|v| v.by_session.get(sid)), counted_k: k, name: names.get(sid.as_str()).cloned().unwrap_or_else(|| sid.clone()) })
+                })
+                .collect();
+            // 開始の順(開始の記録が無いものは後ろ。同じなら ID の順)
+            let at = |x: &crate::task_page::TaskPageSession<'_>| x.record.created_at.as_deref().filter(|s| !s.is_empty()).and_then(atlas_core::jsdate::parse_ms);
+            linked.sort_by(|a, b| {
+                match (at(a), at(b)) {
+                    (Some(x), Some(y)) => x.cmp(&y),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                }
+                .then_with(|| a.record.id.cmp(&b.record.id))
+            });
+            let page = crate::task_page::render_task_html(&crate::task_page::TaskPageOptions { css, code, generated_at: &generated_at, view, task: t, sessions: linked, retention: rx.is_some(), verdicts: vx.is_some() });
+            write_text(&task_dir.join(&t.page), &page)?;
+        }
+    }
 
     let full_out = match full_stat {
         Some(mut fs) => {

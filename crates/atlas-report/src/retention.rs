@@ -85,7 +85,7 @@ pub fn vcs_label(k: &str) -> &'static str {
 pub type StatusTuple = [i64; 4];
 
 /// セッション 1 件の照合の結果(埋め込み用。パスは持たない)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RetentionItem {
     /// 工程(PHASES の番号。UNKNOWN_PHASE は不明)ごとのまとまりの数 [工程, ...状態別]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -323,6 +323,67 @@ pub fn aggregate_retention<'a>(sessions: impl IntoIterator<Item = Option<&'a Ret
 /// 照合できたまとまり(照合不可を除く)の数
 pub fn measured_of(t: &StatusTuple) -> i64 {
     t[0] + t[1] + t[2]
+}
+
+/// 残存の割合を出す最小の、照合できたセッションの数(lib/retention.ts の RETENTION_MIN_SESSIONS と同じ数。
+/// タスクの節の埋め込み(tasks.summary.retentionMin)にも載せ、画面の検査で TS の値と同じかを確かめる)
+pub const RETENTION_MIN_SESSIONS: i64 = 5;
+
+/// 残っている(そのまま + 直されて)割合の要約(lib/retention.ts の keptSummary の移植に、照合した数と日数の中央値を足したもの)。
+/// 割合の単位はまとまりで、分母は照合できたセッションの照合できたまとまり(照合不可を除く)。照合できたセッションが
+/// RETENTION_MIN_SESSIONS に届かない(few)か、比べた版が混ざっている(mixed)ときは割合を出さない。照合不可は理由別の件数(多い順)
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptSummary {
+    /// 照合した(vcs-retention.json にある)セッション
+    pub checked: i64,
+    /// AI の変更があったセッション
+    pub with_ai: i64,
+    /// 照合できたセッション
+    pub measured: i64,
+    /// 照合できたまとまりと、そのうち残っているまとまり(そのまま + 直されて)
+    pub hunks: i64,
+    pub kept: i64,
+    pub rate: Option<f64>,
+    /// none / few / mixed
+    pub why: Option<&'static str>,
+    pub baseline: BaselineCounts,
+    /// 照合不可のセッションの、理由別の件数(多い順。同じ数なら理由の並びの順)
+    pub unattributable: Vec<(String, i64)>,
+    /// 照合できたセッションの、セッションの終わりから比べた時点までの日数の中央値
+    pub lag_median: Option<f64>,
+}
+
+pub fn kept_summary<'a>(sessions: impl IntoIterator<Item = Option<&'a RetentionItem>>) -> KeptSummary {
+    let a = aggregate_retention(sessions);
+    let hunks = measured_of(&a.hunks);
+    let kept = a.hunks[0] + a.hunks[1];
+    let mixed = a.modes.js_entries().into_iter().filter(|(_, n)| **n > 0).count() > 1;
+    let why = if a.measured == 0 || hunks == 0 {
+        Some("none")
+    } else if a.measured < RETENTION_MIN_SESSIONS {
+        Some("few")
+    } else if mixed {
+        Some("mixed")
+    } else {
+        None
+    };
+    let order: Vec<&str> = atlas_core::vcs_retention::UNATTRIBUTABLE_REASONS.iter().map(|r| r.as_str()).collect();
+    let pos = |k: &str| order.iter().position(|x| *x == k).unwrap_or(order.len());
+    let mut un: Vec<(String, i64)> = a.unattributable.js_entries().into_iter().filter(|(_, n)| **n > 0).map(|(k, n)| (k.clone(), *n)).collect();
+    un.sort_by(|x, y| y.1.cmp(&x.1).then_with(|| pos(&x.0).cmp(&pos(&y.0))));
+    KeptSummary {
+        checked: a.sessions - a.not_checked,
+        with_ai: a.with_ai,
+        measured: a.measured,
+        hunks,
+        kept,
+        rate: why.is_none().then(|| kept as f64 / hunks as f64),
+        why,
+        baseline: a.baseline.clone(),
+        unattributable: un,
+        lag_median: median(&a.lags),
+    }
 }
 
 /// 工程ごとの集計(retention_by_phase の結果)

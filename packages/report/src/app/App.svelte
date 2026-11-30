@@ -26,6 +26,7 @@
   import ModelValue from './components/ModelValue.svelte';
   import SessionTable from './components/SessionTable.svelte';
   import TaskPanel from './components/TaskPanel.svelte';
+  import TaskSummary from './components/TaskSummary.svelte';
   import PhaseValue from './components/PhaseValue.svelte';
   import SettingValue from './components/SettingValue.svelte';
   import TrustPanel from './components/TrustPanel.svelte';
@@ -74,6 +75,8 @@
   const tasks = $derived<TasksReport | null>(liveTasks && !data?.tasks?.scoped ? liveTasks.tasks : (data?.tasks ?? null));
   const taskMap = $derived(taskOf(tasks?.links));
   const taskNames = $derived(new Map((tasks?.items ?? []).map((t) => [t.id, t.name || t.id])));
+  /** 詳細ページ(out/tasks/)を書いたタスク: 埋め込みの記録で、セッションが紐づいていたもの(serve で紐づけを変えた後も、集計し直すまでページは前のまま) */
+  const taskPages = $derived(new Map((data?.tasks?.items ?? []).filter((t) => t.sessions > 0 && t.page).map((t) => [t.id, t.page!])));
 
   function initialFilter(): FilterState {
     try {
@@ -119,7 +122,7 @@
   let usageTab = $state<'tools' | 'mcp' | 'causes' | 'skills' | 'agents' | 'hooks' | 'instructions'>('tools');
 
   /**
-   * 本文のタブ(概況・内訳・一覧。目次の群と同じ)。どのタブの節も描いておき、ほかのタブは hidden で隠す
+   * 本文のタブ(概況・タスク・内訳・一覧。目次の群と同じ)。どのタブの節も描いておき、ほかのタブは hidden で隠す
    * (ページ内リンクの行き先を getElementById で引ける。印刷では全部出す)。
    * 開いたときは URL の tab=…(無ければ概況)。ページ内リンク(#phases など)の行き先が別のタブにあれば、描いた後でそのタブに移る
    */
@@ -556,8 +559,9 @@
   /** 目次の節の 1 項目(ページ内の節) */
   type TocItem = { id: string; label: string };
   /**
-   * 目次。広い画面(768px 以上)では左のサイドバー、狭い画面では上部の固定した 1 行。どちらも出すのは「タブ 3 つ + 今のタブの節 + 別のページ」。
-   * タブ(概況・内訳・一覧)ごとの節の並びは本文の並びと同じにする。ほかのタブの節は目次に出さない(そのタブを開けば出る)
+   * 目次。広い画面(768px 以上)では左のサイドバー、狭い画面では上部の固定した 1 行。どちらも出すのは「タブ 4 つ + 今のタブの節 + 別のページ」。
+   * タブ(概況・タスク・内訳・一覧)ごとの節の並びは本文の並びと同じにする。ほかのタブの節は目次に出さない(そのタブを開けば出る)。
+   * タスクのタブは、タスクの設定が無いときも出す(設定の仕方の案内だけ)
    */
   const tocGroups = $derived.by((): { title: string; tab: TabId; items: TocItem[] }[] => [
     {
@@ -572,7 +576,6 @@
         { id: 'top-projects', label: 'プロジェクト上位' },
         { id: 'highlights', label: '要点' },
         ...(judged ? [{ id: 'judgments', label: 'AI 投入量 vs 推定人手工数' }] : []),
-        ...(tasks ? [{ id: 'tasks', label: '管理ツールのタスク' }] : []),
         ...(data?.retention ? [{ id: 'retention', label: 'AI の変更の残存' }] : []),
         { id: 'phases', label: '工程と詰まり' },
         { id: 'insights', label: '改善点' },
@@ -580,6 +583,16 @@
         { id: 'detail', label: '集計明細' },
         { id: 'compare', label: '比べる' },
       ],
+    },
+    {
+      title: 'タスク',
+      tab: 'tasks',
+      items: tasks
+        ? [
+            { id: 'task-effect', label: 'タスクの効果' },
+            { id: 'tasks', label: 'タスクごと' },
+          ]
+        : [{ id: 'tasks', label: 'タスクの設定' }],
     },
     {
       title: '内訳',
@@ -773,7 +786,7 @@
           </p>
           <button type="button" class="btn" disabled={isEmptyFilter(filter)} onclick={reset}>解除</button>
         </div>
-        <!-- 目次: タブ 3 つ → 今のタブの節 → 別のページ(付録)。広い幅では今のタブの節をそのタブの下に字下げして入れ子にし、
+        <!-- 目次: タブ 4 つ → 今のタブの節 → 別のページ(付録)。広い幅では今のタブの節をそのタブの下に字下げして入れ子にし、
              狭い幅ではタブを行の先頭に留めて、続けて今のタブの節と別のページを横に流す(どちらも、ほかのタブの節は出さない) -->
         <nav class="toc" aria-label="ページ内の移動">
           <div class="toc-group toc-tabs" role="group" aria-label="タブ">
@@ -833,12 +846,26 @@
             <Highlights groups={points} />
           </div>
           {#if judged}<JudgmentPanel {agg} sessions={filtered} meta={data.judgments} />{/if}
-          {#if tasks}<TaskPanel {tasks} current={filter.task} noneCount={taskOpts?.none ?? 0} onpick={(t) => setFilter({ task: t })} />{/if}
           {#if data.retention}<Retention sessions={filtered} meta={data.retention} />{/if}
           <TurnPhases agg={turnAgg} verdicts={verdictAgg} verdictModel={data.turnJudgments?.model ?? null} verdictRanAt={data.turnJudgments?.ranAt ?? null} overLimit={turnsOverLimit(filtered)} {editable} />
           <Insights sessions={filtered} allSessions={data.sessions} installed={installed?.skills ?? null} disabled={installed?.disabled ?? []} meta={data.insights?.meta ?? {}} candidates={data.insights?.candidates ?? []} candidateTotal={data.insights?.candidateTotal ?? data.insights?.candidates.length ?? 0} computedOver={data.insights?.computedOver ?? sessions.length} hasPage={true} libraryHref={data.library ? 'instructions.html' : null} {wiki} wikiPagesRecorded={(data.version ?? 0) >= WIKI_PAGES_DATA_VERSION} wikiPageNames={data.wikiPageNames ?? []} />
           <Overview part="detail" {agg} warnings={data.warnings} filtered={!isEmptyFilter(filter)} includeEmpty={filter.empty === '1'} {emptyCount} {emptyInFilter} {wiki} />
           <Compare sessions={scoped} projects={options.project} lastAt={all.overall.lastAt} retention={!!data.retention} {wiki} request={compareRequest} />
+        </div>
+        <!-- タスクのタブ: 管理ツールのタスクごとの評価(値は集計したときのもので、絞り込みに従わない)。設定が無いときは設定の仕方の案内だけ -->
+        <div class="tab-panel" data-tab-panel="tasks" hidden={tab !== 'tasks'}>
+          {#if tasks}
+            <TaskSummary {tasks} allSessions={sessions} {agg} {judged} />
+            <TaskPanel {tasks} current={filter.task} noneCount={taskOpts?.none ?? 0} onpick={(t) => setFilter({ task: t })} allSessions={sessions} retention={!!data.retention} pages={taskPages} />
+          {:else}
+            <section class="section" id="tasks" aria-labelledby="tasks-h" data-testid="tasks-empty-state">
+              <div class="section-head">
+                <h2 id="tasks-h">タスク</h2>
+              </div>
+              <p class="note">管理ツールから書き出したタスクの XML を設定すると、タスクごとの評価が出ます(浮いた工数・費用・採用・AI の変更の残存と、着手から完了までの流れ)。</p>
+              <p class="note">設定の仕方は README の「管理ツールのタスクと工数(任意)」と、<a href="glossary.html#task-tool" data-testid="tasks-setup-link">用語の説明の「管理ツールのタスク」</a>にあります。設定ファイル(<code>atlas.config.json</code>)の <code>tasks.file</code> に XML のパスを書き、集計し直してください。</p>
+            </section>
+          {/if}
         </div>
         <div class="tab-panel" data-tab-panel="breakdown" hidden={tab !== 'breakdown'}>
           <UsageRanking usage={agg.usage} {installed} failuresPage={data.failures === true} bind:tab={usageTab} />
@@ -1099,10 +1126,10 @@
     }
   }
 
-  /* 目次(帯そのものと節のリンクの見た目は base.css の .rail / .toc)。第 1 段はタブ 3 つ(.toc-tab)、今のタブの節(.toc-secs)、別のページ(.toc-pages。base.css)。
+  /* 目次(帯そのものと節のリンクの見た目は base.css の .rail / .toc)。第 1 段はタブ 4 つ(.toc-tab)、今のタブの節(.toc-secs)、別のページ(.toc-pages。base.css)。
      タブの今のものは塗り(淡いアクセントの地とアクセントの字)、今いる節は塗らずにアクセントの字と線(狭い幅は下の 2px、広い幅は左の 2px)で、見分けがつくようにする */
   @media (max-width: 767.98px) {
-    /* 狭い幅の行: タブ 3 つは行の先頭に留め(横に流れる範囲の外。切り替えの .seg と同じ形)、流れるのは節と別のページのリンクだけ。今いるタブが流れて隠れないように */
+    /* 狭い幅の行: タブ 4 つは行の先頭に留め(横に流れる範囲の外。切り替えの .seg と同じ形)、流れるのは節と別のページのリンクだけ。今いるタブが流れて隠れないように */
     .toc .toc-tabs {
       position: sticky;
       left: 0;

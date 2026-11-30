@@ -7,6 +7,7 @@ pub mod extras;
 pub mod hours;
 pub mod links;
 pub mod metrics;
+pub mod page;
 pub mod sender;
 pub mod state;
 pub mod view;

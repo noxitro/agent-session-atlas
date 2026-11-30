@@ -353,7 +353,7 @@ describe('何が効くか(設定の群)', () => {
 describe('タスク単位(効いているか)', () => {
   const row = (id: string, comparable: boolean, verdicts: TaskRow['verdicts'] = null, o: Partial<TaskRow> = {}): TaskRow => ({ id, comparable, verdicts, humanHours: 0, aiActiveMs: 0, ...o }) as unknown as TaskRow;
   const report = (items: TaskRow[], links: TasksReport['links'], s: Partial<TasksReport['summary']> = {}): TasksReport =>
-    ({ items, links, summary: { tasks: items.length, included: items.filter((t) => t.comparable).length, ratioMin: 2, ratio: 3, verdictMin: VERDICT_RATE_MIN_TURNS, workMs: 100 * H, ...s } }) as unknown as TasksReport;
+    ({ items, links, summary: { tasks: items.length, included: items.filter((t) => t.comparable).length, ratioMin: 2, verdictMin: VERDICT_RATE_MIN_TURNS, workMs: 100 * H, ...s } }) as unknown as TasksReport;
   const link = (counted: string[]): TasksReport['links'][string] => ({ taskIds: counted, countedTaskIds: counted, source: 'manual', reason: '' });
 
   /** K のタスクに数えるセッションを下限まで足すための、T5 だけに紐づいたセッションの数(a・b と合わせて下限ちょうど) */
@@ -419,8 +419,6 @@ describe('タスク単位(効いているか)', () => {
     const ids = times(EFFORT_RATIO_MIN_SESSIONS, (i) => `z${i}`);
     const zero = report([row('T1', true), row('T2', true)], Object.fromEntries(ids.map((id, i) => [id, link([i % 2 ? 'T2' : 'T1'])])));
     expect(taskEffectState(zero, ids.map((id) => session(id, { hours: 1 })))).toMatchObject({ mode: 'sessions', why: 'noRatio' });
-    // 所要で割った比(summary.ratio)は主役の比に使わない: 所要の比が無くても主役は出る
-    expect(taskEffectState({ ...tasks, summary: { ...tasks.summary, ratio: null } }, all).mode).toBe('tasks');
   });
 
   it('1 つのセッションをいくつかのタスクに等分しても、K のタスクに数える重ならないセッションが下限に届かなければタスク単位にしない(件数と理由を出す)', () => {

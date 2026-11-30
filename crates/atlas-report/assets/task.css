@@ -1,0 +1,27 @@
+/* タスクの詳細ページ(task_page.rs)。詳細ページの detail.css の後に置き、流れの節の部品だけを足す */
+.title .back{margin:10px 0 0;font-size:.8125rem}
+.title .back a{display:inline-flex;align-items:center;min-height:24px}
+/* 指標の補足の注意(印 + 言葉 + warn の色。概況の主役の枠と同じ形) */
+.metric .warn-mark{display:inline-flex;align-items:baseline;gap:4px;color:var(--warn)}
+.metric .warn-mark .icon{align-self:center;flex:none}
+.metric>.k a{color:inherit;text-decoration-color:var(--rule-strong)}
+.metric>.k a:hover{color:var(--accent)}
+/* 着手から完了までの流れ: セッションごとに 1 枚の面。見出しの行(名前・数え方・開始と実働)、要所の 1 行、依頼ごとの印の並び */
+.flow{display:flex;flex-direction:column;gap:var(--gap-grid);margin:0;padding:0;list-style:none}
+.flow-s{padding:12px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-card);min-width:0}
+.flow-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;font-size:.8125rem}
+.flow-h>a{display:inline-flex;align-items:center;min-height:24px;font-weight:600;overflow-wrap:anywhere}
+.flow-when{color:var(--ink-2);white-space:nowrap}
+.flow-sum{margin:4px 0 0;font-size:.8125rem;color:var(--ink-2);overflow-wrap:anywhere}
+/* 依頼ごとの印: 番号・工程・扱い(LLM)・詰まり(規則)。色だけにせず、言葉と印で示す */
+.strip{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none}
+.strip .t{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 6px;padding:4px 8px;border:1px solid var(--rule);border-radius:var(--r-ctl);background:var(--surface);font-size:.75rem;line-height:1.4}
+.strip .t .n{font-variant-numeric:tabular-nums;color:var(--ink-3)}
+.strip .t .ph{color:var(--ink)}
+.strip .t .tag{padding:0 6px;font-size:.6875rem}
+.strip .t .low{color:var(--ink-3);font-weight:400}
+/* 詰まりのあった依頼は枠を注意の色にする(札の印と言葉もある) */
+.strip .t.stuck{border-color:var(--warn)}
+.ledger .zero{color:var(--ink-3)}
+.ledger .part{display:block;font-size:.75rem;color:var(--ink-3)}
+.ledger tfoot th,.ledger tfoot td{border-top:1px solid var(--rule-strong)}

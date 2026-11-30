@@ -7,7 +7,7 @@
 // 検査(error は直す、warn は目で確かめる):
 //  - 構造(全ページ): id の重複 / ページ内リンク(#id)の行き先が無い / 別ページへのリンクの行き先(ファイルと #id)が無い /
 //    「版 N」のリンク文言と行き先の版番号の食い違い
-//  - 文言(全ページ、atlas.html はタブを 1 つずつ押した状態も。本文のタブ(概況・内訳・一覧)ごとに開き、その中の切り替え(role="tab")も押す):
+//  - 文言(全ページ、atlas.html はタブを 1 つずつ押した状態も。本文のタブ(概況・タスク・内訳・一覧)ごとに開き、その中の切り替え(role="tab")も押す):
 //    undefined・NaN・[object Object]・テンプレートの ${…}・
 //    二重に逃がした実体参照(&amp; 等)・HTML コメントや生のタグの漏れ(pre / code / textarea の中は除く)
 //  - アクセシビリティの基本(全ページ): lang / 名前の無いリンクとボタン / alt の無い画像 / ラベルの無い入力欄 / 見出しの段の飛び(warn)
@@ -56,12 +56,14 @@ const SCHEMES = ['light', 'dark'] as const;
 /** 字幅の広いフォントの代わりに足す字間。CI(Linux)で 375px の詳細ページが 7〜17px はみ出したときの差を、手元(Windows)で再現できる強さ */
 const WIDE_TEXT_SPACING = '.1em';
 
-/** 生成物のうち検査する HTML(トップの *.html と sessions/*.html) */
+/** 生成物のうち検査する HTML(トップの *.html と sessions/*.html と、タスクの詳細ページ tasks/*.html) */
 export function listPages(outDir: string): string[] {
   const top = readdirSync(outDir).filter((f) => f.endsWith('.html') && statSync(join(outDir, f)).isFile());
-  const sessDir = join(outDir, 'sessions');
-  const sessions = existsSync(sessDir) ? readdirSync(sessDir).filter((f) => f.endsWith('.html')).map((f) => `sessions/${f}`) : [];
-  return [...top.sort(), ...sessions.sort()];
+  const sub = (dir: string): string[] => {
+    const d = join(outDir, dir);
+    return existsSync(d) ? readdirSync(d).filter((f) => f.endsWith('.html')).map((f) => `${dir}/${f}`).sort() : [];
+  };
+  return [...top.sort(), ...sub('tasks'), ...sub('sessions')];
 }
 
 // ---------- ページ内で動かす検査(文字列にして evaluate に渡す。ページの文脈で動く) ----------
@@ -436,7 +438,7 @@ async function openPage(ctx: BrowserContext, url: string, errors: string[]): Pro
 }
 
 /**
- * 本文のタブ(atlas.html の概況・内訳・一覧。ほかのタブの節は hidden で隠れている)のリンク。
+ * 本文のタブ(atlas.html の概況・タスク・内訳・一覧。ほかのタブの節は hidden で隠れている)のリンク。
  * 切り替えは目次のタブ(広い幅はサイドバーの第 1 段、狭い幅は上の帯の先頭)の 1 か所だけ
  */
 const PAGE_TABS = 'nav.toc a[data-testid^="toc-tab-"]';
@@ -473,7 +475,7 @@ async function eachPageTab(page: Page, fn: (label: string, first: boolean) => Pr
 }
 
 /**
- * atlas.html のタブを 1 つずつ押し、その状態で検査する: 本文のタブ(概況・内訳・一覧)と、その中の切り替え(利用ランキングの種類など、role="tab")。
+ * atlas.html のタブを 1 つずつ押し、その状態で検査する: 本文のタブ(概況・タスク・内訳・一覧)と、その中の切り替え(利用ランキングの種類など、role="tab")。
  * 隠れたタブの中の切り替えは見えないので、本文のタブごとに、そこで見えている切り替えを押す。開いたときの状態そのものは呼び元が見るので呼ばない
  */
 async function eachTab(page: Page, fn: (label: string) => Promise<void>): Promise<void> {

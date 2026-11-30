@@ -29,7 +29,8 @@ import type { VerdictTuple } from './verdicts.ts';
 // 20: tasks(管理ツールのタスク。紐づけ・タスクごとの工数。値は Rust が決め、画面は出すだけ)
 // 21: tasks.links の taskId(1 つ)を taskIds(いくつかのタスク)に。tasks.links[].countedTaskIds(工数を等分するタスク)・tasks.items[].sharedSessions・tasks.summary.sharedSessions(いくつかのタスクに数えたセッション)
 // 22: judgeState(LLM の判定の状態。工数と依頼ごとをまとめた印と、判定の版・判定の後に続いたか)
-export const REPORT_DATA_VERSION = 22;
+// 23: tasks.items[].page(タスクの詳細ページ)・tasks.items[].effect(比・費用の目安・残存)・tasks.items[].verdicts の採用と合わなかった点・tasks.summary.effectMin・retentionMin。tasks.summary.ratio(経過で割る比)をやめた
+export const REPORT_DATA_VERSION = 23;
 
 /** LLM の判定の状態(crates/atlas-core/src/judge_basis.rs の JudgeState。build が決める) */
 export interface JudgeState {
@@ -400,6 +401,28 @@ export interface TaskRow {
   friction?: TaskFriction;
   /** 依頼ごとの判定(LLM の推定)。判定した依頼が無ければ null */
   verdicts?: TaskVerdicts | null;
+  /** タスクの詳細ページのファイルの名前(out/tasks/ の下。Rust の tasks::page::page_names)。版 22 以前の埋め込みには無い */
+  page?: string;
+  /** 比・費用の目安・AI の変更の残存(Rust の tasks::metrics::TaskEffect。画面は出すだけ)。版 22 以前の埋め込みには無い */
+  effect?: TaskEffect;
+}
+
+/** タスク 1 件の比を出さない理由(Rust の tasks::metrics::RatioWhy) */
+export type TaskRatioWhy = 'notComparable' | 'noActive' | 'fewSessions' | 'zeroActive';
+
+/** タスク 1 件の効果の列(Rust の tasks::metrics::TaskEffect) */
+export interface TaskEffect {
+  /** このタスクに数えるセッションのうち、推定(確信度の低いものを除く)と実働の記録の両方があるもの */
+  ratioSessions: number;
+  /** 推定人手工数 ÷ AI の実働(タスクの値どうし)。出さないときは null */
+  ratio: number | null;
+  ratioWhy: TaskRatioWhy | null;
+  /** 比を出し、分母の AI の実働が 1 時間に届かない */
+  shortActive: boolean;
+  /** 費用の目安(AIU を等分で足したもの。lib/cost.ts の CostTally と同じ形) */
+  cost: { sessions: number; withAiu: number; premiumOnly: number; noRecord: number; aiu: number; usd: number | null };
+  /** AI の変更の残存(このタスクに数えるセッション。lib/retention.ts の KeptSummary に、照合した数と日数の中央値を足した形) */
+  kept: { checked: number; withAi: number; measured: number; hunks: number; kept: number; rate: number | null; why: 'none' | 'few' | 'mixed' | null; baseline: { observed: number; estimated: number }; unattributable: [string, number][]; lagMedian: number | null };
 }
 
 export interface TaskFriction {
@@ -422,6 +445,14 @@ export interface TaskVerdicts {
   fixRate: number | null;
   rejectedRate: number | null;
   offTargetRate: number | null;
+  /** そのまま採用と、採用率(そのまま採用 ÷ 判定できた作業の依頼。分母が verdictMin に届かなければ null)。前の版の埋め込みには無い */
+  asIs?: number;
+  adoptRate?: number | null;
+  /** 合わなかった点の種類ごとの数(MISMATCHES の並び)と、種類ごとの割合の分母(直し・不採用・的外れの依頼) */
+  byMismatch?: Record<string, number>;
+  mismatchDecided?: number;
+  /** いちばん多い合わなかった点。判定した依頼(確信度の低い判定を除く)が verdictMin に届かない・1 件も無ければ null */
+  topMismatch?: { key: string; count: number } | null;
 }
 
 /** タスクの合計(比べられるタスクだけ) */
@@ -441,11 +472,14 @@ export interface TaskSummary {
   aiActiveMsAll: number;
   /** いくつかのタスクに紐づいたセッションの数(重ねて数えない) */
   sharedSessions: number;
-  /** AI を使わなかった場合 ÷ AI を使った場合。比べられるタスクが ratioMin に届かなければ null */
-  ratio: number | null;
+  /** 概況の「効いているか」をタスク単位で出す、比べられる完了タスクの数の下限 */
   ratioMin: number;
   /** タスクごとの依頼ごとの判定の割合を出す、分母の依頼の数の下限(lib/compare.ts の COMPARE_MIN_TURNS と同じ数)。古い埋め込みには無い */
   verdictMin?: number;
+  /** タスク 1 件の比を出す、推定と実働の記録の両方があるセッションの数の下限(EFFORT_RATIO_MIN_SESSIONS と同じ数)。古い埋め込みには無い */
+  effectMin?: number;
+  /** タスク 1 件の残存の割合を出す、照合できたセッションの数の下限(RETENTION_MIN_SESSIONS と同じ数)。古い埋め込みには無い */
+  retentionMin?: number;
 }
 
 export interface TaskLinkView {

@@ -1442,6 +1442,20 @@ fn view_full_only_own_assets() {
     let copied = j.e.req("GET", "/snapshot/session-state/s1/files/page.html", None, &[], b"");
     assert!(copied.header("content-security-policy").unwrap().starts_with("sandbox"));
     assert!(!copied.text().contains(&j.e.token()));
+    // タスクの詳細ページ(tasks/<名前>.html)は、セッションの詳細ページと同じく atlas の画面(token を入れ、sandbox を付けない)
+    let tasks = j.e.out.join("tasks");
+    fs::create_dir_all(&tasks).unwrap();
+    fs::write(tasks.join("Q-1-0d1e60b6.html"), format!("<meta name=\"atlas-token\" content=\"{TOKEN_PLACEHOLDER}\"><script>nav()</script>")).unwrap();
+    let task = j.e.req("GET", "/tasks/Q-1-0d1e60b6.html", None, &[], b"");
+    assert_eq!(task.status, 200);
+    assert!(task.text().contains(&j.e.token()));
+    assert_eq!(task.header("x-frame-options"), Some("DENY"));
+    assert!(!task.header("content-security-policy").unwrap().contains("sandbox"));
+    // tasks/ の下でも、名前の形が違うもの・入れ子のものは静的ファイル
+    fs::create_dir_all(tasks.join("x")).unwrap();
+    fs::write(tasks.join("x").join("a.html"), "<p>x</p>").unwrap();
+    assert!(j.e.req("GET", "/tasks/x/a.html", None, &[], b"").header("content-security-policy").unwrap().starts_with("sandbox"));
+    assert!(super::is_app_page("tasks/T-2_-a1b2c3d4.html") && !super::is_app_page("tasks/a b.html") && !super::is_app_page("tasks/x/a.html"));
     assert!(html.contains("画像を表示できません: ../secret.png"));
     assert!(html.contains("<small>id e1</small>"));
     assert_eq!(j.e.json("GET", "/api/view/s2?kind=full", None).0, 404);

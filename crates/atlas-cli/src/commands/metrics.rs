@@ -301,6 +301,27 @@ pub fn tasks_table(v: &atlas_report::tasks::view::TasksView) -> atlas_core::tabl
         "直しの割合",
         "不採用の割合",
         "的外れの割合",
+        // 後から足した列(前の列の位置を変えないよう、最後に足す)。依頼ごとの判定(LLM の推定)と、効果の列(atlas_report::tasks::metrics::TaskEffect)。
+        // 判定と残存は別の列で、1 つの点数にしない
+        "そのまま採用",
+        "採用率",
+        "合わなかった点(最多)",
+        "推定人手工数 ÷ AI の実働",
+        "比を出さない理由",
+        "推定と実働の記録があるセッション",
+        "AIU(等分)",
+        "AIU の記録が無いセッション",
+        "AI の変更があったセッション",
+        "照合できたセッション",
+        "照合できたまとまり",
+        "残っているまとまり",
+        "残っている割合(まとまり)",
+        // さらに後から足した列: 残存の割合の内訳(開始時の基準の記録と推定・照合不可の理由別・比べた時点までの日数)と、比の分母が短い印
+        "開始時の基準(記録)",
+        "開始時の基準(推定)",
+        "照合不可(理由別)",
+        "比べた時点までの日数(中央値)",
+        "AI の実働が短い",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -351,6 +372,31 @@ pub fn tasks_table(v: &atlas_report::tasks::view::TasksView) -> atlas_core::tabl
                 rate(t.verdicts.as_ref().and_then(|v| v.fix_rate)),
                 rate(t.verdicts.as_ref().and_then(|v| v.rejected_rate)),
                 rate(t.verdicts.as_ref().and_then(|v| v.off_target_rate)),
+                t.verdicts.as_ref().map_or(Cell::Null, |v| v.as_is.into()),
+                rate(t.verdicts.as_ref().and_then(|v| v.adopt_rate)),
+                t.verdicts.as_ref().and_then(|v| v.top_mismatch.as_ref()).map_or(Cell::Null, |m| atlas_core::turns::mismatch_label(m.key).into()),
+                t.effect.ratio.map_or(Cell::Null, |r| Cell::Num(atlas_core::js::round(r * 100.0) / 100.0)),
+                if t.sessions == 0 { Cell::Null } else { t.effect.ratio_why.map_or(Cell::Null, |w| w.label().into()) },
+                if t.sessions == 0 { Cell::Null } else { t.effect.ratio_sessions.into() },
+                if t.effect.cost.with_aiu == 0 { Cell::Null } else { Cell::Num(atlas_core::js::round(t.effect.cost.aiu * 1000.0) / 1000.0) },
+                if t.sessions == 0 { Cell::Null } else { (t.effect.cost.premium_only + t.effect.cost.no_record).into() },
+                // 残存は照合したセッションがあるときだけ(割合は照合できたセッションが下限に届き、比べた版がそろったときだけ)
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.with_ai.into() },
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.measured.into() },
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.hunks.into() },
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.kept.into() },
+                rate(t.effect.kept.rate),
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.baseline.observed.into() },
+                if t.effect.kept.checked == 0 { Cell::Null } else { t.effect.kept.baseline.estimated.into() },
+                // 「理由 件数; 理由 件数」(多い順)。照合していないか、照合不可が無ければ空
+                if t.effect.kept.unattributable.is_empty() {
+                    Cell::Null
+                } else {
+                    Cell::from(t.effect.kept.unattributable.iter().map(|(r, n)| format!("{} {n}", atlas_report::retention::reason_label(r))).collect::<Vec<_>>().join(TASK_JOIN).as_str())
+                },
+                t.effect.kept.lag_median.map_or(Cell::Null, |d| Cell::Num(atlas_core::js::round(d * 10.0) / 10.0)),
+                // 比を出したときだけ(1: 分母の AI の実働が 1 時間に届かない。比は数十秒の違いで大きく動く)
+                if t.effect.ratio.is_some() { Cell::Bool(t.effect.short_active) } else { Cell::Null },
             ]
         })
         .collect();

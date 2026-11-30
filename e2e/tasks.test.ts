@@ -17,6 +17,8 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SessionsFile } from '../packages/report/src/shared/types.ts';
 import type { ReportData, TasksReport } from '../packages/report/src/lib/types.ts';
+import { EFFORT_RATIO_MIN_SESSIONS } from '../packages/report/src/lib/effort-ratio.ts';
+import { RETENTION_MIN_SESSIONS } from '../packages/report/src/lib/retention.ts';
 import { addPromptSession, buildFixtureHome, FIXTURE_CODE, FIXTURE_WIKIS, FIXTURES, ROOT, cliCommand, uploadDirName } from './fixture-home.ts';
 
 const WORK = join(ROOT, 'out', 'e2e-tasks');
@@ -184,9 +186,22 @@ describe('管理ツールのタスク(XML の読み込み・紐づけ・工数)'
     expect(row(t, 'DEMO-102')).toMatchObject({ '推定人手工数(時間)': '0', 確度が低い: '1', 比べられる: '0', 比べない理由: '確度が低い' });
     const v = (await embedded())!;
     // DEMO-102-1(S_MULTI と共有。判定なし)と DEMO-103(未完了)は比べない
-    expect(v.summary).toMatchObject({ tasks: 4, doneTasks: 3, included: 1, excluded: { notDone: 1, noStart: 0, unjudged: 1, lowConfidence: 1 }, workMs: 57 * 3_600_000, humanHours: 40, aiActiveMs: 25_000, ratio: null, sharedSessions: 1 });
+    expect(v.summary).toMatchObject({ tasks: 4, doneTasks: 3, included: 1, excluded: { notDone: 1, noStart: 0, unjudged: 1, lowConfidence: 1 }, workMs: 57 * 3_600_000, humanHours: 40, aiActiveMs: 25_000, sharedSessions: 1 });
     // 比を出す下限は、比べられるタスクの数(どの環境でも同じ表示の決まり)
     expect(v.summary.ratioMin).toBeGreaterThan(1);
+    // 着手から完了までの経過で割る比は、もう出さない。タスク 1 件の比と残存の下限は、画面の定数と同じ数
+    expect('ratio' in v.summary).toBe(false);
+    expect(v.summary.effectMin).toBe(EFFORT_RATIO_MIN_SESSIONS);
+    expect(v.summary.retentionMin).toBe(RETENTION_MIN_SESSIONS);
+    // タスク 1 件の効果の列(比は下限に届かないので出さず、理由を持つ)と、詳細ページ(セッションの紐づいたタスクの分だけ)
+    const d101 = v.items.find((x) => x.id === 'DEMO-101')!;
+    expect(d101.effect).toMatchObject({ ratio: null, ratioWhy: 'fewSessions', ratioSessions: 1 });
+    for (const x of v.items) expect(existsSync(join(out, 'tasks', x.page!)), x.id).toBe(x.sessions > 0);
+    // tasks.csv: 後から足した列は最後に並べる(前の列の位置を変えない)
+    const head = (await readFile(join(out, 'tables', 'tasks.csv'), 'utf8')).split(/\r?\n/)[0];
+    expect(head.indexOf('的外れの割合')).toBeLessThan(head.indexOf('そのまま採用'));
+    expect(head.endsWith('残っている割合(まとまり),開始時の基準(記録),開始時の基準(推定),照合不可(理由別),比べた時点までの日数(中央値),AI の実働が短い')).toBe(true);
+    expect(row(t, 'DEMO-101')).toMatchObject({ '推定と実働の記録があるセッション': '1', '比を出さない理由': '推定と実働の記録があるセッションが下限に届かない' });
   });
 
   it('d. tasks bundle で、機械で決まらなかったセッションの紐づけを外部の LLM に頼む束を作り、返答を tasks import で取り込んでレポートを作り直す', async () => {

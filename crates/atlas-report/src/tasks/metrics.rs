@@ -13,19 +13,37 @@
 //! 確信度の低くない推定を持つ)だけで出す。
 //! 外したタスクは理由ごとに数える。完了の時刻の出所(記録: XML の完了日時・観測: 完了を見た書き出しの時刻)は、
 //! 完了したタスクと比べられるタスクのそれぞれで件数を分けて出す(どちらも合計に入れる)。
-//! 2 つの工数の比は、比べられるタスクが RATIO_MIN_TASKS 件に届いたときだけ出す(1 件だけで大きく動く値を出さない)。
+//! 概況の「効いているか」をタスク単位で出す下限は、比べられるタスクの数 RATIO_MIN_TASKS(画面の lib/task-effect.ts が使う)。
+//! 着手から完了までの稼働時間(workMs)は待ち・並行を含む経過なので、どの比にも入れない。
+//!
+//! タスクごとの効果の列(effect。タスクのタブの表とタスクの詳細ページの要約が出すだけ):
+//! - 比(推定人手工数 ÷ AI の実働): 概況の「効いているか」のタスク単位と同じ決まり。比べられるタスクで、このタスクに数えるセッションの
+//!   すべてに実働の記録があり、推定(確信度の低いものを除く)と実働の記録の両方があるセッションが TASK_EFFECT_MIN_SESSIONS 件以上で、
+//!   AI の実働が 0 でないときだけ出す。分母の AI の実働が 1 時間に届かないときは short_active(比は消さない)
+//! - 費用の目安: このタスクに数えるセッションの AIU を、工数と同じ等分(1/k)で足したもの。AIU の記録の無いセッションは足さず、件数を数える
+//! - AI の変更の残存: このタスクに数えるセッションの照合の結果(等分しない。retention::kept_summary)
 
 use super::extras::{task_extras, SessionExtra, TaskFriction, TaskVerdicts, VERDICT_RATE_MIN_TURNS};
 use super::hours::{work_overlap_ms, WorkHours};
 use super::links::LinkSource;
 pub use super::state::DoneAtSource;
 use crate::aggregate::is_low_confidence;
+use crate::retention::{kept_summary, KeptSummary, RetentionItem, RETENTION_MIN_SESSIONS};
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// 比を出す、比べられるタスクの数の下限。率を出す所に共通の下限(insights の MIN_SESSIONS)と同じ数にする。
+/// 概況の「効いているか」をタスク単位で出す、比べられるタスクの数の下限。率を出す所に共通の下限(insights の MIN_SESSIONS)と同じ数にする。
 /// 表示の決まりで、どこかの環境の件数に合わせたものではない
 pub const RATIO_MIN_TASKS: usize = crate::insights::thresholds::MIN_SESSIONS;
+
+/// タスク 1 件の比を出す、推定と実働の記録の両方があるセッションの数の下限。画面の比の下限(lib/effort-ratio.ts の
+/// EFFORT_RATIO_MIN_SESSIONS = 「比べる」の COMPARE_MIN_SESSIONS)と同じ数(埋め込みの tasks.summary.effectMin に載せ、画面の検査で同じかを確かめる)
+pub const TASK_EFFECT_MIN_SESSIONS: usize = crate::insights::thresholds::MIN_SESSIONS;
+
+/// 1 AIU の USD の単価(lib/cost.ts の USD_PER_AIU と同じ値。1 AIU = 1 AI クレジット = $0.01 とみなした定価換算の目安。parity で確かめる)
+pub const USD_PER_AIU: f64 = 0.01;
+
+const H: f64 = 3_600_000.0;
 
 /// タスク 1 件(tasks.json の状態か、送った人の記録から作ったもの)
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +92,68 @@ pub struct SessionFacts {
     pub human: Option<(f64, Option<f64>)>,
     /// タスクの表の、工数のほかの列(人数・主なモデル・摩擦・依頼ごとの判定)に使う値
     pub extra: SessionExtra,
+    /// AI の変更の残存の照合の結果(vcs-retention.json にあるときだけ)
+    pub retention: Option<RetentionItem>,
+}
+
+/// タスク 1 件の比を出さない理由
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RatioWhy {
+    /// 比べられるタスクでない(理由は TaskRow.excluded)
+    NotComparable,
+    /// このタスクに数えるセッションに、実働の記録が無いものがある(その推定を入れると比が膨らむ)
+    NoActive,
+    /// 推定と実働の記録の両方があるセッションが下限に届かない
+    FewSessions,
+    /// AI の実働が 0
+    ZeroActive,
+}
+
+impl RatioWhy {
+    /// 短い言葉(画面の lib/tasks.ts の TASK_RATIO_WHY_LABEL と同じ。tasks.csv と詳細ページ)
+    pub fn label(self) -> &'static str {
+        match self {
+            RatioWhy::NotComparable => "比べられる完了タスクでない",
+            RatioWhy::NoActive => "実働の記録が無いセッションがある",
+            RatioWhy::FewSessions => "推定と実働の記録があるセッションが下限に届かない",
+            RatioWhy::ZeroActive => "AI の実働が 0",
+        }
+    }
+}
+
+/// タスク 1 件の費用の目安(AIU の記録を等分で足したもの。lib/cost.ts の CostTally と同じ形)
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskCost {
+    /// このタスクに数えるセッション
+    pub sessions: usize,
+    /// そのうち AIU の記録があるもの(足したもの)
+    pub with_aiu: usize,
+    /// AIU の記録が無く、premium request だけあるもの(金額にしない)
+    pub premium_only: usize,
+    /// AIU も premium request も記録が無いもの
+    pub no_record: usize,
+    /// 足した AIU(等分の 1/k を掛けたもの)
+    pub aiu: f64,
+    /// 足した AIU の定価換算(USD)。足したセッションが無ければ null
+    pub usd: Option<f64>,
+}
+
+/// タスク 1 件の効果の列
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskEffect {
+    /// このタスクに数えるセッションのうち、推定(確信度の低いものを除く)と実働の記録の両方があるもの
+    pub ratio_sessions: usize,
+    /// 推定人手工数 ÷ AI の実働(このタスクの値どうし)。出さないときは null
+    pub ratio: Option<f64>,
+    pub ratio_why: Option<RatioWhy>,
+    /// 比を出し、分母の AI の実働が 1 時間に届かない(effort_ratio::short_active)
+    pub short_active: bool,
+    pub cost: TaskCost,
+    /// AI の変更の残存(このタスクに数えるセッション。照合の結果が無ければ checked が 0)
+    pub kept: KeptSummary,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -175,6 +255,10 @@ pub struct TaskRow {
     pub friction: TaskFriction,
     /// 依頼ごとの判定(紐づいたセッションの和。等分しない)。判定した依頼が無ければ null
     pub verdicts: Option<TaskVerdicts>,
+    /// タスクの詳細ページのファイルの名前(out/tasks/ の下。page::page_names)
+    pub page: String,
+    /// 比・費用の目安・AI の変更の残存(タスクのタブの表と詳細ページの要約)
+    pub effect: TaskEffect,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -228,11 +312,14 @@ pub struct TaskSummary {
     pub ai_active_ms_all: f64,
     /// いくつかのタスクに数えたセッションの数(値をタスクの数で等分したもの。重ねて数えない。counted_tasks)
     pub shared_sessions: usize,
-    /// AI を使わなかった場合 ÷ AI を使った場合(比べられるタスクが ratio_min に届いたときだけ)
-    pub ratio: Option<f64>,
+    /// 概況の「効いているか」をタスク単位で出す、比べられるタスクの数の下限(RATIO_MIN_TASKS)
     pub ratio_min: usize,
     /// タスクごとの依頼ごとの判定の割合を出す、分母の依頼の数の下限(extras::VERDICT_RATE_MIN_TURNS)
     pub verdict_min: usize,
+    /// タスク 1 件の比を出す、推定と実働の記録の両方があるセッションの数の下限(TASK_EFFECT_MIN_SESSIONS)
+    pub effect_min: usize,
+    /// タスク 1 件の残存の割合を出す、照合できたセッションの数の下限(retention::RETENTION_MIN_SESSIONS)
+    pub retention_min: i64,
 }
 
 /// セッションの値をタスクに分ける割合(数えるタスクの数 k なら 1/k)
@@ -282,8 +369,9 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
     // セッションごとの、数えるタスク
     let counted: HashMap<&str, Vec<&str>> = per_session.iter().map(|(sid, ids)| (*sid, counted_tasks(ids.iter().copied(), &by_id, facts.get(*sid).and_then(|f| f.start_ms)))).collect();
     let mut rows = Vec::with_capacity(tasks.len());
-    let mut sum = TaskSummary { ratio_min: RATIO_MIN_TASKS, verdict_min: VERDICT_RATE_MIN_TURNS, ..Default::default() };
-    for t in tasks {
+    let mut sum = TaskSummary { ratio_min: RATIO_MIN_TASKS, verdict_min: VERDICT_RATE_MIN_TURNS, effect_min: TASK_EFFECT_MIN_SESSIONS, retention_min: RETENTION_MIN_SESSIONS, ..Default::default() };
+    let pages = super::page::page_names(tasks.iter().map(|t| t.id.as_str()));
+    for (t, page) in tasks.iter().zip(pages) {
         let linked = by_task.get(t.id.as_str()).map(Vec::as_slice).unwrap_or(&[]);
         let mut row = TaskRow {
             id: t.id.clone(),
@@ -313,6 +401,8 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
             main_model_share: None,
             friction: TaskFriction::default(),
             verdicts: None,
+            page,
+            effect: TaskEffect::default(),
         };
         // 人数・主なモデル・摩擦・依頼ごとの判定は、紐づいたセッションすべてを 1 つずつ数える(等分しない。セッションの数と同じ数え方)
         let ex = task_extras(linked.iter().map(|(sid, _)| facts.get(*sid).map_or(&empty.extra, |f| &f.extra)));
@@ -330,6 +420,8 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
         let cutoff = t.done_cutoff_ms();
         let before_done = |s: i64| cutoff.is_none_or(|d| s <= d);
         let mut start: Option<i64> = t.start_hint.as_deref().and_then(atlas_core::jsdate::parse_ms).filter(|s| before_done(*s));
+        // このタスクに数えるセッション(比・費用・残存の母集団)
+        let mut mine_facts: Vec<&SessionFacts> = Vec::new();
         for (sid, src) in linked {
             let f = facts.get(*sid).unwrap_or(&empty);
             let mine = counted.get(sid).map(Vec::as_slice).unwrap_or(&[]);
@@ -339,6 +431,20 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
             let split = |x: f64| if counts_here { x / k as f64 } else { 0.0 };
             if counts_here && k > 1 {
                 row.shared_sessions += 1;
+            }
+            if counts_here {
+                mine_facts.push(f);
+                // 費用の目安: AIU を等分で足す(lib/cost.ts の costTally と同じ掛け方: AIU × 1/k)
+                let c = &mut row.effect.cost;
+                c.sessions += 1;
+                match f.extra.nano_aiu {
+                    Some(nano) => {
+                        c.with_aiu += 1;
+                        c.aiu += nano / 1e9 * share_of(k);
+                    }
+                    None if f.extra.premium_only => c.premium_only += 1,
+                    None => c.no_record += 1,
+                }
             }
             row.links.add(*src);
             if let Some(s) = f.start_ms {
@@ -415,13 +521,36 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
                 Some(Excluded::LowConfidence) => sum.excluded.low_confidence += 1,
             }
         }
+        task_effect(&mut row, &mine_facts);
         rows.push(row);
     }
     sum.shared_sessions = counted.values().filter(|c| c.len() > 1).count();
-    if sum.included >= RATIO_MIN_TASKS && sum.work_ms > 0.0 {
-        sum.ratio = Some(sum.human_hours / (sum.work_ms / 3_600_000.0));
-    }
     (rows, sum)
+}
+
+/// タスク 1 件の比・費用の換算・残存を決める(費用の AIU は呼び元で足してある)。mine はこのタスクに数えるセッション
+fn task_effect(row: &mut TaskRow, mine: &[&SessionFacts]) {
+    let e = &mut row.effect;
+    e.cost.usd = (e.cost.with_aiu > 0).then(|| e.cost.aiu * USD_PER_AIU);
+    // 推定(確信度の低いものを除く)と実働の記録の両方があるセッション(lib/cost.ts の ratioBaseSessions と同じ決まり)
+    e.ratio_sessions = mine.iter().filter(|f| f.active_ms.is_some() && f.human.is_some_and(|(_, c)| !is_low_confidence(c))).count();
+    e.ratio_why = if !row.comparable {
+        Some(RatioWhy::NotComparable)
+    } else if mine.is_empty() || mine.iter().any(|f| f.active_ms.is_none()) {
+        Some(RatioWhy::NoActive)
+    } else if e.ratio_sessions < TASK_EFFECT_MIN_SESSIONS {
+        Some(RatioWhy::FewSessions)
+    } else if !(row.ai_active_ms > 0.0) {
+        Some(RatioWhy::ZeroActive)
+    } else {
+        None
+    };
+    if e.ratio_why.is_none() {
+        let ah = row.ai_active_ms / H;
+        e.ratio = Some(row.human_hours / ah);
+        e.short_active = crate::effort_ratio::short_active(ah);
+    }
+    e.kept = kept_summary(mine.iter().map(|f| f.retention.as_ref()));
 }
 
 #[cfg(test)]
@@ -555,7 +684,7 @@ mod tests {
     }
 
     fn facts(start: &str, active_h: f64, human: Option<(f64, Option<f64>)>) -> SessionFacts {
-        SessionFacts { start_ms: parse_ms(start), active_ms: Some(active_h * 3_600_000.0), human, extra: Default::default() }
+        SessionFacts { start_ms: parse_ms(start), active_ms: Some(active_h * 3_600_000.0), human, extra: Default::default(), retention: None }
     }
 
     fn link(s: &str, t: &str, src: LinkSource) -> (String, String, LinkSource) {
@@ -605,9 +734,12 @@ mod tests {
             assert_eq!(sum.human_hours, 8.0);
             assert_eq!(sum.ai_active_ms, 1.5 * 3_600_000.0);
             assert_eq!(sum.ai_active_ms_all, 5.5 * 3_600_000.0);
-            // 比べられるタスクが下限に届かないので比は出さない
-            assert_eq!(sum.ratio, None);
-            assert_eq!(sum.ratio_min, RATIO_MIN_TASKS);
+            assert_eq!((sum.ratio_min, sum.effect_min, sum.retention_min), (RATIO_MIN_TASKS, TASK_EFFECT_MIN_SESSIONS, RETENTION_MIN_SESSIONS));
+            // A は比べられるが、推定と実働の記録の両方があるセッションが 2 件で下限に届かないので、比は出さない
+            assert_eq!((a.effect.ratio, a.effect.ratio_why, a.effect.ratio_sessions), (None, Some(RatioWhy::FewSessions), 2));
+            assert_eq!(rows[1].effect.ratio_why, Some(RatioWhy::NotComparable));
+            // ページの名前は ID から(一覧の順)
+            assert!(a.page.starts_with("A-") && a.page.ends_with(".html"), "{}", a.page);
         });
     }
 
@@ -698,31 +830,77 @@ mod tests {
     }
 
     #[test]
-    fn ratio_only_with_enough_tasks_and_start_hint() {
+    fn start_hint_and_no_start() {
         with_zone(&TimeZone::fixed(Offset::constant(9)), || {
-            let n = RATIO_MIN_TASKS;
-            let tasks: Vec<TaskInfo> = (0..n).map(|i| info(&format!("T{i}"), Some("2026-11-23T12:00:00+09:00"))).collect();
             let mut f = HashMap::new();
-            let mut links = Vec::new();
-            for i in 0..n {
-                f.insert(format!("s{i}"), facts("2026-11-23T10:00:00+09:00", 1.0, Some((4.0, Some(0.9)))));
-                links.push(link(&format!("s{i}"), &format!("T{i}"), LinkSource::Machine));
-            }
-            let (_, sum) = compute_task_metrics(&tasks, &links, &f, &WorkHours::default());
-            assert_eq!(sum.included, n);
-            // 1 タスク 2 時間(稼働)に対して推定 4 時間 → 2 倍
-            assert_eq!(sum.ratio, Some(2.0));
-            let (_, fewer) = compute_task_metrics(&tasks[..n - 1], &links, &f, &WorkHours::default());
-            assert_eq!(fewer.ratio, None);
             // 送った人の開始が手元のセッションより早ければ、そちらを使う。開始が分からなければ外す
             let mut hinted = info("H", Some("2026-11-23T12:00:00+09:00"));
             hinted.start_hint = Some("2026-11-23T09:00:00+09:00".into());
             f.insert("h".into(), facts("2026-11-23T11:00:00+09:00", 0.1, Some((1.0, Some(0.9)))));
-            f.insert("x".into(), SessionFacts { start_ms: None, active_ms: None, human: Some((1.0, Some(0.9))), extra: Default::default() });
+            f.insert("x".into(), SessionFacts { start_ms: None, active_ms: None, human: Some((1.0, Some(0.9))), extra: Default::default(), retention: None });
             let (rows, sum) = compute_task_metrics(&[hinted, info("X", Some("2026-11-23T12:00:00+09:00"))], &[link("h", "H", LinkSource::Llm), link("x", "X", LinkSource::Manual)], &f, &WorkHours::default());
             assert_eq!(rows[0].work_ms, Some(3.0 * 3_600_000.0));
             assert_eq!(rows[1].excluded, Some(Excluded::NoStart));
             assert_eq!(sum.excluded.no_start, 1);
+        });
+    }
+
+    /// タスク 1 件の比は、比べられるタスクで、数えるセッションのすべてに実働の記録があり、推定と実働の記録の両方があるセッションが下限以上のときだけ。
+    /// 分母が短いときは注意を立てる(比は消さない)。費用の目安は AIU を等分で足し、記録の無いものは件数だけ。残存は数えるセッションの照合の結果
+    #[test]
+    fn per_task_ratio_cost_and_retention() {
+        with_zone(&TimeZone::fixed(Offset::constant(9)), || {
+            let n = TASK_EFFECT_MIN_SESSIONS;
+            let tasks = vec![info("R", Some("2026-11-24T12:00:00+09:00")), info("S", Some("2026-11-24T12:00:00+09:00"))];
+            let mut f = HashMap::new();
+            let mut links = Vec::new();
+            for i in 0..n {
+                let mut x = facts("2026-11-23T10:00:00+09:00", 1.0, Some((4.0, Some(0.9))));
+                x.extra.nano_aiu = (i > 0).then_some(2e9);
+                x.extra.premium_only = i == 0;
+                x.retention = Some(crate::retention::RetentionItem { outcome: "measured".into(), baseline: Some(if i == 0 { "estimated" } else { "observed" }.into()), hunks: [3, 1, 1, 0], lag: Some(i as f64), ..Default::default() });
+                f.insert(format!("r{i}"), x);
+                links.push(link(&format!("r{i}"), "R", LinkSource::Machine));
+            }
+            // S と共有するセッション(R にも S にも半分ずつ。AIU 4 → 2 ずつ)
+            let mut shared = facts("2026-11-23T10:00:00+09:00", 0.5, Some((1.0, Some(0.9))));
+            shared.extra.nano_aiu = Some(4e9);
+            f.insert("shared".into(), shared);
+            links.push(link("shared", "R", LinkSource::Manual));
+            links.push(link("shared", "S", LinkSource::Manual));
+            let (rows, _) = compute_task_metrics(&tasks, &links, &f, &WorkHours::default());
+            let (r, s) = (&rows[0], &rows[1]);
+            assert!(r.comparable);
+            // 推定 4 × n + 0.5、実働 1 × n + 0.25
+            assert_eq!(r.effect.ratio_sessions, n + 1);
+            assert_eq!(r.effect.ratio, Some((4.0 * n as f64 + 0.5) / (n as f64 + 0.25)));
+            assert!(!r.effect.short_active);
+            assert_eq!((r.effect.cost.sessions, r.effect.cost.with_aiu, r.effect.cost.premium_only, r.effect.cost.no_record), (n + 1, n, 1, 0));
+            assert_eq!(r.effect.cost.aiu, 2.0 * (n as f64 - 1.0) + 2.0);
+            assert_eq!(r.effect.cost.usd, Some(r.effect.cost.aiu * USD_PER_AIU));
+            // S は共有のセッション 1 件だけ: 比は下限に届かない。費用は半分
+            assert_eq!((s.effect.ratio, s.effect.ratio_why, s.effect.cost.aiu), (None, Some(RatioWhy::FewSessions), 2.0));
+            // 残存: R に数える n セッションが照合できた(下限以上)。共有のセッションは照合していない
+            let k = &r.effect.kept;
+            assert_eq!((k.checked, k.with_ai, k.measured, k.hunks, k.kept), (n as i64, n as i64, n as i64, 5 * n as i64, 4 * n as i64));
+            assert_eq!((k.rate, k.why), (Some(0.8), None));
+            assert_eq!((k.baseline.observed, k.baseline.estimated), (n as i64 - 1, 1));
+            assert_eq!(s.effect.kept.why, Some("none"));
+            // 実働の記録が無いセッションがあれば比を出さない
+            f.get_mut("r0").unwrap().active_ms = None;
+            let (rows, _) = compute_task_metrics(&tasks, &links, &f, &WorkHours::default());
+            assert_eq!(rows[0].effect.ratio_why, Some(RatioWhy::NoActive));
+            // 分母の実働が 1 時間に届かなければ注意(比は出す)
+            for i in 0..n {
+                f.get_mut(&format!("r{i}")).unwrap().active_ms = Some(60_000.0);
+            }
+            f.get_mut("shared").unwrap().active_ms = Some(60_000.0);
+            let (rows, _) = compute_task_metrics(&tasks, &links, &f, &WorkHours::default());
+            assert!(rows[0].effect.ratio.is_some() && rows[0].effect.short_active);
+            let j = serde_json::to_value(&rows[1].effect).unwrap();
+            assert_eq!(j["ratioWhy"], "fewSessions");
+            assert_eq!(j["cost"]["withAiu"], 1);
+            assert_eq!(j["kept"]["why"], "none");
         });
     }
 }

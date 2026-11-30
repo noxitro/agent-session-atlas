@@ -217,15 +217,18 @@ const HTML_HEADERS: [(&str, &str); 3] = [NOSNIFF, ("x-frame-options", "DENY"), (
 /// HTML 以外の静的ファイル(.md・全文記録の assets・snapshot の写しなど、セッション由来の内容)は、直接開かれても
 /// script を動かさない(svg などがサーバのオリジンで動くと token を読めてしまう)
 const FILE_HEADERS: [(&str, &str); 2] = [NOSNIFF, ("content-security-policy", "sandbox")];
-/// atlas 自身が作る HTML(token を差し込み、操作を出す)。out/ の直下のこれらと sessions/<id>.html だけ
+/// atlas 自身が作る HTML(token を差し込み、操作を出す)。out/ の直下のこれらと sessions/<id>.html・tasks/<名前>.html だけ
 const APP_PAGES: [&str; 5] = ["atlas.html", "failures.html", "glossary.html", "insights.html", "instructions.html"];
 
 static SESSION_PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^sessions/[^/]+\.html$").unwrap());
+/// タスクの詳細ページ(atlas_report::tasks::page::page_names の名前。英数字・-・_ だけ)。セッションの詳細ページと同じく atlas の画面として返す
+/// (目次と版の照合の script・配色の script が動くように)
+static TASK_PAGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^tasks/[A-Za-z0-9_-]+\.html$").unwrap());
 
 /// out/ からの相対パス(/ 区切り)が atlas の画面か。snapshot/(原本の files/ などの写し)・full/・library/ の下の .html は
 /// セッション由来でありうるので、token を入れず静的ファイルとして(sandbox で)返す
 pub fn is_app_page(rel: &str) -> bool {
-    APP_PAGES.contains(&rel) || SESSION_PAGE.is_match(rel)
+    APP_PAGES.contains(&rel) || SESSION_PAGE.is_match(rel) || TASK_PAGE.is_match(rel)
 }
 
 fn send_json(status: u16, body: &Value) -> Resp {
@@ -1529,6 +1532,9 @@ impl Server {
         // 依頼ごとの判定もレポート(build)と同じ読み方で、人数・主なモデル・摩擦は sessions.json の同じ項目から(extras::SessionExtra)
         let verdicts = crate::commands::tasks::turn_verdict_counts(&self.turn_judgments);
         let ids: Vec<&str> = ix.as_ref().map(|ix| ix.ids.keys().map(String::as_str).collect()).unwrap_or_default();
+        // AI の変更の残存もレポート(build)と同じ読み方で(vcs-retention.json。読めなければ照合していないものとして扱う)
+        let retention = atlas_core::vcs_step::read_vcs_retention(&self.out_dir.join(crate::paths::VCS_RETENTION_FILE));
+        let rx = atlas_report::tasks::view::retention_items(retention.as_ref());
         let facts: HashMap<String, atlas_report::tasks::metrics::SessionFacts> = ix
             .as_ref()
             .map(|ix| {
@@ -1536,7 +1542,7 @@ impl Server {
                     .iter()
                     .map(|(id, e)| {
                         let extra = atlas_report::tasks::extras::SessionExtra { verdicts: verdicts.get(id).copied(), ..e.extra.clone() };
-                        (id.clone(), atlas_report::tasks::metrics::SessionFacts { start_ms: e.start_ms, active_ms: e.active_ms, human: human.get(id).copied(), extra })
+                        (id.clone(), atlas_report::tasks::metrics::SessionFacts { start_ms: e.start_ms, active_ms: e.active_ms, human: human.get(id).copied(), extra, retention: rx.get(id.as_str()).cloned() })
                     })
                     .collect()
             })
