@@ -17,14 +17,14 @@ use crate::snapshot::{SNAPSHOT_MANIFEST, UPLOAD_VCS_META};
 use crate::vcs::{EvalMode, Revision, RevisionSource, VcsKind};
 use crate::vcs_reuse::{conditions_key, input_keys, plan_reuse, PreviousStatus, Previous, ReuseRecord, REUSE_VERSION};
 use crate::vcs_retention::{
-    measure_retention_keeping, status_of_lines, summarize_retention, tally, top_reason, ComputedOn, Evaluated, HunkRetention, LineCounts, Outcome, Provenance, RepoEvaluated, RepoRetention, RetentionOptions,
+    measure_retention_reusing, status_of_lines, summarize_retention, tally, top_reason, ComputedOn, Evaluated, HunkRetention, LineCounts, Outcome, Provenance, RepoEvaluated, RepoRetention, RetentionOptions,
     RetentionStatus, RetentionSummary, SessionRetention, UnattributableReason, ValueSource, RETENTION_STATUSES,
 };
 use rayon::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -529,11 +529,13 @@ pub fn run_vcs_step_reusing(snapshot_dir: &Path, opts: &VcsStepOptions) -> anyho
         let keys = input_keys(&sets, |id| mapped.contains(id));
         let conditions = conditions_key(&retention, map, &opts.code);
         let plan = plan_reuse(&sets, &keys, opts.previous.as_ref(), &conditions, &retention, now_ms);
-        let reused = plan.kept.iter().filter(|k| k.is_some()).count();
-        let measured = sets.iter().zip(&plan.kept).filter(|(s, k)| k.is_none() && !s.hunks.is_empty()).count();
-        let record = ReuseRecord { version: REUSE_VERSION, conditions, generated_at: generated_at.clone(), sessions: sets.iter().map(|s| s.session_id.clone()).zip(keys).collect() };
+        let prev_pins: HashMap<String, String> = opts.previous.as_ref().map(|p| p.record.pins.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+        let m = measure_retention_reusing(&sets, &retention, plan.kept, &prev_pins);
+        let reused = m.reused.iter().filter(|r| **r).count();
+        let measured = sets.iter().zip(&m.reused).filter(|(s, r)| !**r && !s.hunks.is_empty()).count();
+        let record = ReuseRecord { version: REUSE_VERSION, conditions, generated_at: generated_at.clone(), sessions: sets.iter().map(|s| s.session_id.clone()).zip(keys).collect(), pins: m.pins };
         reuse = Some(ReuseOutcome { record, status: plan.status, reused, measured });
-        results = measure_retention_keeping(&sets, &retention, plan.kept);
+        results = m.results;
         for r in &mut results {
             r.computed_on = Some(ComputedOn::Local);
             if mapped.contains(&r.session_id) {

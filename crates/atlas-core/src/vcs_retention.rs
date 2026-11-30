@@ -125,14 +125,16 @@ impl UnattributableReason {
     }
 
     /// 照合し直しても変わらない理由か(前の照合の結果を使い回してよいか。vcs_reuse.rs)。
-    /// 照合の条件・セッションの AI の変更・ほかのセッションとの重なりの判定が同じで、比べる版が決まっている(fixed で比べる日時を過ぎた)ときに、
+    /// 照合の条件・セッションの AI の変更・ほかのセッションとの重なりの判定が同じで、比べる日時を過ぎていて、
+    /// ファイルごとのリポジトリと、リポジトリごとの基準・比べる版が今も同じ中身を指す(confirm_one で確かめる)ときに、
     /// 同じ答えになるものだけを true にする。ディスクや VCS の状態・時刻しだいで後から変わりうるものは false(使い回さずに照合し直す)。
     /// 理由を足したら、ここでどちらかを決める(match で漏れなく決めさせる)
     pub fn is_settled(self) -> bool {
         match self {
             // ほかのセッションとの重なりは、重なりの判定(claim_digests)が同じなら同じ
             UnattributableReason::ConcurrentSession | UnattributableReason::LaterSession => true,
-            // 比べる版が開始時の基準と同じ。どちらも決まった版なので、版が同じなら同じ
+            // 比べる版が開始時の基準と同じ。それだけでは確定しない(git は ref の履歴から探すので、checkout・rebase・pull で比べる版が変わりうる)。
+            // confirm_one が基準と比べる版を探し直して(git)、または作業コピーの対応づけを確かめて(svn・p4)前と同じときだけ、同じ答えになる
             UnattributableReason::NoCommits => true,
             // 作業フォルダやリポジトリが後から置かれる・移される(RepoNotFound・NoVcs・OutsideRepo)、
             // 履歴を取り込むと版が決まる(BaselineMissing・AfterMissing)、VCS やファイルが読めるようになる(ReadError)、
@@ -1022,10 +1024,25 @@ struct Caches {
     baselines: Memo<Result<Option<Revision>, String>>,
     reads: Memo<Result<Option<Arc<String>>, String>>,
     revs: Memo<Result<Option<String>, String>>,
+    /// 作業コピーの対応づけの印(svn・p4。VcsRepo::workspace_pin)
+    pins: Memo<Result<Option<String>, String>>,
 }
 
 fn repo_key(repo: &VcsRepo) -> String {
     format!("{}\0{}", repo.kind.as_str(), file_path_key(&repo.root))
+}
+
+/// 文字列の SHA-256(16 進)
+pub(crate) fn sha_hex(s: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(s.as_bytes());
+    hex::encode(h.finalize())
+}
+
+/// 作業コピーの対応づけの印を、使い回しの記録に残す形(鍵も値もハッシュにして、パスや URL を残さない)
+fn pin_entry(repo: &VcsRepo, pin: &str) -> (String, String) {
+    (sha_hex(&repo_key(repo)), sha_hex(pin))
 }
 
 /// 2 つの版の印が同じ版か。git はログの短い印(7 字以上)でも、前方が一致すれば同じとみなす(大文字小文字は区別しない)
@@ -1075,6 +1092,127 @@ struct Shared<'a> {
     opts: &'a RetentionOptions,
     now: String,
     now_ms: i64,
+    /// 調べた作業コピーの対応づけの印(pin_entry の形)。次の照合の使い回しの記録に残す
+    pinned: Mutex<HashMap<String, String>>,
+}
+
+impl Shared<'_> {
+    /// 作業コピーの対応づけの印(git は None)。調べられたものは pinned に残す
+    fn pin(&self, repo: &VcsRepo) -> Result<Option<String>, String> {
+        let p = self.caches.pins.get_or_init(repo_key(repo), || repo.workspace_pin());
+        if let Ok(Some(v)) = &p {
+            let (k, h) = pin_entry(repo, v);
+            self.pinned.lock().expect("印").insert(k, h);
+        }
+        p
+    }
+}
+
+/// セッション 1 つの照合の文脈(作業フォルダのリポジトリ・比べる時点・版の調べ方・ファイルのリポジトリの決め方)。
+/// 照合(measure_one)と、前の結果を使い回してよいかの確かめ(confirm_one)で、同じ決め方を使う
+struct Session<'s, 'a> {
+    sh: &'s Shared<'a>,
+    me: usize,
+    session_repo: Option<OpenRepoResult>,
+    /// fixed: セッションの終わりから lag_days 日後
+    fixed_at: Option<String>,
+    /// fixed で、その日がまだ来ていない(照合しない。後で照合し直すと測れる)
+    too_recent: bool,
+}
+
+impl<'s, 'a> Session<'s, 'a> {
+    fn new(sh: &'s Shared<'a>, me: usize) -> Self {
+        let ctx = &sh.sets[me].context;
+        let opts = sh.opts;
+        let end_ms = to_ms(ctx.end.as_deref());
+        let fixed_at = match (opts.mode, end_ms) {
+            (EvalMode::Fixed, Some(e)) => Some(jsdate::to_iso(e + opts.lag_days * DAY_MS)),
+            _ => None,
+        };
+        let too_recent = opts.mode == EvalMode::Fixed && end_ms.is_none_or(|e| e + opts.lag_days * DAY_MS > sh.now_ms);
+        // セッションの作業フォルダの VCS(ファイルが別のリポジトリにあれば、そのファイルの場所で探し直す)
+        let session_dir = ctx.git_root.as_deref().or(ctx.cwd.as_deref()).filter(|d| !d.is_empty());
+        let session_repo = session_dir.map(|d| open_repo(d, &opts.runner, &sh.caches.repos));
+        Session { sh, me, session_repo, fixed_at, too_recent }
+    }
+
+    fn s_repo(&self) -> Option<&Arc<VcsRepo>> {
+        self.session_repo.as_ref().and_then(|r| r.as_ref().ok())
+    }
+
+    /// 比べる版(fixed: 終わりから決まった日数後の時点の版)。版を調べるコマンドが失敗したら Err(読めなかった)。版が無い(Ok(None))とは分ける。
+    /// git はセッションのブランチの履歴(無ければ HEAD)で探すので、ref が動けば答えが変わりうる
+    fn after_rev_of(&self, repo: &Arc<VcsRepo>) -> Result<Option<String>, String> {
+        let ctx = &self.sh.sets[self.me].context;
+        let branch = if repo.kind == VcsKind::Git && same(repo, self.s_repo()) { ctx.branch.as_deref() } else { None };
+        let at = self.fixed_at.as_deref().unwrap_or("null");
+        self.sh.caches.revs.get_or_init(format!("{}\0at\0{at}\0{}", repo_key(repo), branch.unwrap_or("")), || repo.revision_at(at, branch))
+    }
+
+    /// リポジトリごとの基準(同じものは 1 度だけ調べる)
+    fn baseline_of(&self, repo: &Arc<VcsRepo>) -> Result<Option<Revision>, String> {
+        let ctx = &self.sh.sets[self.me].context;
+        // headCommit はそのセッションの git のリポジトリのものなので、同じリポジトリのときだけ使う
+        let same_repo = repo.kind == VcsKind::Git && same(repo, self.s_repo());
+        let head = if same_repo { ctx.head_commit.as_deref() } else { None };
+        let start = ctx.start.as_deref();
+        // 推定するときは、セッションのブランチの履歴で探す(同じリポジトリのときだけ)
+        let branch = if same_repo { ctx.branch.as_deref() } else { None };
+        let tail = if head.is_some_and(|h| !h.is_empty()) { String::new() } else { format!("{}\0{}", start.unwrap_or(""), branch.unwrap_or("")) };
+        let key = format!("{}\0{}\0{tail}", repo_key(repo), head.unwrap_or(""));
+        self.sh.caches.baselines.get_or_init(key, || repo.baseline(head, start, branch))
+    }
+
+    /// 照合したときに VCS で見た今の版(worktree・committed)
+    fn current_rev(&self, repo: &Arc<VcsRepo>) -> Result<Option<String>, String> {
+        self.sh.caches.revs.get_or_init(repo_key(repo), || repo.current_revision())
+    }
+
+    /// ファイルの照合に使うリポジトリ。決まらなければ照合不可の理由
+    fn repo_for_file(&self, path: &str) -> Result<Arc<VcsRepo>, UnattributableReason> {
+        let (runner, cache) = (&self.sh.opts.runner, &self.sh.caches.repos);
+        let s_repo = self.s_repo();
+        match (&self.session_repo, s_repo) {
+            (_, Some(r)) if r.relative(path).is_some() => Ok(inner_repo(r, path, runner, cache)),
+            // 作業フォルダがこの PC に無い。上のフォルダをたどると別のリポジトリに当たりうるので、探さない
+            (Some(Err(NoRepo::RepoNotFound)), _) => Err(UnattributableReason::RepoNotFound),
+            _ => {
+                // セッションの作業フォルダの外のファイル。ファイルのある場所(消えていれば、ディスクにある上のフォルダ)で VCS を探す
+                let opened = nearest_existing_dir(&platform::dirname(path)).map(|d| open_repo(&d, runner, cache));
+                match &opened {
+                    Some(Ok(o)) if o.relative(path).is_some() => Ok(o.clone()),
+                    _ if s_repo.is_some() || matches!(opened, Some(Ok(_))) => Err(UnattributableReason::OutsideRepo),
+                    _ => {
+                        let no = match (&opened, &self.session_repo) {
+                            (Some(Err(n)), _) | (_, Some(Err(n))) => *n,
+                            _ => NoRepo::RepoNotFound,
+                        };
+                        Err(match no {
+                            NoRepo::RepoNotFound => UnattributableReason::RepoNotFound,
+                            NoRepo::NoVcs => UnattributableReason::NoVcs,
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    /// 前の照合で決めたリポジトリ repo の版(基準 baseline と比べた版 after)が、今調べ直しても同じ中身を指すか。
+    /// git: 比べる版と基準を ref の履歴から探し直し、同じコミットか(checkout・rebase・pull・ブランチの削除で変わりうるため。中身はコミットで決まる)。
+    /// svn・p4: 版の番号は日時からサーバで決まり、後から変わらないので探し直さず、作業コピーの対応づけの印(svn の URL、p4 のクライアントの対応づけと時差)が
+    /// 前の照合のときと同じか(pins。同じ版の番号でも、対応づけが変われば読むファイルが変わるため)
+    fn same_revisions(&self, repo: &Arc<VcsRepo>, baseline: Option<&Revision>, after: &str, pins: &HashMap<String, String>) -> bool {
+        match repo.kind {
+            VcsKind::Git => self.after_rev_of(repo).ok().flatten().as_deref() == Some(after) && baseline.is_none_or(|b| self.baseline_of(repo).ok().flatten().as_ref() == Some(b)),
+            VcsKind::Svn | VcsKind::P4 => match self.sh.pin(repo) {
+                Ok(Some(p)) => {
+                    let (k, h) = pin_entry(repo, &p);
+                    pins.get(&k) == Some(&h)
+                }
+                _ => false,
+            },
+        }
+    }
 }
 
 fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
@@ -1107,40 +1245,14 @@ fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
     }
 
     // fixed: セッションの終わりから lag_days 日後の時点の版と比べる。その日がまだ来ていなければ照合しない(後で照合し直すと測れる)
-    let end_ms = to_ms(ctx.end.as_deref());
-    let fixed_at = match (mode, end_ms) {
-        (EvalMode::Fixed, Some(e)) => Some(jsdate::to_iso(e + opts.lag_days * DAY_MS)),
-        _ => None,
-    };
-    let too_recent = mode == EvalMode::Fixed && end_ms.is_none_or(|e| e + opts.lag_days * DAY_MS > sh.now_ms);
-
-    // セッションの作業フォルダの VCS(ファイルが別のリポジトリにあれば、そのファイルの場所で探し直す)
-    let session_dir = ctx.git_root.as_deref().or(ctx.cwd.as_deref()).filter(|d| !d.is_empty());
-    let session_repo: Option<OpenRepoResult> = session_dir.map(|d| open_repo(d, &opts.runner, &sh.caches.repos));
-    let s_repo: Option<&Arc<VcsRepo>> = session_repo.as_ref().and_then(|r| r.as_ref().ok());
+    let cx = Session::new(sh, me);
+    let (fixed_at, too_recent) = (cx.fixed_at.clone(), cx.too_recent);
+    let s_repo: Option<&Arc<VcsRepo>> = cx.s_repo();
     if let Some(r) = s_repo {
         result.vcs = Some(r.kind);
         result.root = Some(r.root.clone());
     }
 
-    // 版を調べるコマンドが失敗したら Err(読めなかった)。版が無い(Ok(None))とは分ける
-    let after_rev_of = |repo: &Arc<VcsRepo>| -> Result<Option<String>, String> {
-        let branch = if repo.kind == VcsKind::Git && same(repo, s_repo) { ctx.branch.as_deref() } else { None };
-        let at = fixed_at.as_deref().unwrap_or("null");
-        sh.caches.revs.get_or_init(format!("{}\0at\0{at}\0{}", repo_key(repo), branch.unwrap_or("")), || repo.revision_at(at, branch))
-    };
-    // リポジトリごとの基準(同じものは 1 度だけ調べる)
-    let baseline_of = |repo: &Arc<VcsRepo>| -> Result<Option<Revision>, String> {
-        // headCommit はそのセッションの git のリポジトリのものなので、同じリポジトリのときだけ使う
-        let same_repo = repo.kind == VcsKind::Git && same(repo, s_repo);
-        let head = if same_repo { ctx.head_commit.as_deref() } else { None };
-        let start = ctx.start.as_deref();
-        // 推定するときは、セッションのブランチの履歴で探す(同じリポジトリのときだけ)
-        let branch = if same_repo { ctx.branch.as_deref() } else { None };
-        let tail = if head.is_some_and(|h| !h.is_empty()) { String::new() } else { format!("{}\0{}", start.unwrap_or(""), branch.unwrap_or("")) };
-        let key = format!("{}\0{}\0{tail}", repo_key(repo), head.unwrap_or(""));
-        sh.caches.baselines.get_or_init(key, || repo.baseline(head, start, branch))
-    };
     let read = |key: String, load: &dyn Fn() -> Result<Option<String>, String>| -> Result<Option<Arc<String>>, String> { sh.caches.reads.get_or_init(key, || load().map(|o| o.map(Arc::new))) };
 
     let mut by_file: IndexMap<String, Vec<&AiHunk>> = IndexMap::new();
@@ -1152,34 +1264,12 @@ fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
     let mut used: Vec<Arc<VcsRepo>> = Vec::new();
     for (fk, hunks) in &by_file {
         let path = hunks[0].path.as_str();
-        let mut repo: Option<Arc<VcsRepo>> = None;
-        let mut reason = UnattributableReason::RepoNotFound;
-        match (&session_repo, s_repo) {
-            (_, Some(r)) if r.relative(path).is_some() => repo = Some(inner_repo(r, path, &opts.runner, &sh.caches.repos)),
-            // 作業フォルダがこの PC に無い。上のフォルダをたどると別のリポジトリに当たりうるので、探さない
-            (Some(Err(NoRepo::RepoNotFound)), _) => reason = UnattributableReason::RepoNotFound,
-            _ => {
-                // セッションの作業フォルダの外のファイル。ファイルのある場所(消えていれば、ディスクにある上のフォルダ)で VCS を探す
-                let opened = nearest_existing_dir(&platform::dirname(path)).map(|d| open_repo(&d, &opts.runner, &sh.caches.repos));
-                match &opened {
-                    Some(Ok(o)) if o.relative(path).is_some() => repo = Some(o.clone()),
-                    _ if s_repo.is_some() || matches!(opened, Some(Ok(_))) => reason = UnattributableReason::OutsideRepo,
-                    _ => {
-                        let no = match (&opened, &session_repo) {
-                            (Some(Err(n)), _) | (_, Some(Err(n))) => *n,
-                            _ => NoRepo::RepoNotFound,
-                        };
-                        reason = match no {
-                            NoRepo::RepoNotFound => UnattributableReason::RepoNotFound,
-                            NoRepo::NoVcs => UnattributableReason::NoVcs,
-                        };
-                    }
-                }
+        let repo = match cx.repo_for_file(path) {
+            Ok(r) => r,
+            Err(reason) => {
+                result.hunks.extend(hunks.iter().map(|h| unattributed(h, reason)));
+                continue;
             }
-        }
-        let Some(repo) = repo else {
-            result.hunks.extend(hunks.iter().map(|h| unattributed(h, reason)));
-            continue;
         };
         // 同じ作業コピーでも、別のフォルダで開いたものは別の値になるので、種類と根で見分ける
         if !used.iter().any(|u| repo_key(u) == repo_key(&repo)) {
@@ -1191,7 +1281,7 @@ fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
             result.hunks.extend(hunks.iter().map(|h| unattributed(h, UnattributableReason::TooRecent)));
         } else {
             let outcome = (|| -> Result<(), String> {
-                let Some(b) = baseline_of(&repo)? else {
+                let Some(b) = cx.baseline_of(&repo)? else {
                     result.hunks.extend(hunks.iter().map(|h| unattributed(h, UnattributableReason::BaselineMissing)));
                     return Ok(());
                 };
@@ -1205,7 +1295,7 @@ fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
                 // 比べる版(fixed: 終わりから決まった日数後の版、committed: 最後に取り込んだ版。worktree はディスクなので無い)
                 let after_rev: Option<String> = match mode {
                     EvalMode::Fixed => {
-                        let Some(r) = after_rev_of(&repo)? else {
+                        let Some(r) = cx.after_rev_of(&repo)? else {
                             result.hunks.extend(hunks.iter().map(|h| unattributed(h, UnattributableReason::AfterMissing)));
                             return Ok(());
                         };
@@ -1213,7 +1303,7 @@ fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
                     }
                     // svn の「今の版」は作業コピーのルートの版で、ファイルを取り込んだだけでは進まない(update するまで古いまま)。
                     // 基準と同じに見えても取り込みが無いとは言えないので、svn の committed ではこの判定をしない(BASE を読んで照合する)
-                    EvalMode::Committed if repo.kind != VcsKind::Svn => sh.caches.revs.get_or_init(rk.clone(), || repo.current_revision())?,
+                    EvalMode::Committed if repo.kind != VcsKind::Svn => cx.current_rev(&repo)?,
                     EvalMode::Committed | EvalMode::Worktree => None,
                 };
                 // 比べる版が開始時の基準と同じなら、その間に取り込まれた変更が無い(AI の行は必ず見つからない)ので、照合不可にする
@@ -1247,10 +1337,10 @@ fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
             // 比べた時点は、セッションの終わりから決まった日数後(照合した日ではない)
             // その時点の版は、取り込みの日時から推定したもの(日時の後に取り込みが遅れて記録された版などは外れうる)
             if let (Some(at), false) = (&fixed_at, too_recent) {
-                result.evaluated = Some(Evaluated { mode, rev: after_rev_of(repo).ok().flatten(), at: at.clone(), source: Some(RevisionSource::Estimated) });
+                result.evaluated = Some(Evaluated { mode, rev: cx.after_rev_of(repo).ok().flatten(), at: at.clone(), source: Some(RevisionSource::Estimated) });
             }
         } else {
-            let rev = sh.caches.revs.get_or_init(repo_key(repo), || repo.current_revision()).ok().flatten();
+            let rev = cx.current_rev(repo).ok().flatten();
             result.evaluated = Some(Evaluated { mode, rev, at: sh.now.clone(), source: None });
         }
     }
@@ -1260,15 +1350,23 @@ fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
     result.repos = used
         .iter()
         .map(|repo| {
-            let baseline = if too_recent { None } else { baseline_of(repo).ok().flatten() };
+            let baseline = if too_recent { None } else { cx.baseline_of(repo).ok().flatten() };
             let evaluated = match mode {
-                EvalMode::Fixed if fixed_at.is_some() && !too_recent => after_rev_of(repo).ok().flatten().map(|rev| RepoEvaluated { rev, source: Some(RevisionSource::Estimated) }),
+                EvalMode::Fixed if fixed_at.is_some() && !too_recent => cx.after_rev_of(repo).ok().flatten().map(|rev| RepoEvaluated { rev, source: Some(RevisionSource::Estimated) }),
                 EvalMode::Fixed => None,
-                _ => sh.caches.revs.get_or_init(repo_key(repo), || repo.current_revision()).ok().flatten().map(|rev| RepoEvaluated { rev, source: None }),
+                _ => cx.current_rev(repo).ok().flatten().map(|rev| RepoEvaluated { rev, source: None }),
             };
             RepoRetention { vcs: repo.kind, root: repo.root.clone(), baseline, evaluated }
         })
         .collect();
+    // fixed: 次の照合で前の結果を使い回すかを確かめるため、作業コピーの対応づけの印(svn・p4)を残す(git は版で決まるので呼ばない)
+    if mode == EvalMode::Fixed && !too_recent {
+        for repo in s_repo.into_iter().chain(used.iter()) {
+            if repo.kind != VcsKind::Git {
+                let _ = sh.pin(repo);
+            }
+        }
+    }
     // 作業フォルダに VCS が無く、使ったリポジトリが 1 つだけなら、セッションの VCS と根もそれにする(2 つ以上なら決めない)
     if let (None, [only]) = (s_repo, used.as_slice()) {
         result.vcs = Some(only.kind);
@@ -1294,17 +1392,85 @@ fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
     result
 }
 
+/// 前の結果 prev(vcs_reuse.rs が条件で選んだ候補)が、今照合し直しても同じになるかを、ファイルを読まずに確かめる。
+/// 照合と同じ決め方で、作業フォルダのリポジトリ・ファイルごとのリポジトリを決め直し、前の結果と同じか、
+/// リポジトリごとの版が今も同じ中身を指すか(Session::same_revisions)を見る。
+/// 比べた版が決まっていない前の結果(版を調べる呼び出しが失敗して evaluated.rev や repos の版が null)は使わない
+fn confirm_one(sh: &Shared<'_>, me: usize, prev: &SessionRetention, pins: &HashMap<String, String>) -> bool {
+    let set = &sh.sets[me];
+    if sh.opts.mode != EvalMode::Fixed || set.hunks.is_empty() {
+        return false;
+    }
+    let cx = Session::new(sh, me);
+    if cx.too_recent || cx.fixed_at.is_none() {
+        return false;
+    }
+    let after_of = |e: Option<&Evaluated>| e.and_then(|e| e.rev.clone());
+    match cx.s_repo() {
+        Some(r) => {
+            // 作業フォルダのリポジトリが前と同じで、その比べた版が決まっていて、今も同じ中身を指す
+            // (ファイルがほかのリポジトリにあり、作業フォルダのリポジトリの版を調べる呼び出しだけ失敗した結果は、理由が付かないのでここで外す)
+            if prev.vcs != Some(r.kind) || prev.root.as_deref() != Some(r.root.as_str()) {
+                return false;
+            }
+            let Some(after) = after_of(prev.evaluated.as_ref()) else { return false };
+            if !cx.same_revisions(r, None, &after, pins) {
+                return false;
+            }
+        }
+        // 作業フォルダに VCS が無ければ、比べた版はリポジトリごと(セッションの値には印が無い)
+        None if after_of(prev.evaluated.as_ref()).is_some() => return false,
+        None => {}
+    }
+    let mut by_file: IndexMap<String, Vec<&AiHunk>> = IndexMap::new();
+    for h in &set.hunks {
+        by_file.entry(file_path_key(&h.path)).or_default().push(h);
+    }
+    let mut used: Vec<Arc<VcsRepo>> = Vec::new();
+    for hunks in by_file.values() {
+        // 前の結果に照合不可の一時的な理由が無いので、どのファイルもリポジトリが決まっていたはず
+        let Ok(repo) = cx.repo_for_file(&hunks[0].path) else { return false };
+        // このファイルのまとまり(数えなかったものは前の結果に無い)が、同じリポジトリを指している
+        let moved = prev.hunks.iter().filter(|h| hunks.iter().any(|x| x.id == h.id)).any(|h| h.vcs != Some(repo.kind) || h.root.as_deref() != Some(repo.root.as_str()));
+        if moved {
+            return false;
+        }
+        if !used.iter().any(|u| repo_key(u) == repo_key(&repo)) {
+            used.push(repo);
+        }
+    }
+    if used.len() != prev.repos.len() {
+        return false;
+    }
+    used.iter().zip(&prev.repos).all(|(repo, p)| match (p.vcs == repo.kind && p.root == repo.root, &p.baseline, &p.evaluated) {
+        (true, Some(b), Some(e)) => cx.same_revisions(repo, Some(b), &e.rev, pins),
+        _ => false,
+    })
+}
+
 /// セッションごとに、AI の変更が照合した時点のファイルに残っているかを調べる。
 /// sets には、二重計上の判定のため、照合の対象になりうるセッションをまとめて渡す。結果は sets の順
 pub fn measure_retention(sets: &[AiChangeSet], opts: &RetentionOptions) -> Vec<SessionRetention> {
-    measure_retention_keeping(sets, opts, vec![None; sets.len()])
+    measure_retention_reusing(sets, opts, vec![None; sets.len()], &HashMap::new()).results
 }
 
-/// measure_retention と同じだが、kept に結果のあるセッションは照合せず、その結果をそのまま返す(前の照合の結果の使い回し。vcs_reuse.rs)。
+/// measure_retention_reusing の結果
+pub struct Measured {
+    /// sets の順
+    pub results: Vec<SessionRetention>,
+    /// sets の順。前の結果を使い回したか
+    pub reused: Vec<bool>,
+    /// 調べた作業コピーの対応づけの印(リポジトリの鍵のハッシュ → 印のハッシュ。鍵の順)。次の照合の使い回しの記録に残す
+    pub pins: IndexMap<String, String>,
+}
+
+/// measure_retention と同じだが、candidates に前の結果のあるセッションは、今照合し直しても同じになることを確かめられれば(confirm_one)、
+/// 照合せずにその結果をそのまま返す(前の照合の結果の使い回し。vcs_reuse.rs)。確かめられなければ照合する。
+/// pins は前の照合の作業コピーの対応づけの印(Measured::pins)。
 /// 二重計上の判定の索引は、使い回すセッションも含めた sets のすべてで作る(照合し直すセッションの結果が、使い回すセッションの行に左右されるため)。
-/// kept は sets と同じ長さ・同じ順
-pub fn measure_retention_keeping(sets: &[AiChangeSet], opts: &RetentionOptions, kept: Vec<Option<SessionRetention>>) -> Vec<SessionRetention> {
-    assert_eq!(kept.len(), sets.len(), "kept は sets と同じ長さ");
+/// candidates は sets と同じ長さ・同じ順
+pub fn measure_retention_reusing(sets: &[AiChangeSet], opts: &RetentionOptions, candidates: Vec<Option<SessionRetention>>, pins: &HashMap<String, String>) -> Measured {
+    assert_eq!(candidates.len(), sets.len(), "candidates は sets と同じ長さ");
     let now_ms = opts.now_ms.unwrap_or_else(jsdate::now_ms);
     let now = jsdate::to_iso(now_ms);
     let (index, owners) = build_index(sets);
@@ -1312,27 +1478,36 @@ pub fn measure_retention_keeping(sets: &[AiChangeSet], opts: &RetentionOptions, 
         sets,
         index,
         owners,
-        caches: Caches { repos: RepoCache::new(), baselines: Memo::new(), reads: Memo::new(), revs: Memo::new() },
+        caches: Caches { repos: RepoCache::new(), baselines: Memo::new(), reads: Memo::new(), revs: Memo::new(), pins: Memo::new() },
         opts,
         now_ms: jsdate::parse_ms(&now).unwrap_or(now_ms),
         now,
+        pinned: Mutex::new(HashMap::new()),
     };
     // 決まった数だけ同時に進める(VCS の呼び出しを待つ時間が大半なので、スレッドで並べる。結果は sets の順)
-    let todo: Vec<usize> = kept.iter().enumerate().filter(|(_, k)| k.is_none()).map(|(i, _)| i).collect();
-    let workers = opts.concurrency.max(1).min(todo.len().max(1));
+    let workers = opts.concurrency.max(1).min(sets.len().max(1));
     let next = AtomicUsize::new(0);
-    let out: Vec<Mutex<Option<SessionRetention>>> = kept.into_iter().map(Mutex::new).collect();
+    let out: Vec<Mutex<Option<(SessionRetention, bool)>>> = (0..sets.len()).map(|_| Mutex::new(None)).collect();
     std::thread::scope(|s| {
         for _ in 0..workers {
-            s.spawn(|| {
-                while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let r = measure_one(&sh, i);
-                    *out[i].lock().expect("結果") = Some(r);
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= sets.len() {
+                    break;
                 }
+                // 使い回しの候補は、今も同じになることを確かめられたときだけ使い、確かめられなければ照合する
+                let r = match &candidates[i] {
+                    Some(prev) if confirm_one(&sh, i, prev, pins) => (prev.clone(), true),
+                    _ => (measure_one(&sh, i), false),
+                };
+                *out[i].lock().expect("結果") = Some(r);
             });
         }
     });
-    out.into_iter().map(|m| m.into_inner().expect("結果").expect("すべてのセッションを照合した")).collect()
+    let (results, reused) = out.into_iter().map(|m| m.into_inner().expect("結果").expect("すべてのセッションを照合した")).unzip();
+    let mut pinned: Vec<(String, String)> = sh.pinned.into_inner().expect("印").into_iter().collect();
+    pinned.sort();
+    Measured { results, reused, pins: pinned.into_iter().collect() }
 }
 
 /// まとまりが指すリポジトリ(まとまりの vcs・root で repos を引く)
