@@ -23,7 +23,7 @@ import { mainPhaseOf } from '../packages/report/src/lib/main-phase.ts';
 import { COMPARE_MIN_SESSIONS } from '../packages/report/src/lib/compare.ts';
 import { diffVerdictText, settingTable, wikiAnswer } from '../packages/report/src/lib/setting-groups.ts';
 import { EFFECT_ESTIMATE_NOTE, comparableShare, effectTimesScopeText, taskEffectState } from '../packages/report/src/lib/task-effect.ts';
-import { WIKI_NOT_COUNTED } from '../packages/report/src/lib/wiki.ts';
+import { WIKI_NOT_COUNTED, wikiStateBrief } from '../packages/report/src/lib/wiki.ts';
 import type { ReportData } from '../packages/report/src/lib/types.ts';
 import { effectTextLines } from './effect-lines.ts';
 
@@ -306,11 +306,14 @@ describe('概況の 4 つの問い', () => {
     expect(await usualTable.locator('tbody tr').count()).toBeGreaterThan(0);
     expect(await page.evaluate(`!!(document.querySelector('[data-testid="where-usual-table"]').compareDocumentPosition(document.querySelector('[data-testid="where-table"]')) & Node.DOCUMENT_POSITION_FOLLOWING)`)).toBe(true);
     expect(await page.locator('#where-flow-h').innerText()).toBe('どこで動き、どこで詰まるか');
-    // 依頼に割り振れた費用と、セッション全体の費用の違いを 1 文で
+    // 依頼に割り振れた費用がセッション全体より少なく出ることは、表の下の短い 1 文。金額と件数の内訳・理由は「読み方」
     const costNote = await page.getByTestId('where-cost-note').innerText();
-    expect(costNote).toContain('依頼に割り振れた分');
-    expect(costNote).toContain('表示中のセッション全体の費用は');
-    expect(costNote).toContain('セッション全体より少なく出ます');
+    expect(costNote).toMatch(/^費用の合計は依頼に割り振れた分だけで、表示中のセッション全体\(\$[\d,.]+\)より少なく出ます。$/);
+    const costDetail = await page.getByTestId('where-explain').getByTestId('where-cost-detail').textContent();
+    expect(costDetail).toContain('表示中のセッション全体の費用は');
+    expect(costDetail).toContain('セッション全体より少なく出ます');
+    // 本文の表のセルの下は、分母と短い理由だけ(「判定できた作業 n」のような長い行は出さない)
+    expect(await page.getByTestId('where-usual-table').innerText()).not.toContain('判定できた作業');
     expect(await page.getByTestId('where-more').getAttribute('href')).toBe('#phases');
     // 何が効くか: wiki の答え(記録と LLM の見立てが別の欄)と、相関の 1 文(畳まない)
     expect(await page.getByTestId('what-wiki-record').innerText()).toContain('手戻りのないセッションの割合');
@@ -322,9 +325,15 @@ describe('概況の 4 つの問い', () => {
     expect(await verdict.innerText()).toBe(diffVerdictText(wa.verdict, COMPARE_MIN_SESSIONS));
     expect(await page.getByTestId('what-wiki-pages-n').innerText()).toMatch(/^延べ \d+ 件/);
     expect(await page.getByTestId('what-wiki-pages-other').innerText()).toMatch(/^分からない \d+・未判定 \d+ は分母に入れていません$/);
+    // 差が相関であることは表の上に短く畳まずに。理由の続きは「読み方」
     const caution = await page.getByTestId('what-caution').innerText();
-    expect(caution).toContain('差は相関で、条件(期間・作業の中身・人)の違いが原因とは限りません');
-    expect(caution).toContain('群が多いと、偶然の差も出ます。セッションの大きさ(実働)の違いもそのまま差に出ます');
+    expect(caution).toContain('差は相関で、原因とは限りません');
+    const cautionDetail = await page.getByTestId('what-explain').getByTestId('what-caution-detail').textContent();
+    expect(cautionDetail).toContain('差は相関で、条件(期間・作業の中身・人)の違いが原因とは限りません');
+    expect(cautionDetail).toContain('群が多いと、偶然の差も出ます。セッションの大きさ(実働)の違いもそのまま差に出ます');
+    // 群の表のセルの下には「記録 n」「premium だけ」「判定できた作業 n」を出さない(平均の母集団はセルの説明に)
+    const whatText = await page.getByTestId('what-table').innerText();
+    for (const t of ['記録 ', 'premium だけ', '判定できた作業']) expect(whatText, t).not.toContain(t);
     const table = page.getByTestId('what-table');
     expect(await table.locator('thead th').allInnerTexts()).toContain('採用率(LLM)');
     // 残存の列は無い(群どうしで残存を並べない)。照合してあれば「比べる」へのリンク
@@ -420,9 +429,11 @@ describe('概況の 4 つの問い', () => {
     await open(html.noWiki);
     expect(data.noWiki!.wikiVaults).toBe(0);
     expect(await page.getByTestId('what-wiki').count()).toBe(0);
-    expect(await page.getByTestId('what-wiki-off').innerText()).toBe(WIKI_NOT_COUNTED);
+    // 数えていない理由の全文は集計明細に 1 回だけ。何が効くかは短い 1 文
+    expect(await page.getByTestId('what-wiki-off').innerText()).toBe(wikiStateBrief('not-counted'));
+    expect(await page.getByTestId('detail-wiki-off').innerText()).toBe(WIKI_NOT_COUNTED);
     await page.getByTestId('what-axis-wiki').click();
-    expect(await page.getByTestId('what-empty').innerText()).toBe(WIKI_NOT_COUNTED);
+    expect(await page.getByTestId('what-empty').innerText()).toBe(wikiStateBrief('not-counted'));
     expect(await page.getByTestId('what-table').count()).toBe(0);
   });
 

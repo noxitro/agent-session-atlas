@@ -45,6 +45,14 @@ pub fn explain(of: &str, body: &str) -> String {
     )
 }
 
+/// 見出しの行でない所(ページの表題の説明の下など)に置く「読み方」。Explain.svelte の inline と同じ形
+pub fn explain_inline(of: &str, body: &str) -> String {
+    format!(
+        "<details class=\"explain inline\"><summary>{INFO}<span class=\"sr-only\">{}の</span>読み方{CHEV}</summary><div class=\"explain-body\">{body}</div></details>",
+        crate::html::esc(of)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

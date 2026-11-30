@@ -293,8 +293,10 @@ describe('概況の最初の節', () => {
     // fixture のプロジェクトはどれも 1 セッション: 行の比は下限未満なので —
     const rows = await page.getByTestId('judgments-row-ratio').allInnerTexts();
     expect(rows.length).toBeGreaterThan(0);
-    expect(new Set(rows)).toEqual(new Set(['—']));
-    expect(await page.getByTestId('judgments-ratio-few').innerText()).toContain(`${EFFORT_RATIO_MIN_SESSIONS} 件に届かない行`);
+    // 「—」の下は短い理由(件数不足)。届かない理由の全文は「読み方」
+    expect(new Set(rows.map((r) => r.split('\n')[0]))).toEqual(new Set(['—']));
+    expect(new Set(rows.map((r) => r.split('\n')[1]))).toEqual(new Set(['件数不足']));
+    expect(await page.getByTestId('judgments-ratio-few').textContent()).toContain(`${EFFORT_RATIO_MIN_SESSIONS} 件に届かない行`);
     // 詳細ページの 1 セッションの比: 実働が分かるセッションは概況と同じ書き方、実働の記録が無いセッションは比を出さずに理由
     const withActive = xs.find((s) => s.activeMs! > 0)!;
     await page.goto(fileUrl(join(out, withActive.href)));

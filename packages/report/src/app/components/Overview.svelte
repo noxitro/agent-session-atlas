@@ -144,9 +144,16 @@
 </section>
 {:else}
 <section class="section" id="detail" aria-labelledby="detail-h">
-  <div class="section-head">
+  <div class="section-head explained">
     <h2 id="detail-h">集計明細</h2>
-    <p>{filtered ? '絞り込み後の値' : '全セッションの値'}。入力トークン・AI 使用量(AIU)・premium request・変更行数は記録のあるセッションだけの合計です。</p>
+    <p>{filtered ? '絞り込み後の値' : '全セッションの値'}。トークン・ツールなどの明細です。</p>
+    <Explain of="集計明細" testid="detail-explain">
+      <p>入力トークン・AI 使用量(AIU)・premium request・変更行数は、記録のあるセッションだけの合計です(各欄の「記録あり a / b」が、記録のあるセッション / 表示中のセッション)。API リクエストは、終了時の累計とリクエスト単位の明細の合計です。</p>
+      <p>入力トークン記録の内訳: ログの形式が新しいほど細かく記録されています。記録の無いセッションの入力トークンは推計していません。それぞれの記録の出どころは次のとおりです。</p>
+      <ul class="src-list">
+        {#each segments as s (s.key)}<li><b>{s.label}</b>: {s.note}</li>{/each}
+      </ul>
+    </Explain>
   </div>
   {#if wikiNote}<p class="wiki-off" data-testid="detail-wiki-off">{wikiNote}</p>{/if}
 
@@ -180,7 +187,7 @@
     </div>
     <div class="field">
       <span class="k">API リクエスト</span><span class="v">{int(o.tokens.requests)}</span>
-      <span class="n">終了時の累計とリクエスト単位の明細の合計(明細があるのは {int(c.detailed)} セッション)</span>
+      <span class="n">明細あり {int(c.detailed)} セッション</span>
     </div>
     <div class="field">
       <span class="k">ツール呼び出し</span><span class="v">{int(o.tools)}</span>
@@ -217,7 +224,6 @@
   <div class="coverage">
     <div class="cov-head">
       <h3 id="cov-h">入力トークン記録の内訳</h3>
-      <p class="muted">ログの形式が新しいほど細かく記録されています。記録の無いセッションの入力トークンは推計していません。</p>
     </div>
     {#if totalN > 0}
       <div class="stack" role="img" aria-labelledby="cov-h" aria-describedby="cov-legend">
@@ -241,7 +247,6 @@
           <span class="lab">{s.label}</span>
           <strong>{int(s.n)}</strong>
           <span class="muted">({percent(s.n, totalN)})</span>
-          <span class="src muted">{s.note}</span>
         </li>
       {/each}
     </ul>
@@ -377,10 +382,6 @@
     align-items: baseline;
     flex-wrap: wrap;
   }
-  .cov-head p {
-    margin: 0;
-    font-size: 0.75rem;
-  }
   .stack {
     display: flex;
     gap: 2px;
@@ -426,9 +427,9 @@
     flex: none;
     align-self: center;
   }
-  .src {
-    flex-basis: 100%;
-    padding-left: 16px;
-    font-size: 0.75rem;
+  /* 「読み方」の中の、入力トークンの記録の出どころの一覧 */
+  .src-list {
+    margin: 4px 0 0;
+    padding-left: 1.2em;
   }
 </style>

@@ -8,7 +8,7 @@
   import { date, dec, duration, int } from '../../lib/format.ts';
   import { cleanHeading, instructionFindings, instructionVersions, skillStats, stuckByProject, stuckSessions, SKILL_RATE_CAUSE, THRESHOLDS, type Candidate, type VersionMeta } from '../../lib/insights.ts';
   import type { SessionSummary } from '../../lib/types.ts';
-  import { WIKI_JUDGED_PAGES_MAX, WIKI_PAGES_OLD_DATA, shortPageNames, sortWikiPageRows, wikiPageTable, wikiStateNote, wikiUsageSummary, type WikiPageRow, type WikiPageSortKey, type WikiPageVerdictValue, type WikiState } from '../../lib/wiki.ts';
+  import { WIKI_JUDGED_PAGES_MAX, WIKI_PAGES_OLD_DATA, shortPageNames, sortWikiPageRows, wikiPageTable, wikiStateBrief, wikiUsageSummary, type WikiPageRow, type WikiPageSortKey, type WikiPageVerdictValue, type WikiState } from '../../lib/wiki.ts';
   import SortMark from './SortMark.svelte';
   import Explain from './Explain.svelte';
 
@@ -62,7 +62,7 @@
   /** 呼んだときの失敗率が出せる skill があるか(無ければ失敗率の列を出さない) */
   const skillRates = $derived(skills.stats.some((s) => s.failureWith != null));
   // llm-wiki の利用: 絞り込み後のセッションの件数だけ(率は出さない)
-  const wikiNote = $derived(wikiStateNote(wiki));
+  const wikiNote = $derived(wikiStateBrief(wiki));
   const wikiUse = $derived(wikiUsageSummary(sessions));
   // llm-wiki のページごと: 参照率(ログ)と役立った率(LLM の見立て)を別の列で並べる。率の閾値は改善点の他の率と同じ MIN_SESSIONS
   const wikiPages = $derived(wikiPageTable(sessions, wikiPageNames, THRESHOLDS.MIN_SESSIONS));
@@ -139,10 +139,14 @@
     <h2 id="insights-h">改善点</h2>
     <p>LLM を呼ばない規則の集計(llm-wiki のページの「役立った」の列だけは、判定を回したときの LLM の見立て)。</p>
     <Explain of="改善点">
-      <p>分かるのは相関までで、「傾向」として読んでください。指示文の効果は直接測れません(同じ版でも依頼が違う)。率は {THRESHOLDS.MIN_SESSIONS} セッション以上のものだけ。{#if hasPage}全件は <a href="insights.html">改善点のページ</a>。{/if}</p>
+      <p>分かるのは相関までで、「傾向」として読んでください。指示文の効果は直接測れません(同じ版でも依頼が違う)。率は {THRESHOLDS.MIN_SESSIONS} セッション以上のものだけで、届かないものは「—」(件数不足)です。{#if hasPage}全件は <a href="insights.html">改善点のページ</a>。{/if}</p>
+      <p>前半の箱は上の絞り込みのセッションで、後半の箱(長いのに注入が少ない指示文・スキル化の候補)は絞り込みに関係なく、すべての記録で計算します(絞り込んでも変わりません)。</p>
+      <p>失敗率は、ツールの失敗・拒否 / 呼び出しです(skill の表では、その skill を呼んだセッション / 呼ばなかったセッション)。{SKILL_RATE_CAUSE}手戻り率は、同じファイルを 2 回以上編集したセッションの割合です。</p>
+      <p>止まっている箇所の閾値: 最初のトークンまでの待ちの中央値 {duration(THRESHOLDS.STUCK.ttftMs)} 以上、ツールの失敗の連続 {THRESHOLDS.STUCK.consecutiveFailures} 回以上、余分な編集(同じファイルの 2 回目以降の編集の全ファイルの合計){THRESHOLDS.STUCK.extraEdits} 回以上、権限確認 {THRESHOLDS.STUCK.permissions} 件以上、compaction {THRESHOLDS.STUCK.compactions} 回以上のどれか。プロジェクト別は {THRESHOLDS.MIN_SESSIONS} セッション以上のプロジェクトの、該当 / 全セッションです。</p>
+      <p>長いのに注入が少ない指示文: 読み込まれる場面が少ないのに長い指示文は、分けるか短くする候補です。スキル化の候補のスコアは、回数 × 実働の中央値(分。1 分未満は 1 分、2 時間で頭打ち)で、実働はターンの中で 5 分を超えて出来事が無かった区間(返答待ちや放置)を除いた時間です。</p>
     </Explain>
   </div>
-  <p class="group" id="insights-g-filtered">絞り込みに従う: 上の絞り込みの {int(sessions.length)} セッションで計算します。</p>
+  <p class="group" id="insights-g-filtered">絞り込みに従う({int(sessions.length)} セッション)</p>
   <div class="grid" role="group" aria-labelledby="insights-g-filtered">
     <div class="box" data-testid="insights-instructions">
       <h3>指示文の傾向</h3>
@@ -170,7 +174,7 @@
             </tbody>
           </table>
         </div>
-        <p class="basis">失敗率: ツールの失敗・拒否 / 呼び出し。手戻り率: 同じファイルを 2 回以上編集したセッションの割合。— は {THRESHOLDS.MIN_SESSIONS} セッション未満。</p>
+        <p class="basis">— は件数不足({THRESHOLDS.MIN_SESSIONS} セッション未満)。</p>
       {/if}
     </div>
 
@@ -191,7 +195,7 @@
           </table>
         </div>
         {#if skillRates}
-          <p class="basis">失敗率: ツールの失敗・拒否 / 呼び出し(その skill を呼んだセッション / 呼ばなかったセッション)。— は {THRESHOLDS.MIN_SESSIONS} セッション未満。{SKILL_RATE_CAUSE}</p>
+          <p class="basis">— は件数不足({THRESHOLDS.MIN_SESSIONS} セッション未満)。</p>
         {:else}
           <p class="basis">{THRESHOLDS.MIN_SESSIONS} セッション以上で呼ばれた skill が無いので、呼んだときと呼ばないときの失敗率は比べられません。</p>
         {/if}
@@ -204,14 +208,14 @@
       {#if stuck.length === 0}
         <p class="basis">閾値を超えたセッションはありません。</p>
       {:else}
-        <p class="basis">{int(stuck.length)} セッションが閾値(最初のトークンまでの待ちの中央値 {duration(THRESHOLDS.STUCK.ttftMs)} 以上、ツールの失敗の連続 {THRESHOLDS.STUCK.consecutiveFailures} 回以上、余分な編集(同じファイルの 2 回目以降の編集の全ファイルの合計){THRESHOLDS.STUCK.extraEdits} 回以上、権限確認 {THRESHOLDS.STUCK.permissions} 件以上、compaction {THRESHOLDS.STUCK.compactions} 回以上)を超えています。理由の多い順に上位 {Math.min(TOP, stuck.length)} 件。</p>
+        <p class="basis">{int(stuck.length)} セッションが閾値を超えています。理由の多い順に上位 {Math.min(TOP, stuck.length)} 件。</p>
         <ol>
           {#each stuck.slice(0, TOP) as x (x.id)}
             <li><a href={x.href}>{sessionLabel(x.id)}</a>: {x.reasons.join('、')}{#if x.reasons.includes('待ち時間') && x.ttftMedian != null}(待ちの中央値 {duration(x.ttftMedian)}){/if}</li>
           {/each}
         </ol>
         {#if byProject.length}
-          <p class="basis">プロジェクト別(該当 / 全セッション。{THRESHOLDS.MIN_SESSIONS} セッション以上のもの): {byProject.slice(0, TOP).map((p) => `${p.projectLabel} ${int(p.stuck)} / ${int(p.total)}`).join('、')}</p>
+          <p class="basis">プロジェクト別(該当 / 全セッション):{byProject.slice(0, TOP).map((p) => `${p.projectLabel} ${int(p.stuck)} / ${int(p.total)}`).join('、')}</p>
         {/if}
       {/if}
     </div>
@@ -236,7 +240,9 @@
             <tbody><tr><td class="num">{int(wikiUse.indexReads)}</td><td class="num">{int(wikiUse.pageReads)}</td><td class="num">{int(wikiUse.skillCalls)}</td><td class="num">{int(wikiUse.otherCalls)}</td></tr></tbody>
           </table>
         </div>
-        <p class="basis" data-testid="insights-wiki-why">率は並べていません。参照するかどうかは作業の中身で決まるので、差が出ても wiki が原因とは分かりません。引数に vault の場所が出ない読みは数えないので、「参照なし」にも参照したセッションが混ざります。数え方は<a href="glossary.html#llm-wiki">用語の説明</a>。参照したセッションだけを見るときは、絞り込みの「その他の条件」の「wiki を参照したセッションだけ」。</p>
+        <Explain inline of="llm-wiki の利用" testid="insights-wiki-explain">
+          <p data-testid="insights-wiki-why">率は並べていません。参照するかどうかは作業の中身で決まるので、差が出ても wiki が原因とは分かりません。引数に vault の場所が出ない読みは数えないので、「参照なし」にも参照したセッションが混ざります。数え方は<a href="glossary.html#llm-wiki">用語の説明</a>。参照したセッションだけを見るときは、絞り込みの「その他の条件」の「wiki を参照したセッションだけ」。</p>
+        </Explain>
       {/if}
     </div>
 
@@ -256,22 +262,19 @@
             {@render pageTable(sortedPages, `全 ${int(sortedPages.length)} ページ(${sortLabel})`, 'insights-wiki-pages-all')}
           </details>
         {/if}
-        <p class="basis" data-testid="insights-wiki-pages-names">
-          {pageNamesNote}ページの名前を押すと、そのページを読んだセッションの一覧と、それぞれの役立ったかの見立てが開きます。列の見出しを押すと並べ替えます。
-        </p>
-        <p class="basis" data-testid="insights-wiki-pages-why">
-          参照率 = そのページを読んだセッション ÷ wiki を参照したセッション。ログで分かるのは「読んだ」ことまでで、回答の中で引用したかは見ていません。引数に vault の場所が出ない読み(相対パスなど)は数えません。
-        </p>
-        <p class="basis" data-testid="insights-wiki-pages-llm">
-          役立ったかは LLM の見立てで、判定役は読んだページの名前と、ログにあれば抜粋を見たうえで答えています。測った値ではありません。役立った率 = 役立った ÷(役立った + 役立たなかった)で、分からない・未判定は分母に入れません。未判定は、判定していないセッション・前の版の判定・判定に載せなかったページ(1 セッション {WIKI_JUDGED_PAGES_MAX} ページまで)です。
-        </p>
         {#if !showShare}
-          <p class="basis" data-testid="insights-wiki-pages-no-share">参照率の列は出していません。wiki を参照したセッションが {int(wikiPages.referenced)} 件で、{THRESHOLDS.MIN_SESSIONS} セッションに届きません。</p>
+          <p class="basis" data-testid="insights-wiki-pages-no-share">参照率の列は件数不足で出していません(wiki を参照したセッション {int(wikiPages.referenced)} 件。下限 {THRESHOLDS.MIN_SESSIONS})。</p>
         {/if}
         {#if !showHelpful}
-          <p class="basis" data-testid="insights-wiki-pages-no-helpful">役立った率の列は出していません。役立った + 役立たなかったが {THRESHOLDS.MIN_SESSIONS} セッションに届くページがありません(判定を回すと増えます)。</p>
+          <p class="basis" data-testid="insights-wiki-pages-no-helpful">役立った率の列は件数不足で出していません(役立った + 役立たなかったが {THRESHOLDS.MIN_SESSIONS} セッションに届くページがありません)。</p>
         {/if}
-        <p class="basis">{#if showShare || showHelpful}— は分母が {THRESHOLDS.MIN_SESSIONS} セッション未満。{/if}参照率(ログ)と役立った率(LLM の見立て)は別の数で、1 つの点数にはまとめていません。</p>
+        {#if showShare || showHelpful}<p class="basis">— は件数不足({THRESHOLDS.MIN_SESSIONS} セッション未満)。</p>{/if}
+        <Explain inline of="llm-wiki のページ" testid="insights-wiki-pages-explain">
+          <p data-testid="insights-wiki-pages-names">{pageNamesNote}ページの名前を押すと、そのページを読んだセッションの一覧と、それぞれの役立ったかの見立てが開きます。列の見出しを押すと並べ替えます。</p>
+          <p data-testid="insights-wiki-pages-why">参照率 = そのページを読んだセッション ÷ wiki を参照したセッション。ログで分かるのは「読んだ」ことまでで、回答の中で引用したかは見ていません。引数に vault の場所が出ない読み(相対パスなど)は数えません。</p>
+          <p data-testid="insights-wiki-pages-llm">役立ったかは LLM の見立てで、判定役は読んだページの名前と、ログにあれば抜粋を見たうえで答えています。測った値ではありません。役立った率 = 役立った ÷(役立った + 役立たなかった)で、分からない・未判定は分母に入れません。未判定は、判定していないセッション・前の版の判定・判定に載せなかったページ(1 セッション {WIKI_JUDGED_PAGES_MAX} ページまで)です。{#if !showHelpful}役立った率は、判定を回すと増えます。{/if}</p>
+          <p data-testid="insights-wiki-pages-one">参照率(ログ)と役立った率(LLM の見立て)は別の数で、1 つの点数にはまとめていません。</p>
+        </Explain>
       {/if}
     </div>
 
@@ -321,11 +324,11 @@
     </div>
   {/snippet}
 
-  <p class="group" id="insights-g-all">全記録で計算: 絞り込みに関係なく、すべての記録で計算します。絞り込んでも変わりません。</p>
+  <p class="group" id="insights-g-all">全記録で計算(絞り込みに従いません)</p>
   <div class="grid" role="group" aria-labelledby="insights-g-all">
     <div class="box" data-testid="insights-long-rare">
       <h3>長いのに注入が少ない指示文</h3>
-      <p class="basis">全 {int(allSessions.length)} セッションで計算。字数が全版の上位 25%({int(longRareChars)} 字以上)で、注入されたのが {THRESHOLDS.RARE_SESSIONS} セッション未満の版。読み込まれる場面が少ないのに長い指示文は、分けるか短くする候補です。{#if longRare.length}上位 {Math.min(TOP, longRare.length)} / 全 {int(longRare.length)} 版。{/if}</p>
+      <p class="basis">全 {int(allSessions.length)} セッションで計算。字数が全版の上位 25%({int(longRareChars)} 字以上)で、注入されたのが {THRESHOLDS.RARE_SESSIONS} セッション未満の版。{#if longRare.length}上位 {Math.min(TOP, longRare.length)} / 全 {int(longRare.length)} 版。{/if}</p>
       {#if longRare.length === 0}
         <p class="basis">該当する版はありません。</p>
       {:else}
@@ -339,7 +342,7 @@
 
     <div class="box" data-testid="insights-candidates">
       <h3>スキル化の候補</h3>
-      <p class="basis">全記録({int(computedOver)} 件、空のセッションを含む)で計算。似た依頼文の繰り返しと同じツールの並びの繰り返し({THRESHOLDS.MIN_REPEAT} 回以上)。スコアは回数 × 実働の中央値(分。1 分未満は 1 分、2 時間で頭打ち)。実働はターンの中で 5 分を超えて出来事が無かった区間(返答待ちや放置)を除いた時間です。上位 {Math.min(TOP, candidates.length)} / 全 {int(candidateTotal)} 件。</p>
+      <p class="basis">全記録({int(computedOver)} 件、空のセッションを含む)で計算。似た依頼文の繰り返しと同じツールの並びの繰り返し({THRESHOLDS.MIN_REPEAT} 回以上)。スコアの多い順に上位 {Math.min(TOP, candidates.length)} / 全 {int(candidateTotal)} 件。</p>
       {#if candidates.length === 0}
         <p class="basis">候補はありません。</p>
       {:else}

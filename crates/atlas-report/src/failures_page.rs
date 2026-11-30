@@ -4,6 +4,7 @@
 use crate::failure_stats::{thresholds as T, AgentStat, Count, FailureStats, GroupStat, SessionUnitStat, UnitStat};
 use crate::format::{date_time_n, int_n, truncate};
 use crate::html::esc;
+use crate::icons::explain;
 use crate::insights::{clean_heading, VersionMeta};
 use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, NavLink, PageNavOptions, NAV_JS, STATIC_CSS};
 use crate::viewer::asset_folder;
@@ -115,8 +116,14 @@ fn more(total: i64, unit: &str) -> String {
         String::new()
     }
 }
-fn section(id: &str, title: &str, lead: &str, body: &str) -> String {
-    format!("<section class=\"section ins\" id=\"{id}\" aria-labelledby=\"h-{id}\"><div class=\"section-head\"><h2 id=\"h-{id}\">{}</h2><p>{lead}</p></div>{body}</section>", esc(title))
+/// 節。見出しの下には lead(1 行の説明)だけを見せ、定義・数え方の文 more は「読み方」(details.explain)に畳む。more は描いた HTML(段落ごとに p で包む)
+fn section(id: &str, title: &str, lead: &str, more: &str, body: &str) -> String {
+    format!(
+        "<section class=\"section ins\" id=\"{id}\" aria-labelledby=\"h-{id}\"><div class=\"section-head{}\"><h2 id=\"h-{id}\">{}</h2><p>{lead}</p>{}</div>{body}</section>",
+        if more.is_empty() { "" } else { " explained" },
+        esc(title),
+        if more.is_empty() { String::new() } else { explain(title, more) }
+    )
 }
 fn table(head: &[(&str, bool)], rows: &str) -> String {
     let th: String = head.iter().map(|(label, num)| format!("<th scope=\"col\"{}>{}</th>", if *num { " class=\"num\"" } else { "" }, esc(label))).collect();
@@ -127,6 +134,8 @@ fn row_head(html: &str) -> String {
     format!("<th scope=\"row\" class=\"name\">{html}</th>")
 }
 
+/// 「そろえた形」の説明(「繰り返している失敗」の読み方に 1 回だけ置き、ほかの節からは GROUP_SEE で指す)
+const GROUP_SEE: &str = "「そろえた形」の決め方は<a href=\"#f-groups\">繰り返している失敗</a>の読み方にあります。";
 const GROUP_NOTE: &str = "「そろえた形」は、エラー文の 1 行目のパス・URL・数字・引用した部分を印に置き換え、記号を落としたものです(同じ文の失敗をまとめるため。<a href=\"glossary.html#failure-group\">用語の説明</a>)。";
 
 fn unit_rows(units: &[UnitStat]) -> String {
@@ -187,7 +196,8 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
     let overview = section(
         "f-overview",
         "対象",
-        "空でないセッションのうち、失敗の台帳(失敗と拒否を 1 件ずつ残した記録)のあるものを集計しています。台帳の無い記録は以前の版で集計したもので、失敗が 0 件という意味ではありません(集計し直すと付きます。<a href=\"glossary.html#failure-ledger\">用語の説明</a>)。",
+        "空でないセッションのうち、<a href=\"glossary.html#failure-ledger\">失敗の台帳</a>のあるものの集計です。",
+        "<p>失敗の台帳は、失敗と拒否を 1 件ずつ残した記録です。台帳の無い記録は以前の版で集計したもので、失敗が 0 件という意味ではありません(集計し直すと付きます)。</p>",
         &format!(
             "<div class=\"fields\" style=\"--cols:3\">{}{}{}{}{}{}</div>",
             field("台帳のあるセッション", &int(c.with_ledger), &format!("空でないセッション {} 件のうち", int(c.sessions))),
@@ -204,12 +214,13 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
     let next = section(
         "f-next",
         "失敗の後",
-        "台帳の行ごとに、同じエージェントが失敗の後に最初に呼んだツールを見ています。並行して動いていた呼び出しと、同じ応答でまとめて要求された呼び出しは数えません。",
+        "失敗の後に、同じエージェントが最初に呼んだツールです。",
+        "<p>台帳の行ごとに、同じエージェントが失敗の後に最初に呼んだツールを見ています。並行して動いていた呼び出しと、同じ応答でまとめて要求された呼び出しは数えません。</p><p>呼び直し: 失敗の後に、同じツールを同じ引数で呼んだもの。下の表の「呼び直し」「うち成功」も同じ数え方です(<a href=\"glossary.html#failure-next\">用語の説明</a>)。</p>",
         &if n.rows == 0 {
             "<p class=\"note\">台帳の行がありません。</p>".to_string()
         } else {
             format!(
-                "<div class=\"fields\" style=\"--cols:4\">{}{}{}{}</div><p class=\"note\">呼び直し: 失敗の後に、同じツールを同じ引数で呼んだもの。下の表の「呼び直し」「うち成功」も同じ数え方です(<a href=\"glossary.html#failure-next\">用語の説明</a>)。</p>",
+                "<div class=\"fields\" style=\"--cols:4\">{}{}{}{}</div>",
                 field("同じ引数で呼び直した", &int(n.retries), &format!("うち成功 {}", int(n.retries_ok))),
                 field("別の呼び出しで続けた", &int(n.moved_on), &format!("次の呼び出しが成功 {}", int(n.moved_on_ok))),
                 field("利用者の次の依頼", &int(n.user), "次のツールより先に依頼が来た"),
@@ -240,27 +251,27 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
     let groups = section(
         "f-groups",
         "繰り返している失敗",
-        &format!("同じエラー文で {} 回以上失敗しているものを、多い順に載せています。繰り返している所を探すための表で、原因までは分かりません。", T::MIN_REPEAT),
+        &format!("同じエラー文で {} 回以上失敗しているもの(多い順)。原因までは分かりません。", T::MIN_REPEAT),
+        &format!("<p>繰り返している所を探すための表です。{GROUP_NOTE}例は、最初に出たエラー文と、出たセッション({} 件まで)です。</p>", T::EXAMPLE_SESSIONS),
         &if g_rows.is_empty() {
             format!("<p class=\"note\">{} 回以上繰り返した失敗はありません。</p>", T::MIN_REPEAT)
         } else {
             format!(
-                "{}<p class=\"note\">{GROUP_NOTE}例は、最初に出たエラー文と、出たセッション({} 件まで)です。</p>{}",
+                "{}{}",
                 table(&[("エラー文(そろえた形)", false), ("回数", true), ("セッション", true), ("ツール", false), ("要因", false), ("呼び直し", true), ("うち成功", true), ("例", false)], &g_rows),
-                T::EXAMPLE_SESSIONS,
                 more(s.groups_total, "件")
             )
         },
     );
 
     // ツール・MCP
-    let unit_note = format!("<p class=\"note\">失敗率: (失敗 + 拒否) ÷ 呼び出し(結果の記録があるもの)。— は呼び出しが {} 回未満。セッション: 失敗か拒否のあったセッションの数。主な要因は失敗だけ(拒否は入りません)。{GROUP_NOTE}</p>", T::MIN_CALLS);
-    let unit_section = |id: &str, title: &str, first: &str, lead: &str, units: &[UnitStat], total: i64, empty: &str| {
+    let unit_note = format!("<p>失敗率: (失敗 + 拒否) ÷ 呼び出し(結果の記録があるもの)。— は件数不足(呼び出しが {} 回未満)。セッション: 失敗か拒否のあったセッションの数。主な要因は失敗だけ(拒否は入りません)。{GROUP_SEE}</p>", T::MIN_CALLS);
+    let unit_section = |id: &str, title: &str, first: &str, lead: &str, how: &str, units: &[UnitStat], total: i64, empty: &str| {
         let head: Vec<(&str, bool)> = std::iter::once((first, false)).chain(UNIT_HEAD).collect();
-        section(id, title, lead, &if units.is_empty() { format!("<p class=\"note\">{empty}</p>") } else { format!("{}{unit_note}{}", table(&head, &unit_rows(units)), more(total, "件")) })
+        section(id, title, lead, &format!("<p>{how}</p>{unit_note}"), &if units.is_empty() { format!("<p class=\"note\">{empty}</p>") } else { format!("{}{}", table(&head, &unit_rows(units)), more(total, "件")) })
     };
-    let tools = unit_section("f-tools", "ツール", "ツール", "失敗か拒否のあったツールです。回数は記録の結果(成功・失敗・拒否)から、要因・エラー文・呼び直しは台帳の行から数えています。", &s.tools, s.tools_total, "失敗か拒否のあったツールはありません。");
-    let mcp = unit_section("f-mcp", "MCP サーバー", "サーバー", "失敗か拒否のあった MCP サーバーです。そのサーバーのツールの結果を足しています。", &s.mcp, s.mcp_total, "失敗か拒否のあった MCP サーバーはありません。");
+    let tools = unit_section("f-tools", "ツール", "ツール", "失敗か拒否のあったツールです。", "回数は記録の結果(成功・失敗・拒否)から、要因・エラー文・呼び直しは台帳の行から数えています。", &s.tools, s.tools_total, "失敗か拒否のあったツールはありません。");
+    let mcp = unit_section("f-mcp", "MCP サーバー", "サーバー", "失敗か拒否のあった MCP サーバーです。", "そのサーバーのツールの結果を足しています。", &s.mcp, s.mcp_total, "失敗か拒否のあった MCP サーバーはありません。");
 
     // エージェント
     let a_rows: String = s
@@ -286,12 +297,13 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
     let agents = section(
         "f-agents",
         "エージェント",
-        "失敗か拒否のあったエージェント(本体と、サブエージェントの名前ごと)です。結果の記録がある呼び出しの数はエージェントごとには分からないので、率は出していません。",
+        "失敗か拒否のあったエージェント(本体と、サブエージェントの名前ごと)です。",
+        &format!("<p>結果の記録がある呼び出しの数はエージェントごとには分からないので、率は出していません。台帳の行から数えているので、行数の上限で残していない分は入りません。起動: そのサブエージェントを起動した回数(本体は —)。{GROUP_SEE}</p>"),
         &if a_rows.is_empty() {
             "<p class=\"note\">失敗か拒否のあったエージェントはありません。</p>".to_string()
         } else {
             format!(
-                "{}<p class=\"note\">台帳の行から数えているので、行数の上限で残していない分は入りません。起動: そのサブエージェントを起動した回数(本体は —)。{GROUP_NOTE}</p>{}",
+                "{}{}",
                 table(&[("エージェント", false), ("起動", true), ("失敗・拒否のあった起動", true), ("失敗", true), ("拒否", true), ("セッション", true), ("主な要因", false), ("主なエラー文(そろえた形)", false), ("呼び直し", true), ("うち成功", true)], &a_rows),
                 more(s.agents_total, "件")
             )
@@ -320,7 +332,7 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
             .collect()
     };
     let per_session_note = format!(
-        "失敗率: セッション内の失敗・拒否 ÷ 呼び出し(結果の記録があるもの)。{} セッション以上・呼び出し {} 回以上のときだけ出し、片方が出せないときは両方 — にします。1 つのセッションの失敗は、そこで使ったものすべてに数えます。",
+        "失敗率: セッション内の失敗・拒否 ÷ 呼び出し(結果の記録があるもの)。{} セッション以上・呼び出し {} 回以上のときだけ出し、片方が出せないときは両方 —(件数不足)にします。1 つのセッションの失敗は、そこで使ったものすべてに数えます。",
         T::MIN_SESSIONS,
         T::MIN_CALLS
     );
@@ -328,12 +340,13 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
     let skills = section(
         "f-skills",
         "skill(呼んだセッションの単位)",
-        "その skill を呼んだセッションの失敗と拒否を数えています。失敗を skill に結び付ける記録は無いので、分かるのは相関までです。",
+        "その skill を呼んだセッションの失敗と拒否です。分かるのは相関までです。",
+        &format!("<p>失敗を skill に結び付ける記録は無いので、分かるのは相関までです。{per_session_note}呼んだ後の失敗・拒否: そのセッションで最初に呼んだ時刻より後の、台帳の行の数。主なエラー文もその行から数えています。{GROUP_SEE}</p>"),
         &if sk_rows.is_empty() {
             "<p class=\"note\">skill を呼んだセッションに、失敗か拒否はありません。</p>".to_string()
         } else {
             format!(
-                "{}<p class=\"note\">{per_session_note}呼んだ後の失敗・拒否: そのセッションで最初に呼んだ時刻より後の、台帳の行の数。主なエラー文もその行から数えています。{GROUP_NOTE}</p>{}",
+                "{}{}",
                 table(&[("skill", false), ("呼んだセッション", true), ("呼び出し", true), ("セッション内の失敗・拒否", true), ("失敗率", true), ("それ以外のセッション", true), ("失敗率(それ以外)", true), ("呼んだ後の失敗・拒否", true), ("主なエラー文(そろえた形)", false)], &sk_rows),
                 more(s.skills_total, "件")
             )
@@ -356,12 +369,13 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
     let instructions = section(
         "f-instructions",
         "指示文の版(読み込んだセッションの単位)",
-        "その版(内容のハッシュ)を読み込んだセッションの失敗と拒否を数えています。失敗を指示文に結び付ける記録は無いので、分かるのは相関までです。",
+        "その版(内容のハッシュ)を読み込んだセッションの失敗と拒否です。分かるのは相関までです。",
+        &format!("<p>失敗を指示文に結び付ける記録は無いので、分かるのは相関までです。{per_session_note}主なエラー文は、そのセッションの台帳の行から数えています。{GROUP_SEE}</p>"),
         &if in_rows.is_empty() {
             "<p class=\"note\">指示文を読み込んだセッションに、失敗か拒否はありません。</p>".to_string()
         } else {
             format!(
-                "{}<p class=\"note\">{per_session_note}主なエラー文は、そのセッションの台帳の行から数えています。{GROUP_NOTE}</p>{}",
+                "{}{}",
                 table(&[("版", false), ("読み込んだセッション", true), ("呼び出し", true), ("セッション内の失敗・拒否", true), ("失敗率", true), ("それ以外のセッション", true), ("失敗率(それ以外)", true), ("主なエラー文(そろえた形)", false)], &in_rows),
                 more(s.instructions_total, "版")
             )
@@ -370,7 +384,7 @@ pub fn render_failures_html(o: &FailuresPageOptions<'_>) -> String {
 
     let body = if any { format!("{overview}\n{next}\n{groups}\n{tools}\n{mcp}\n{agents}\n{skills}\n{instructions}") } else { format!("{overview}\n<p class=\"note\">失敗の台帳のあるセッションがありません。atlas.bat で集計し直すと、失敗と拒否が 1 件ずつ記録されます。</p>") };
     format!(
-        "{head}<body>\n{top}\n<div class=\"shell\">\n{rail}\n<div class=\"content\">\n<main class=\"wrap\">\n<div class=\"title\"><h1>失敗の台帳の集計</h1><p class=\"lead\">ツールの失敗と拒否を 1 件ずつ残した記録(失敗の台帳)を、ツール・MCP サーバー・エージェント・skill・指示文の版ごとに数えています。LLM は使わず、決まった規則で集計しています。レポートに入れた記録のうち、失敗の台帳のあるセッション {n} 件で計算しています(レポートの画面の絞り込みは掛かりません)。生成 {at}。</p></div>\n{body}\n</main>\n<footer class=\"wrap page-foot\"><p>1 件ごとの中身は、セッションの詳細ページの「失敗と拒否(1 件ごと)」と、<code>out/tables/failures.csv</code>(SQLite の <code>failures</code> 表)にあります。このページと同じ集計は <a href=\"{FAILURES_JSON}\">{FAILURES_JSON}</a> に書いています。</p></footer>\n</div>\n</div>\n<script>{NAV_JS}</script>\n</body>\n</html>\n",
+        "{head}<body>\n{top}\n<div class=\"shell\">\n{rail}\n<div class=\"content\">\n<main class=\"wrap\">\n<div class=\"title\"><h1>失敗の台帳の集計</h1><p class=\"lead\">ツールの失敗と拒否を 1 件ずつ残した記録(失敗の台帳)を、ツール・MCP サーバー・エージェント・skill・指示文の版ごとに数えています(LLM は使っていません)。失敗の台帳のあるセッション {n} 件で計算(画面の絞り込みは掛かりません)。生成 {at}。</p></div>\n{body}\n</main>\n<footer class=\"wrap page-foot\"><p>1 件ごとの中身は、セッションの詳細ページの「失敗と拒否(1 件ごと)」と、<code>out/tables/failures.csv</code>(SQLite の <code>failures</code> 表)にあります。このページと同じ集計は <a href=\"{FAILURES_JSON}\">{FAILURES_JSON}</a> に書いています。</p></footer>\n</div>\n</div>\n<script>{NAV_JS}</script>\n</body>\n</html>\n",
         head = page_head(o.code, "失敗の台帳の集計 | Copilot Session Atlas", &format!("{}{STATIC_CSS}{CSS}", o.css)),
         top = render_top(&nav),
         rail = render_rail(&nav),

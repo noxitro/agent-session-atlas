@@ -189,14 +189,15 @@
     <h2 id="{t.id}-h">{t.heading}</h2>
     {#if kind === 'person'}
       <p>{int(rows.length)} 人。送り先のフォルダ(<code>&lt;人&gt;/&lt;プロジェクト&gt;</code>)の、人のフォルダの名前ごとの内訳です。</p>
-      {#if showVerdicts}<p data-testid="people-verdict-note">判定した依頼・採用率・直しの割合・合わなかった点(最多)は、依頼ごとの判定(LLM の推定)から数えたもので、採用率と直しの割合は判定できた作業の依頼に対する割合です(判定できた作業の依頼が {VERDICT_RATE_MIN_TURNS} 件未満なら「—」。合わなかった点は判定した依頼が {VERDICT_RATE_MIN_TURNS} 件未満なら「—」)。確信度が {Math.round(LOW_CONFIDENCE * 100)}% 以下の判定は、判定した依頼には数え、採用率・直しの割合・合わなかった点には入れません{#if lowVerdicts > 0}(<span data-testid="people-verdict-low">{int(lowVerdicts)} 件</span>){/if}。推定人手工数とは別の列で、1 つの点数にしません。依頼の難しさや工程の構成が人ごとに違うので、人の良し悪しの比較には使えません。</p>{/if}
+      {#if showVerdicts}<p data-testid="people-verdict-note">判定の列(LLM の推定。{VERDICT_RATE_MIN_TURNS} 件未満なら「—」)は推定人手工数とは別の列で、1 つの点数にしません。依頼の難しさや工程の構成が人ごとに違うので、人の良し悪しの比較には使えません。</p>{/if}
       <Explain of="人別" testid="people-explain">
         <p>名前を押すとその人に絞り込みます(列見出しで並べ替え)。列の読み方は下の「プロジェクト別」と同じです。人のフォルダの下に無いセッションは「不明」にまとめています。</p>
+        {#if showVerdicts}<p data-testid="people-verdict-detail">判定した依頼・採用率・直しの割合・合わなかった点(最多)は、依頼ごとの判定(LLM の推定)から数えたもので、採用率と直しの割合は判定できた作業の依頼に対する割合です(判定できた作業の依頼が {VERDICT_RATE_MIN_TURNS} 件未満なら「—」。合わなかった点は判定した依頼が {VERDICT_RATE_MIN_TURNS} 件未満なら「—」)。確信度が {Math.round(LOW_CONFIDENCE * 100)}% 以下の判定は、判定した依頼には数え、採用率・直しの割合・合わなかった点には入れません{#if lowVerdicts > 0}(<span data-testid="people-verdict-low">{int(lowVerdicts)} 件</span>){/if}。</p>{/if}
       </Explain>
     {:else}
       <p>{int(rows.length)} プロジェクト。名前を押すとそのプロジェクトに絞り込みます(列見出しで並べ替え)。</p>
       <Explain of="プロジェクト別" testid="projects-explain">
-        <p>{wikiNote ? '指示の列' : '指示・wiki の列'}は「該当セッション数 / セッション数」、入力トークン・変更行の下の小さい分数は「記録のあるセッション数 / セッション数」(合計はその記録のあるセッションだけのもの)。リポジトリ名の記録が無いものは git のリモート(owner/repo)で束ね、ホーム・一時フォルダ・atlas の判定実行はそれぞれ 1 つにまとめています。</p>
+        <p>{wikiNote ? '指示の列' : '指示・wiki の列'}は「該当セッション数 / セッション数」、入力トークン・変更行の下の小さい分数は「記録のあるセッション数 / セッション数」(合計はその記録のあるセッションだけのもの)。摩擦の下の小さい行は内訳の多い順 3 つです。最終更新の時刻と推定人手工数の平均確信度は、セルの説明(マウスを重ねると出る)と読み上げにあります。リポジトリ名の記録が無いものは git のリモート(owner/repo)で束ね、ホーム・一時フォルダ・atlas の判定実行はそれぞれ 1 つにまとめています。</p>
         <p>並べ替えている列には、値の大きさをセルの中の細い棒で添えます(全行で同じ物差し。推定人手工数は推定の描き方)。</p>
       </Explain>
     {/if}
@@ -258,7 +259,7 @@
                   <label class="hit"><input type="checkbox" checked={sendSet.has(b.key)} disabled={saving.has(b.key) || !!send.error} aria-label={`「${b.label}」を upload-project.bat でまとめて送る`} onchange={(e) => toggleSend(e, b.key)} /></label>
                 </td>
               {/if}
-              <td class="num when">{#if b.updatedAt}{date(b.updatedAt)}<span class="part">{dateTime(b.updatedAt).slice(11)}</span>{:else}—{/if}</td>
+              <td class="num when" title={b.updatedAt ? dateTime(b.updatedAt) : undefined}>{#if b.updatedAt}{date(b.updatedAt)}<span class="sr-only"> {dateTime(b.updatedAt).slice(11)}</span>{:else}—{/if}</td>
               <td class="num">{int(b.sessions)}{@render cellBar('sessions', b)}</td>
               <td class="num">
                 {#if b.sessionsWithInput === 0}<span class="missing-value">記録なし</span>{:else}{int(b.tokens.input)}{#if b.sessionsWithInput < b.sessions}<span class="part" title="記録のあるセッション数 / 全セッション数">{b.sessionsWithInput}/{b.sessions}</span>{/if}{/if}{@render cellBar('input', b)}
@@ -283,8 +284,8 @@
                 <td class="mismatch" data-testid="person-verdict-mismatch">{#if v.topMismatch}{MISMATCH_LABEL[v.topMismatch.key]}<span class="part">{int(v.topMismatch.count)} 件</span>{:else}—{/if}</td>
               {/if}
               {#if judged}
-                <td class="num" title={b.judgedSessions ? `LLM による推定。判定済み ${b.judgedSessions} / ${b.sessions} セッション${b.humanSessions ? `、幅 ${dec(b.humanLow)}〜${dec(b.humanHigh)} 時間` : ''}${b.humanUncertain.sessions ? `。確信度の低い推定 ${b.humanUncertain.sessions} セッション(計 ${dec(b.humanUncertain.hours)} 時間)は入れていません` : ''}` : ''}>
-                  {#if b.humanSessions}{dec(b.humanHours)} 時間<span class="part">{b.judgedSessions}/{b.sessions}・{confidenceLabel(b.judgedConfidence)}</span>{:else if b.judgedSessions}—<span class="part">{b.judgedSessions}/{b.sessions}・確信度の低い推定のみ</span>{:else}<span class="missing-value">未判定</span>{/if}{@render cellBar('human', b)}
+                <td class="num" title={b.judgedSessions ? `LLM による推定。判定済み ${b.judgedSessions} / ${b.sessions} セッション・${confidenceLabel(b.judgedConfidence)}${b.humanSessions ? `、幅 ${dec(b.humanLow)}〜${dec(b.humanHigh)} 時間` : ''}${b.humanUncertain.sessions ? `。確信度の低い推定 ${b.humanUncertain.sessions} セッション(計 ${dec(b.humanUncertain.hours)} 時間)は入れていません` : ''}` : ''}>
+                  {#if b.humanSessions}{dec(b.humanHours)} 時間<span class="part">{b.judgedSessions}/{b.sessions}<span class="sr-only">・{confidenceLabel(b.judgedConfidence)}</span></span>{:else if b.judgedSessions}—<span class="part">{b.judgedSessions}/{b.sessions}・確信度の低い推定のみ</span>{:else}<span class="missing-value">未判定</span>{/if}{@render cellBar('human', b)}
                 </td>
               {/if}
             </tr>
@@ -325,7 +326,7 @@
     white-space: nowrap;
   }
   /* 列が多いので、1440px の画面で横に流さずに収める: セルの左右の余白を詰め、値の下の補足(.part)は折り返す。
-     最終更新は日付と時刻を 2 段に、摩擦の内訳は値の下で折り返す(全部を 1 行にすると、摩擦の列だけで 250px を超える) */
+     最終更新の時刻はセルの説明(title)と読み上げに置き、摩擦の内訳は値の下で折り返す(全部を 1 行にすると、摩擦の列だけで 250px を超える) */
   .compact th,
   .compact td {
     padding-left: 8px;

@@ -3,6 +3,7 @@
   import { DURATION_MIN_CALLS, type ExecAggregate } from '../../lib/exec.ts';
   import { effortLabel, errorTypeLabel, initiatorLabel, modeLabel, subagentFailureLabel, TODO_STATUS_ORDER, todoStatusLabel } from '../../lib/exec-labels.ts';
   import { compact, dec, int, modelLabel, msLabel, percent } from '../../lib/format.ts';
+  import Explain from './Explain.svelte';
 
   let { exec, sessions }: { exec: ExecAggregate; sessions: number } = $props();
 
@@ -17,9 +18,19 @@
 </script>
 
 <section class="section" id="exec" aria-labelledby="exec-h">
-  <div class="section-head">
+  <div class="section-head explained">
     <h2 id="exec-h">実行の性質</h2>
-    <p>絞り込み後 {int(sessions)} セッションの、どう動かしたか(モード・推論強度・起点)と、どこで時間と文脈を使ったか。値は記録のあるものだけの集計です。</p>
+    <p>絞り込み後 {int(sessions)} セッションの、どう動かしたかと、どこで時間と文脈を使ったか(記録のあるものだけ)。</p>
+    <Explain of="実行の性質" testid="exec-explain">
+      <p><strong>モード別の依頼</strong>: 依頼(ユーザーのターン)ごとのモード。user.message の agentMode、無ければ直前の mode_changed で決めています。モードの記録が無い依頼は既定の interactive とみなします(対話に含む)。</p>
+      <p><strong>推論強度別</strong>: リクエストの reasoningEffort、無ければその時点の設定(session.start / model_change)。終了時の累計しか無いセッションは、設定が 1 種類ならその強度に、それ以外は「不明」に入れています。</p>
+      <p><strong>リクエストの起点</strong>: API リクエストを、誰が起こしたか(initiator)で分けたもの。リクエスト単位の明細(session-store.db / usage_record)があるセッションだけです。</p>
+      <p><strong>文脈の内訳(ツール定義)</strong>: ツール定義は毎リクエストの文脈に入る固定費です。セッションの最後の値(終了時か compaction の toolDefinitionsTokens、無ければ usage_record の toolTokenCount)。割合は system・会話・ツール定義が揃ったセッションの平均です。</p>
+      <p><strong>モデル別の待ち時間</strong>: session-store.db の time_to_first_token_ms / duration_ms と usage_record の同じ値(リクエスト単位)。p90 は遅い方から 1 割の境目です。表はリクエストの多い {TOP} モデルまでです。</p>
+      <p><strong>ツールの所要時間</strong>: 開始から完了まで(toolCallId で対応)。{DURATION_MIN_CALLS} 回以上のツールを p90 の長い順に。1 時間を超えたものは外れ値(放置や待ち)として中央値・p90 から除いています。ask_user や task は利用者・サブエージェントの待ちを含みます。</p>
+      <p><strong>摩擦の詳細</strong>: 権限の確認・エラー・サブエージェントの失敗は、ログに残った結果を種類ごとに分けたものです(<a href="glossary.html">用語の説明</a>)。</p>
+      <p><strong>todo</strong>: エージェントが session.db に残した todo の状態(セッション終了時点)。タイトルは読んでいません。</p>
+    </Explain>
   </div>
   <nav class="subnav" aria-label="実行の性質の内訳">
     <a href="#exec-modes-h">モード別の依頼</a>
@@ -46,9 +57,7 @@
             </li>
           {/each}
         </ol>
-        <p class="foot">
-          依頼(ユーザーのターン)ごとのモード。user.message の agentMode、無ければ直前の mode_changed で決めています。{#if exec.modes.inferred > 0}モードの記録が無い {int(exec.modes.inferred)} 回は既定の interactive とみなしました(対話に含む)。{/if}
-        </p>
+        {#if exec.modes.inferred > 0}<p class="foot">モードの記録が無い {int(exec.modes.inferred)} 回は interactive とみなしました。</p>{/if}
       {/if}
     </div>
 
@@ -75,7 +84,6 @@
             </tbody>
           </table>
         </div>
-        <p class="foot">リクエストの reasoningEffort、無ければその時点の設定(session.start / model_change)。終了時の累計しか無いセッションは、設定が 1 種類ならその強度に、それ以外は「不明」に入れています。</p>
       {/if}
     </div>
 
@@ -92,7 +100,7 @@
             </li>
           {/each}
         </ol>
-        <p class="foot">API リクエスト {int(exec.initiators.total)} 回を、誰が起こしたか(initiator)で分けたもの。リクエスト単位の明細(session-store.db / usage_record)があるセッションだけです。</p>
+        <p class="foot">API リクエスト {int(exec.initiators.total)} 回。</p>
       {/if}
     </div>
 
@@ -135,9 +143,7 @@
             </div>
           </details>
         {/if}
-        <p class="foot">
-          ツール定義は毎リクエストの文脈に入る固定費です。セッションの最後の値(終了時か compaction の toolDefinitionsTokens、無ければ usage_record の toolTokenCount)。記録あり {int(exec.context.sessions)} / {int(sessions)} セッション、割合は system・会話・ツール定義が揃った {int(exec.context.shareSessions)} セッションの平均。
-        </p>
+        <p class="foot">記録あり {int(exec.context.sessions)} / {int(sessions)} セッション。割合は {int(exec.context.shareSessions)} セッションの平均。</p>
       {/if}
     </div>
 
@@ -170,7 +176,7 @@
             </tbody>
           </table>
         </div>
-        <p class="foot">session-store.db の time_to_first_token_ms / duration_ms と usage_record の同じ値(リクエスト単位)。p90 は遅い方から 1 割の境目です。{#if exec.latency.length > TOP}リクエストの多い {TOP} モデルを表示。{/if}</p>
+        {#if exec.latency.length > TOP}<p class="foot">リクエストの多い {TOP} モデル(全 {int(exec.latency.length)})。</p>{/if}
       {/if}
     </div>
 
@@ -206,9 +212,7 @@
             </table>
           </div>
         </details>
-        <p class="foot">
-          開始から完了まで(toolCallId で対応)。{DURATION_MIN_CALLS} 回以上のツールを p90 の長い順に。1 時間を超えたもの {int(exec.toolDurations.outliers)} 回は外れ値(放置や待ち)として中央値・p90 から除いています。ask_user や task は利用者・サブエージェントの待ちを含みます。
-        </p>
+        <p class="foot">1 時間を超えた {int(exec.toolDurations.outliers)} 回は外れ値として除外。</p>
       {/if}
     </div>
 
@@ -241,7 +245,6 @@
           <div><dt>compaction で減ったトークン</dt><dd>{int(exec.friction.compaction.tokensRemoved)}</dd></div>
         {/if}
       </dl>
-      <p class="foot">権限の確認・エラー・サブエージェントの失敗は、ログに残った結果を種類ごとに分けたものです(<a href="glossary.html">用語の説明</a>)。</p>
     </div>
 
     <div class="panel" data-testid="exec-todos">
@@ -257,7 +260,6 @@
           <div><dt>依存関係</dt><dd>{int(exec.todos.deps)} 件</dd></div>
           <div><dt>todo のあるセッション</dt><dd>{int(exec.todos.sessionsWithTodos)} / {int(sessions)}</dd></div>
         </dl>
-        <p class="foot">エージェントが session.db に残した todo の状態(セッション終了時点)。タイトルは読んでいません。</p>
       {/if}
     </div>
   </div>

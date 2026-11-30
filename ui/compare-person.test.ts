@@ -173,7 +173,7 @@ describe('比べる: モデル・wiki の参照・人ごとの差', () => {
     // 数えていない集計
     await page.goto(fileUrl(await variant('no-wiki', (d) => (study(d), (d.wikiVaults = 0)))));
     await expect.poll(() => kindButton('wiki の参照').isDisabled()).toBe(true);
-    expect(await section().getByTestId('compare-wiki-off').innerText()).toContain('wiki の参照は数えていません');
+    expect(await section().getByTestId('compare-wiki-off').innerText()).toContain('llm-wiki の参照を数えていません');
   });
 
   it('d. 人の記録が無い集計では、人ごとの差も、モデルと推論強度の効果の人の選択も出ない', async () => {

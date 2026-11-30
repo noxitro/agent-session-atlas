@@ -71,6 +71,14 @@ export function wikiStateNote(state: WikiState): string | null {
   return state === 'not-counted' ? WIKI_NOT_COUNTED : state === 'no-record' ? WIKI_NO_RECORD : null;
 }
 
+/**
+ * 概況の節(何が効くか・改善点・比べる)で、wiki の値の代わりに出す短い断り。理由の全文(wikiStateNote)は集計明細に 1 回だけ出す。
+ * 数えた集計では null
+ */
+export function wikiStateBrief(state: WikiState): string | null {
+  return state === 'not-counted' ? 'この集計では llm-wiki の参照を数えていません(0 件ではありません。理由は集計明細)。' : state === 'no-record' ? 'この集計で llm-wiki の参照を数えたかどうかは分かりません(理由は集計明細)。' : null;
+}
+
 /** 表で wiki の列を出さないときの短い断り。数えた集計では null */
 export function wikiStateShortNote(state: WikiState): string | null {
   return state === 'not-counted' ? WIKI_NOT_COUNTED_SHORT : state === 'no-record' ? WIKI_NO_RECORD_SHORT : null;

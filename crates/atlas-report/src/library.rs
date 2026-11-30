@@ -5,7 +5,7 @@
 use crate::format::{date_n, date_time_n, int_n};
 use crate::html::{byte_length, esc, write_text};
 use crate::insights::{clean_heading, series_key};
-use crate::icons::CHEV;
+use crate::icons::{explain_inline, CHEV};
 use crate::page_nav::{page_head, render_rail, render_top, NavGroup, NavItem, NavLink, PageNavOptions, NAV_JS, STATIC_CSS};
 use crate::summarize::detail_file_name;
 use crate::transcript::redact_secrets;
@@ -633,13 +633,17 @@ pub fn render_instructions_html(o: &InstructionsPageOptions<'_>) -> String {
     }
     let sessions_json = atlas_core::json::to_js_string(&sessions_map).unwrap_or_default().replace('<', "\\u003c");
     format!(
-        "{head}<body>\n{top}\n<div class=\"shell\">\n{rail}\n<div class=\"content\">\n<main class=\"wrap\">\n<div class=\"title\"><h1>指示文と skill</h1><p class=\"lib-note\">セッションに注入された指示文(AGENTS.md / CLAUDE.md / copilot-instructions.md 等)と、呼ばれた skill の本文を、重複なしで版ごとに置いたものです。版は内容のハッシュで区別し、見出しが同じものを 1 つの項目にまとめています。「版 N」は初回の利用日の順の通し番号で、別のリポジトリの同じ見出しのファイルも同じ項目に入るため、番号が大きい版が今の版とは限りません。最後に使われた版に印を付けて開いた状態にし、使われた期間が重なる版には「並行して使用」と付けています(期間は、各セッションでその版を最初に読み込んだ日時)。差分は、同じプロジェクトで前に使われた版との行単位の比較です。生成 {at}。{none}</p><div class=\"lib-filter\" id=\"lib-filter\" role=\"status\" data-testid=\"lib-filter\" hidden></div></div>\n{body}\n</main>\n<footer class=\"wrap page-foot\"><p>本文は <code>{dir}/&lt;版&gt;.md</code> にも置いてあります。秘密情報の形式検査で伏せた箇所は <code>[伏せました: 種類]</code> です。</p></footer>\n</div>\n</div>\n<script type=\"application/json\" id=\"lib-sessions\">{sessions_json}</script>\n<script>{NAV_JS}</script>\n<script>{FILTER_JS}</script>\n</body>\n</html>\n",
+        "{head}<body>\n{top}\n<div class=\"shell\">\n{rail}\n<div class=\"content\">\n<main class=\"wrap\">\n<div class=\"title\"><h1>指示文と skill</h1><p class=\"lib-note\">セッションに注入された指示文(AGENTS.md / CLAUDE.md / copilot-instructions.md 等)と、呼ばれた skill の本文を、重複なしで版ごとに置いたものです。生成 {at}。{none}</p>{how}<div class=\"lib-filter\" id=\"lib-filter\" role=\"status\" data-testid=\"lib-filter\" hidden></div></div>\n{body}\n</main>\n<footer class=\"wrap page-foot\"><p>本文は <code>{dir}/&lt;版&gt;.md</code> にも置いてあります。秘密情報の形式検査で伏せた箇所は <code>[伏せました: 種類]</code> です。</p></footer>\n</div>\n</div>\n<script type=\"application/json\" id=\"lib-sessions\">{sessions_json}</script>\n<script>{NAV_JS}</script>\n<script>{FILTER_JS}</script>\n</body>\n</html>\n",
         head = page_head(o.code, "指示文と skill | Copilot Session Atlas", &format!("{}{STATIC_CSS}{LIB_CSS}", o.css)),
         top = render_top(&nav),
         rail = render_rail(&nav),
         at = esc(&date_time_n(Some(o.generated_at))),
         none = if o.groups.is_empty() { "指示文も skill の本文も記録にありませんでした。" } else { "" },
         dir = LIBRARY_DIR,
+        how = explain_inline(
+            "指示文と skill",
+            "<p>版は内容のハッシュで区別し、見出しが同じものを 1 つの項目にまとめています。「版 N」は初回の利用日の順の通し番号で、別のリポジトリの同じ見出しのファイルも同じ項目に入るため、番号が大きい版が今の版とは限りません。</p><p>最後に使われた版に印を付けて開いた状態にし、使われた期間が重なる版には「並行して使用」と付けています(期間は、各セッションでその版を最初に読み込んだ日時)。差分は、同じプロジェクトで前に使われた版との行単位の比較です。</p>"
+        ),
     )
 }
 

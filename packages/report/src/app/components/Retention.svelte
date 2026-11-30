@@ -88,6 +88,11 @@
           比べる版: {meta.mode === 'fixed' ? `セッションの終わりから ${int(meta.lagDays ?? DEFAULT_LAG_DAYS)} 日後の版(その時点で取り込まれていた変更だけ)` : MODE_LABEL[meta.mode]}・照合 {dateTime(meta.generatedAt)}{meta.pathMap ? `・パスの読み替え ${int(meta.pathMap)} 件` : ''}
         {/if}
       </p>
+      <p>割合の分母は、照合できたセッションの照合できたまとまりです(「{L.unattributable}」のまとまりは分母に入れず、件数だけ出します)。まとまりは、AI の 1 回の編集の、連続して足した行です。照合できたセッションが {RETENTION_MIN_SESSIONS} 件未満なら(工程ごと・プロジェクトごとの表では、その工程・プロジェクトで)、割合と帯は出さず、件数だけ出します。</p>
+      <p>開始時の基準の「記録」はログに残った開始時の版(git のコミット)、「推定」は開始時刻から VCS の履歴で探した版(svn・p4 は常に推定)です。似た行とみなす下限は文字の 2 字組の重なり {Math.round(meta.similarity * 100)}% です。{#if meta.mode !== 'fixed'}古いセッションほど、後から人が手を入れる時間が長いので、期間で比べるときは日数をそろえる見方(設定の vcs.mode を fixed)を使ってください。{/if}</p>
+      {#if phaseRows.length > 0}
+        <p>工程ごとの表は、まとまりを作った編集の時刻から、その時に進んでいた依頼の工程に分けています(工程の決め方は「工程と詰まり」と同じ)。{phaseRet.withoutPhases ? `依頼の記録が無く工程に分けられないセッション ${int(phaseRet.withoutPhases)} 件は入れていません。` : ''}</p>
+      {/if}
     </Explain>
   </div>
 
@@ -115,7 +120,7 @@
     <div class="coverage">
       <div class="cov-head">
         <h3 id="ret-dist-h">まとまりの内訳(照合できたセッション)</h3>
-        <p class="muted">割合の分母は、照合できたまとまり(「{L.unattributable}」を除いたもの)です。「{L.unattributable}」のまとまりは件数だけ出します。{#if !showShare}照合できたセッションが {RETENTION_MIN_SESSIONS} 件未満なので、割合と帯は出さず、件数だけ出します。{/if}</p>
+        <p class="muted">割合の分母は照合できたまとまり(「{L.unattributable}」を除く)。{#if !showShare}照合できたセッションが {RETENTION_MIN_SESSIONS} 件未満なので件数だけ。{/if}</p>
       </div>
       {#if totalHunks > 0 && showShare}
         <div class="stack" role="img" aria-labelledby="ret-dist-h" aria-describedby="ret-legend">
@@ -164,12 +169,9 @@
         </tbody>
       </table>
     </div>
-    <p class="note">
-      開始時の基準の「記録」はログに残った開始時の版(git のコミット)、「推定」は開始時刻から VCS の履歴で探した版(svn・p4 は常に推定)です。似た行とみなす下限は文字の 2 字組の重なり {Math.round(meta.similarity * 100)}% です。
-      {#if lagMedian != null && lagRange}
-        セッションの終わりから比べた時点までは、中央値 {days(lagMedian)}(短いもの {days(lagRange[0])}・長いもの {days(lagRange[1])})です。{meta.mode === 'fixed' ? '' : '古いセッションほど、後から人が手を入れる時間が長いので、期間で比べるときは日数をそろえる見方(設定の vcs.mode を fixed)を使ってください。'}
-      {/if}
-    </p>
+    {#if lagMedian != null && lagRange}
+      <p class="note" data-testid="retention-lag">セッションの終わりから比べた時点まで: 中央値 {days(lagMedian)}(短いもの {days(lagRange[0])}・長いもの {days(lagRange[1])})。</p>
+    {/if}
 
     {#if phaseRows.length > 0}
       <h3 class="sub-h" id="ret-phase-h">工程ごと(照合できたセッション)</h3>
@@ -197,7 +199,7 @@
           </tbody>
         </table>
       </div>
-      <p class="note">まとまりを作った編集の時刻から、その時に進んでいた依頼の工程に分けています(工程の決め方は「工程と詰まり」と同じ)。括弧は、その工程の照合できたまとまりに対する割合です(その工程に照合できたまとまりのあるセッションが {RETENTION_MIN_SESSIONS} 件未満なら、件数だけ出します)。{phaseRet.withoutPhases ? `依頼の記録が無く工程に分けられないセッション ${int(phaseRet.withoutPhases)} 件は入れていません。` : ''}</p>
+      <p class="note">件数はまとまり。括弧は、その工程の照合できたまとまりに対する割合です。</p>
     {/if}
 
     {#if rows.length > 0}
@@ -226,7 +228,7 @@
           </tbody>
         </table>
       </div>
-      <p class="note">件数はまとまり(AI の 1 回の編集の、連続して足した行)の数で、括弧はそのプロジェクトの照合できたまとまりに対する割合です(照合できたセッションが {RETENTION_MIN_SESSIONS} 件未満のプロジェクトは、件数だけ出します)。</p>
+      <p class="note">件数はまとまり。括弧は、そのプロジェクトの照合できたまとまりに対する割合です。</p>
     {/if}
   {/if}
 </section>

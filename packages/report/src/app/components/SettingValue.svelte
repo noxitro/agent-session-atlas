@@ -5,13 +5,13 @@
   // AI の変更の残存は群どうしで並べない(比べる版と日数・照合不可の理由・開始時の基準の記録 / 推定をそろえて出すのは「比べる」の節)
   import Icon from './Icon.svelte';
   import Explain from './Explain.svelte';
-  import { dec, duration, int, percent } from '../../lib/format.ts';
+  import { dec, duration, FEW_CELL, int, missingCellWhy, percent } from '../../lib/format.ts';
   import { usdText } from '../../lib/cost.ts';
   import { SHORT_ACTIVE_CELL, SHORT_ACTIVE_TEXT, ratioRangeText, ratioText } from '../../lib/effort-ratio.ts';
   import { mainPhaseCounts, mainPhaseOf, outOfRangeTurns } from '../../lib/main-phase.ts';
   import { COMPARE_MIN_SESSIONS } from '../../lib/compare.ts';
   import { crossesZero, diffVerdictText, SETTING_AXES, SETTING_AXIS_LABEL, SETTING_NAMES_MAX, settingTable, splitFolded, wikiAnswer, type ComparePreset, type SettingAxis, type SettingRow, type ShareDiff } from '../../lib/setting-groups.ts';
-  import { wikiStateNote, type WikiState } from '../../lib/wiki.ts';
+  import { wikiStateBrief, type WikiState } from '../../lib/wiki.ts';
   import { PHASE_LABEL, PHASES, type Phase } from '../../shared/turns.ts';
   import type { SessionSummary } from '../../lib/types.ts';
   import { LOW_CONFIDENCE } from '../../lib/aggregate.ts';
@@ -52,7 +52,7 @@
   });
   const pool = $derived(phase ? sessions.filter((s) => mainPhaseOf(s.turnRows) === phase) : sessions);
   const dropped = $derived(outOfRangeTurns(sessions));
-  const wikiNote = $derived(wikiStateNote(wiki));
+  const wikiNote = $derived(wikiStateBrief(wiki));
   const table = $derived(axis === 'wiki' && wikiNote ? null : settingTable(pool, axis));
   /** 判断に使える列(手戻りなし・人手 ÷ 実働・採用率)の値が 1 つも出ない群は表の下に畳む(組は割らない) */
   const parts = $derived(table && !table.empty ? splitFolded(table.rows, verdicts) : { shown: [], folded: [] });
@@ -89,19 +89,21 @@
     </th>
     <td class="num">{int(st.sessions)}</td>
     <td class="num">{rateText(st.noRework.rate)}<span class="part"><span class="sr-only">、</span>{int(st.noRework.clean)} / {int(st.noRework.scored)}</span></td>
-    <td class="num" data-testid="what-diff">
+    <!-- 差の 95% の幅は title と読み上げに(セルの下には、幅が 0 をまたがないときの印だけ) -->
+    <td class="num" data-testid="what-diff" title={r.diff?.ci ? `95% の幅 ${pt(r.diff.ci[0])}〜${pt(r.diff.ci[1])} ポイント${crossesZero(r.diff.ci) ? '(0 をまたぐ)' : ''}` : undefined}>
       {#if r.diff}
-        {pt(r.diff.d)} ポイント{#if r.diff.ci}<span class="part"><span class="sr-only">、</span>幅 {pt(r.diff.ci[0])}〜{pt(r.diff.ci[1])}</span>{#if crossesZero(r.diff.ci)}<span class="part">0 をまたぐ</span>{:else}<span class="sig" data-testid="what-diff-sig"><span class="sig-mark" aria-hidden="true"></span>差あり(相関)</span>{/if}{/if}
-      {:else if r.diff === null}—<span class="part">件数不足</span>{/if}
+        {pt(r.diff.d)} ポイント{#if r.diff.ci}<span class="sr-only">、幅 {pt(r.diff.ci[0])}〜{pt(r.diff.ci[1])}{crossesZero(r.diff.ci) ? '、0 をまたぐ' : ''}</span>{#if !crossesZero(r.diff.ci)}<span class="sig" data-testid="what-diff-sig"><span class="sig-mark" aria-hidden="true"></span>差あり(相関)</span>{/if}{/if}
+      {:else if r.diff === null}—<span class="part">{FEW_CELL}</span>{/if}
     </td>
-    <td class="num">{st.active.mean == null ? '—' : duration(st.active.mean)}<span class="part"><span class="sr-only">、</span>記録 {int(st.active.n)}</span></td>
-    <td class="num">{usdText(st.cost.mean)}<span class="part"><span class="sr-only">、</span>記録 {int(st.cost.n)}{st.cost.premiumOnly ? `・premium だけ ${int(st.cost.premiumOnly)}` : ''}</span></td>
-    <td class="num" data-testid="what-ratio">
-      {ratioText(st.ratio.ratio)}<span class="part"><span class="sr-only">、</span>{#if st.range}{ratioRangeText(st.range)}{:else}推定と実働 {int(st.ratioSessions)} 件{/if}</span>
+    <!-- 平均の母集団(記録のあるセッションの数)は title に。「—」のときだけ短い理由 -->
+    <td class="num" title="実働の記録がある {int(st.active.n)} セッションの平均">{#if st.active.mean == null}—<span class="part">{missingCellWhy(st.active.n)}</span>{:else}{duration(st.active.mean)}{/if}</td>
+    <td class="num" title="AIU の記録がある {int(st.cost.n)} セッションの平均{st.cost.premiumOnly ? `(premium request だけの ${int(st.cost.premiumOnly)} セッションは金額にしていません)` : ''}">{#if st.cost.mean == null}—<span class="part">{missingCellWhy(st.cost.n)}</span>{:else}{usdText(st.cost.mean)}{/if}</td>
+    <td class="num" data-testid="what-ratio" title={st.range ? `${ratioRangeText(st.range)}(推定と実働の記録の両方がある ${int(st.ratioSessions)} セッション)` : `推定と実働の記録の両方がある ${int(st.ratioSessions)} セッション`}>
+      {ratioText(st.ratio.ratio)}{#if st.ratio.ratio == null}<span class="part">{missingCellWhy(st.ratioSessions, '判定なし')}</span>{:else if st.range}<span class="sr-only">、{ratioRangeText(st.range)}</span>{/if}
       <!-- 比の分母(AI の実働)が短いとき: 印と短い言葉(全文は title と読み上げ。効いているかの比の行と同じ判定・同じ言葉)。比は消さない -->
       {#if st.ratioShort}<span class="part short" title={SHORT_ACTIVE_TEXT} data-testid="what-ratio-short"><Icon name="warn" /><span aria-hidden="true">{SHORT_ACTIVE_CELL}</span><span class="sr-only">、注意: {SHORT_ACTIVE_TEXT}</span></span>{/if}
     </td>
-    {#if verdicts}<td class="num">{rateText(st.adopt.rate)}<span class="part"><span class="sr-only">、</span>判定できた作業 {int(st.adopt.workDecided)}</span></td>{/if}
+    {#if verdicts}<td class="num">{rateText(st.adopt.rate)}<span class="part"><span class="sr-only">、</span>{st.adopt.rate == null ? missingCellWhy(st.adopt.workDecided, '判定なし') : `${int(st.adopt.workDecided)} 件中`}</span></td>{/if}
   </tr>
 {/snippet}
 
@@ -125,6 +127,11 @@
     <h2 id="what-h">何が効くか</h2>
     <p>モデルと推論強度・llm-wiki・skill・agent・MCP の群ごとに、手戻り・実働・費用・推定の比を並べます。</p>
     <Explain of="何が効くか" testid="what-explain">
+      <p data-testid="what-caution-detail">差は相関で、条件(期間・作業の中身・人)の違いが原因とは限りません。群が多いと、偶然の差も出ます。セッションの大きさ(実働)の違いもそのまま差に出ます。期間や工程をそろえて差の幅を見るには「比べる」の節を使ってください。</p>
+      <p>セルの下の小さな行は、割合の分子 / 分母(手戻りなし)、分母(採用率の「n 件中」)、「—」の理由(件数不足 = 下限に届かない、記録なし・判定なし = 分母が 0)です。差の 95% の幅、実働 / 件と費用 / 件の平均に入れたセッションの数(premium request だけで金額にしていないセッションの数も)、人手 ÷ 実働の幅と母集団の件数は、そのセルの説明(マウスを重ねると出る)にあります。</p>
+      {#if answer}
+        <p data-testid="what-wiki-effects">llm-wiki の「役立ったか」は、読んだページの役立った率(役立った ÷(役立った + 役立たなかった)。ページ × セッションの延べ)です。参照したセッションの判定の wiki の効果: 役立った {int(answer.effects.helped)}・影響なし {int(answer.effects.none)}・邪魔 {int(answer.effects.hurt)}(判定のある {int(answer.effects.judged)} セッション)。</p>
+      {/if}
       <p>列: 手戻りなし = 手戻りのないセッションの割合(記録)、差 = その割合の差と 95% の幅、実働 / 件 = 1 セッションあたりの実働、費用 / 件 = 1 セッションあたりの AI の費用(AIU の記録があるセッションの平均。定価換算の目安)、人手 ÷ 実働 = 推定人手工数 ÷ AI の実働(推定)、採用率(LLM)= 依頼の採用率(LLM の判定)。人手 ÷ 実働の分母(群の AI の実働の合計)が分・秒で書くほど短い群は、比が数十秒の違いで大きく動くので、比の下に注意の印と「{SHORT_ACTIVE_CELL}」を添えます(比は消しません)。</p>
       <p>どの値もセッションの単位です。手戻りのないセッションは「比べる」と同じ定義(依頼の記録が 2 件以上あるセッションのうち、2 件目以降に直し・差し戻しが無く、中断も無いもの)で、差はこの群とほかの群(使った / 使わなかったでは、使わなかった側)の差、幅は Newcombe の方法の 95% です。幅が 0 をまたがない差には「差あり(相関)」と印を付けます。どの値も、群のセッション(割る数)が {int(min)} 件に届かなければ「—」です。手戻りなし・人手 ÷ 実働{verdicts ? '・採用率' : ''}のどれも出ない群は、実働・費用だけでは群を比べられないので、表の下に畳みます(開けば、実働・費用の値も同じ列で見えます)。使った / 使わなかったの組は割らず、使った側にこれらの値が出ないときに組ごと畳みます。</p>
       <p>モデルと推論強度は、本体のリクエストの 90% 以上が同じ組なら、その組の群に入れます(決まらないものは「混在」、本体のリクエストの記録が無いものは「記録なし」)。skill・agent・MCP は、使ったセッションが {int(min)} 件以上ある名前を、使ったセッションの多い順に {int(SETTING_NAMES_MAX)} つまで並べます。群の「比べる」は、そのモデルにほかの推論強度の群があれば推論強度どうし、無ければモデルどうしで開きます。</p>
@@ -145,8 +152,8 @@
       </div>
       <div class="wa" data-testid="what-wiki-llm">
         <span class="wk">役立ったか(LLM の見立て)</span>
-        <span class="wv-row"><span class="wv">{rateText(answer.pages.rate)}</span><span class="wv-n" data-testid="what-wiki-pages-n">延べ {int(decided)} 件{#if answer.pages.rate == null}(下限 {int(min)} 件に届かないので割合は出していません){/if}</span></span>
-        <span class="wn">読んだページの役立った率(役立った {int(answer.pages.yes)} ÷(役立った + 役立たなかった {int(answer.pages.no)})。ページ × セッションの延べ)。<span data-testid="what-wiki-pages-other">分からない {int(answer.pages.unknown)}・未判定 {int(answer.pages.unjudged)} は分母に入れていません</span>。参照したセッションの判定の wiki の効果: 役立った {int(answer.effects.helped)}・影響なし {int(answer.effects.none)}・邪魔 {int(answer.effects.hurt)}(判定のある {int(answer.effects.judged)} セッション)</span>
+        <span class="wv-row"><span class="wv">{rateText(answer.pages.rate)}</span><span class="wv-n" data-testid="what-wiki-pages-n">延べ {int(decided)} 件{#if answer.pages.rate == null}({FEW_CELL}。下限 {int(min)} 件){/if}</span></span>
+        <span class="wn">読んだページの役立った率。役立った {int(answer.pages.yes)}・役立たなかった {int(answer.pages.no)}。<span data-testid="what-wiki-pages-other">分からない {int(answer.pages.unknown)}・未判定 {int(answer.pages.unjudged)} は分母に入れていません</span></span>
       </div>
     </div>
   {:else}
@@ -171,7 +178,7 @@
   </div>
   <p class="phase-status" role="status" data-testid="what-phase-status">{phaseReset}</p>
   <!-- 差が相関であることは畳まずに見せる(群の差を設定の効果と読まないように) -->
-  <p class="caution" data-testid="what-caution">差は相関で、条件(期間・作業の中身・人)の違いが原因とは限りません。群が多いと、偶然の差も出ます。セッションの大きさ(実働)の違いもそのまま差に出ます。期間や工程をそろえて差の幅を見るには<a href="#compare">比べる<Icon name="arrow-right" class="trail" /></a></p>
+  <p class="caution" data-testid="what-caution">差は相関で、原因とは限りません。期間や工程をそろえて比べるには<a href="#compare">比べる<Icon name="arrow-right" class="trail" /></a></p>
 
   {#if !table}
     <p class="note" data-testid="what-empty">{wikiNote}</p>

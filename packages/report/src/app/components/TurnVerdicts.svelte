@@ -2,7 +2,8 @@
   // 段階 2: 依頼ごとの LLM 判定の集計(「工程と詰まり」の中)。普段の工程別の採用と、合わなかった点 × 普段の工程。
   // 絞り込み後のセッションで集計し直す(lib/verdicts.ts)。判定は推定(次の依頼の文から LLM が決めたもの)。
   import { MISMATCH_LABEL, MISMATCHES } from '../../shared/turns.ts';
-  import { dateTime, int, percent } from '../../lib/format.ts';
+  import { dateTime, FEW_CELL, int, percent } from '../../lib/format.ts';
+  import Explain from './Explain.svelte';
   import { LOW_CONFIDENCE } from '../../lib/aggregate.ts';
   import { mismatchShares, questionDecided, TURN_LIMIT, VERDICT_RATE_MIN_TURNS, verdictRate, workDecided, type OutcomeCounts, type VerdictAggregate } from '../../lib/verdicts.ts';
   import { judgeHint } from '../../lib/hints.ts';
@@ -52,9 +53,14 @@
     {#if agg}この条件の依頼はまだ判定していません。{:else}依頼ごとの採用はまだ判定していません(工数と同じ 1 回の判定で返してもらいます)。{/if}{judgeHint('依頼ごとの採用', { editable })}{#if editable}チャットに貼る方法と、ZIP にまとめてエージェントに渡す方法があります。{/if}
   </p>
 {:else}
-  <p class="note">
-    {int(agg.judged)} 依頼({int(agg.sessions)} セッション)を、次の依頼の文と拒否・中断から LLM が判定したものです(推定)。{last ? `最後の判定: ${last}。` : ''}採用率は、判定できた作業の依頼のうち「そのまま採用」の割合で、役に立った率は、判定できた質問の依頼のうち「役に立った」の割合です(判定不能は分母に入れません。分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かない割合は、人別の表・タスクの表と同じく「—」にします)。確信度が {lowPercent} 以下の判定は、扱いの列にも割合の分子と分母にも入れず、「確信度が低い」の列に数えます{#if agg.total.lowConfidence > 0}(<span data-testid="verdicts-low">{int(agg.total.lowConfidence)} 件</span>){/if}。「工程(普段)」は、設定した普段の工程名に LLM が当てはめたもので、上の表の「工程」(使ったツールから決めたもの)とは別です。
-  </p>
+  <p class="note">{int(agg.judged)} 依頼({int(agg.sessions)} セッション)を LLM が判定した推定です。{last ? `最後の判定: ${last}。` : ''}</p>
+  <Explain inline of="採用(LLM の判定)" testid="verdicts-explain">
+    <p>次の依頼の文と拒否・中断から、AI の成果がどう扱われたかを LLM が判定したものです。採用率は、判定できた作業の依頼のうち「そのまま採用」の割合で、役に立った率は、判定できた質問の依頼のうち「役に立った」の割合です(判定不能は分母に入れません。分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かない割合は、人別の表・タスクの表と同じく「—」にします)。採用率のセルの下の「a / b」は、そのまま採用 / 判定できた作業の依頼です。</p>
+    <p>確信度が {lowPercent} 以下の判定は、扱いの列にも割合の分子と分母にも入れず、「確信度が低い」の列に数えます{#if agg.total.lowConfidence > 0}(<span data-testid="verdicts-low">{int(agg.total.lowConfidence)} 件</span>){/if}。「工程(普段)」は、設定した普段の工程名に LLM が当てはめたもので、上の表の「工程」(使ったツールから決めたもの)とは別です。</p>
+    {#if anyMismatch}
+      <p data-testid="mismatch-note">合わなかった点の表: {#if anyShare}割合は、その列の合わなかった点のある依頼(中身・体裁の修正、不採用、的外れ)に占める種類ごとの割合で、下の行がその分母です。{/if}{#if anyCountOnly}分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かない列は、件数だけを出します(分母の行に「{FEW_CELL}」)。{/if}確信度が {lowPercent} 以下の判定は入れていません。</p>
+    {/if}
+  </Explain>
   <div class="table-scroll">
     <table class="ledger small" data-testid="verdict-table" aria-labelledby="verdicts-h">
       <colgroup><col /><col /></colgroup>
@@ -97,9 +103,6 @@
   {#if !anyMismatch}
     <p class="note">修正・不採用・的外れと判定された依頼はありません{#if agg.total.lowConfidence > 0}(確信度が {lowPercent} 以下の判定を除く){/if}。</p>
   {:else}
-  <p class="note" data-testid="mismatch-note">
-    {#if anyShare}割合は、その列の合わなかった点のある依頼(中身・体裁の修正、不採用、的外れ)に占める種類ごとの割合で、下の行がその分母です。{/if}{#if anyCountOnly}分母が {int(VERDICT_RATE_MIN_TURNS)} 件に届かない列は、件数だけを出します。{/if}確信度が {lowPercent} 以下の判定は入れていません。
-  </p>
   <div class="table-scroll">
     <table class="ledger small" data-testid="mismatch-table" aria-labelledby="mismatch-h">
       <thead>
@@ -125,7 +128,7 @@
       <tfoot>
         <tr data-testid="mismatch-base">
           <th scope="row">合わなかった点のある依頼(分母)</th>
-          {#each mismatchCols as x (x.key)}<td class="num">{int(x.base)}{#if x.shares == null && x.base > 0}<span class="part">割合なし</span>{/if}</td>{/each}
+          {#each mismatchCols as x (x.key)}<td class="num">{int(x.base)}{#if x.shares == null && x.base > 0}<span class="part">{FEW_CELL}</span>{/if}</td>{/each}
         </tr>
       </tfoot>
     </table>

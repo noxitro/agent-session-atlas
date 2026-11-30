@@ -753,10 +753,10 @@ fn failure_ledger(r: &SessionRecord) -> Option<(String, String, String)> {
     let dropped = r.analysis.failures_dropped.unwrap_or(0);
     let cut = if dropped > 0 { format!("1 セッション {} 行の上限を超えた {} 件は載っていません。", int_i(MAX_ROWS as i64), int_i(dropped)) } else { String::new() };
     let table = format!(
-        "<div class=\"table-scroll\"><table class=\"ledger small fails\"><thead><tr><th scope=\"col\" class=\"num\">依頼</th><th scope=\"col\">開始</th><th scope=\"col\">ツール</th><th scope=\"col\">種類・要因</th><th scope=\"col\">エラー文</th><th scope=\"col\">引数</th><th scope=\"col\">その後</th></tr></thead><tbody>{body}</tbody></table></div><p class=\"note\">「依頼」は「依頼ごとの経過」の番号です(最初の依頼より前は —)。「その後」は、同じエージェントが失敗の後に最初に呼んだツールとその結果です(並行して動いていた呼び出しと、同じ応答でまとめて要求された呼び出しは数えません)。</p>{prompts}"
+        "<div class=\"table-scroll\"><table class=\"ledger small fails\"><thead><tr><th scope=\"col\" class=\"num\">依頼</th><th scope=\"col\">開始</th><th scope=\"col\">ツール</th><th scope=\"col\">種類・要因</th><th scope=\"col\">エラー文</th><th scope=\"col\">引数</th><th scope=\"col\">その後</th></tr></thead><tbody>{body}</tbody></table></div>{prompts}"
     );
     let lead = format!("{cut}ツールの失敗と拒否を 1 件ずつ載せています(「ツール内訳」の「失敗」「拒否」と同じ数え方)。");
-    let more = "エラー文と引数は、秘密らしい文字列を置き換えたもので、長いものは先頭だけです(全文は sessions.json と failures.csv にあります)。".to_string();
+    let more = "「依頼」は「依頼ごとの経過」の番号です(最初の依頼より前は —)。「その後」は、同じエージェントが失敗の後に最初に呼んだツールとその結果です(並行して動いていた呼び出しと、同じ応答でまとめて要求された呼び出しは数えません)。</p><p>エラー文と引数は、秘密らしい文字列を置き換えたもので、長いものは先頭だけです(全文は sessions.json と failures.csv にあります)。".to_string();
     Some((table, lead, more))
 }
 

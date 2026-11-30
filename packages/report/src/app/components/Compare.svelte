@@ -28,7 +28,7 @@
   } from '../../lib/compare.ts';
   import { hasPersons, personPhasePaired, personSessionPaired, type PersonPairedRow } from '../../lib/compare-person.ts';
   import { effortLabel } from '../../lib/exec-labels.ts';
-  import { wikiStateNote, type WikiState } from '../../lib/wiki.ts';
+  import { wikiStateBrief, type WikiState } from '../../lib/wiki.ts';
   import Explain from './Explain.svelte';
   import { MAIN_EFFORT_SHARE } from '../../lib/main-effort.ts';
   import { aggregateRetention, modeDiffer, modeMix, RETENTION_MIN_SESSIONS } from '../../lib/retention.ts';
@@ -120,7 +120,7 @@
   // wiki の参照: 期間(A と B に同じ期間)。数えていない集計では選べない(理由を出す)
   let wikiFrom = $state('');
   let wikiTo = $state('');
-  const wikiNote = $derived(wikiStateNote(wiki));
+  const wikiNote = $derived(wikiStateBrief(wiki));
   /**
    * 選んでいる値が選択肢に無ければ(まだ選んでいない・空のセッションの条件で選択肢から消えた)、
    * 選び直す。A は先頭、B は A と違う最初のもの。選択肢にあるうちは、選んだ値を変えない
@@ -192,6 +192,16 @@
   const byPerson = $derived(hasPersons(sessions));
   const persons = $derived(byPerson ? (kind === 'phase' ? personPhasePaired(sessions, phaseA, phaseB) : personSessionPaired(listA, listB)) : null);
   const personRows = $derived(persons ? persons.rows.filter((r) => shown(r.key)) : []);
+  /** 人ごとの残存の行の数え方(行の見出しの説明と「数え方と注意」に) */
+  const personRetentionHow = $derived(
+    `${
+      kind === 'phase'
+        ? `単位はまとまり。人ごとに、その工程の依頼で AI が足したまとまり(照合できたセッションの、照合不可を除く)に対する残っている(そのまま + 直されて)割合を出し、その差を平均します。その工程にまとまりのある照合できたセッションが、その人の A と B のどちらも ${RETENTION_MIN_SESSIONS} 件以上ある人だけを使います。`
+        : `単位はまとまり。人ごとに、照合できたまとまり(照合不可を除く)に対する残っている(そのまま + 直されて)割合を出し、その差を平均します。照合できたセッションがその人の A と B のどちらも ${RETENTION_MIN_SESSIONS} 件以上ある人だけを使います。`
+    }照合できたセッションの数と、セッションの終わりから比べた時点までの日数(中央値)は、下の人ごとの表に並べます(両側で大きく違うと、後から人が手を入れた時間が違うので比べにくい)。`,
+  );
+  /** 数え方の文の先頭の「単位は○○」(AI の変更の残存の割合の行。単位は本文に残す) */
+  const unitOf = (note: string): string => /^単位は([^。]+)/.exec(note)?.[1] ?? '';
   const personRetention = $derived(persons && retention && persons.retention ? persons.retention : null);
   // 比べた版(worktree・committed・fixed)が側の中で混ざっているときの内訳と、A と B でそれぞれ 1 つに決まっていて違うときの内訳
   // (工程どうしは両側が同じセッションなので母集団で見る。母集団が混ざっていなければ、両側の版も同じ)
@@ -283,6 +293,12 @@
   }
 </script>
 
+<!-- 表の行の見出し。数え方の文は見出しの説明(title)と読み上げと「読み方」の一覧に置き、本文には残存の割合の単位だけを残す -->
+{#snippet rowHead(r: { label: string; note: string })}
+  {@const unit = unitOf(r.note)}
+  <th scope="row" class="lab" title={r.note || undefined}>{r.label}{#if unit}<span class="part">単位は{unit}</span>{/if}{#if r.note}<span class="sr-only">、{r.note}</span>{/if}</th>
+{/snippet}
+
 <section class="section" id="compare" aria-labelledby="compare-h">
   <!-- 差が相関であることは、何を並べるかの文と一緒に畳まずに見せる(差を条件の効果と読まないように) -->
   <div class="section-head explained">
@@ -292,6 +308,13 @@
       <p>
       上の絞り込みには従わず、全セッション(空のセッションを含めるかの条件だけ)から選びます。セッションが {COMPARE_MIN_SESSIONS} 件未満の側の割合と、割る数(記録のあるセッション)が {COMPARE_MIN_SESSIONS} 件未満の平均は「—」です。工程は依頼(ターン)の単位で並べ、依頼が {COMPARE_MIN_TURNS} 件未満の割合と平均を「—」にします(AI の変更の残存の割合は、その工程に照合できたまとまりのあるセッションが {RETENTION_MIN_SESSIONS} 件未満なら「—」)。差の幅(95%)はセッションを互いに独立とみなした近似で、同じ人のセッションは結果が似るため、実際の幅はこれより広くなります{#if byPerson}(人の違いの影響を減らした比べ方は、表の下の「人ごとの差」){/if}。モデルどうしは、本体のモデルと推論強度の組が決まったセッション(本体のリクエストの {Math.round(MAIN_EFFORT_SHARE * 100)}% 以上が同じ組。推論強度どうしと同じ決め方)を、選んだモデルで分けます。wiki の参照は、llm-wiki を参照したセッション(改善点の llm-wiki の箱・絞り込みと同じ決め方。書き込みだけのセッションは参照していない側)と参照していないセッションを分けます。手戻りのないセッションの割合を依頼の数で分けた行は、推論強度を比べるときだけ出します。テストの結果の 2 行は、テストを実行したセッション(テストの結果の記録が 1 回以上あるもの。その数も並べます)を割る数にし、それが {COMPARE_MIN_SESSIONS} 件未満の側は「—」です(テストの記録のあるセッションが無いときと、工程どうしでは出しません)。テストを走らせるか・いつ走らせるかは条件で変わりうるので、テストを実行したセッションの数も見比べてください。最初の実行は、そのとき走らせたテストだけの結果です。
       </p>
+      <p>AI の変更の残存の割合と、セッションの終わりから比べた時点までの日数は、比べる版が側の中で混ざっていると、違う時点の版との比べを足すことになるので出しません(A と B で版が違うときは、割合とその差を両側とも出さず、日数は側ごとに出します)。「比べた版」の行で内訳を見られ、同じ比べ方で照合し直すと出ます。</p>
+      {#if kind === 'effort'}<p>推論強度どうしは、本体のリクエストの {Math.round(MAIN_EFFORT_SHARE * 100)}% 以上が同じ強度のセッションだけを数えます(混在・記録なしの件数は、選んだ期間の中の件数です)。</p>{/if}
+      {#if kind === 'model'}<p data-testid="compare-model-excluded-why">モデルどうしは、本体のリクエストの {Math.round(MAIN_EFFORT_SHARE * 100)}% 以上が同じモデルと推論強度の組のセッションだけを数えます。強度を「すべて」にしても、同じモデルで強度が混ざったセッションは混在です(混在・記録なしの件数は、選んだ期間の中の件数です)。強度を途中で変えたセッション(どの組も本体のリクエストの {Math.round(MAIN_EFFORT_SHARE * 100)}% に届かないもの)は、A と B のどちらにも入りません。いつも強度を混ぜて使ったモデルは、本体と決まったセッションが無いので、モデルの選択肢に出ません。{modelEffort ? `A と B のモデルで、本体の強度が ${effortLabel(modelEffort)} 以外と決まったセッションも入れていません。` : ''}</p>{/if}
+      <p>行ごとの数え方(行の見出しにマウスを重ねても出ます):</p>
+      <dl class="how-list" data-testid="compare-how">
+        {#each rows.filter((r) => r.note) as r (r.key)}<dt>{r.label}</dt><dd>{r.note}</dd>{/each}
+      </dl>
     </Explain>
   </div>
 
@@ -414,18 +437,16 @@
           <th scope="col" class="num side-h"><span class="side-k">B:</span> <span class="sidename">{sideLabel('b')}</span></th>
           <th scope="col" class="num">差(B − A)</th>
           <th scope="col" class="num">差の幅(95%)</th>
-          <th scope="col">数え方</th>
         </tr>
       </thead>
       <tbody>
         {#each rows as r (r.key)}
           <tr data-key={r.key}>
-            <th scope="row" class="lab">{r.label}</th>
+            {@render rowHead(r)}
             <td class="num">{show(r, r.a)}</td>
             <td class="num">{show(r, r.b)}</td>
             <td class="num">{diff(r)}</td>
             <td class="num ci">{width(r)}</td>
-            <td class="how">{r.note}</td>
           </tr>
         {/each}
       </tbody>
@@ -433,20 +454,20 @@
   </div>
   {#if mixPool}
     <p class="note" role="note" data-testid="compare-retention-mixed">
-      比べる版が混ざっています({mixPool})。工程どうしは同じセッションから A と B を作るので、母集団の照合できたセッションで見ます。AI の変更の残存の割合と、比べた時点までの日数は、違う時点の版との比べを足すことになるので、どちらの工程にも出しません(「比べた版(母集団)」の行で内訳を見られます。全部のセッションを同じ比べ方で照合し直すと出ます)。
+      比べる版が混ざっています({mixPool})。工程どうしは同じセッションから A と B を作るので、母集団の照合できたセッションで見ます。残存の割合と日数は、どちらの工程にも出しません(内訳は「比べた版(母集団)」の行)。
     </p>
   {:else if mixA || mixB}
     <p class="note" role="note" data-testid="compare-retention-mixed">
-      {#if mixA}A: 比べる版が混ざっています({mixA})。{/if}{#if mixB}B: 比べる版が混ざっています({mixB})。{/if}混ざっている側の AI の変更の残存の割合と、比べた時点までの日数は、違う時点の版との比べを足すことになるので出しません(「比べた版」の行で内訳を見られます。その側のセッションを同じ比べ方で照合し直すと出ます)。
+      {#if mixA}A: 比べる版が混ざっています({mixA})。{/if}{#if mixB}B: 比べる版が混ざっています({mixB})。{/if}混ざっている側の残存の割合と日数は出しません(内訳は「比べた版」の行)。
     </p>
   {:else if differ}
     <p class="note" role="note" data-testid="compare-retention-differ">
-      A と B で比べる版が違います({differ})。違う時点の版と比べたもの同士になるので、AI の変更の残存の割合とその差は、A にも B にも出しません(比べた時点までの日数は、側ごとに出します。人ごとの差も同じです。「比べた版」の行で内訳を見られます。A と B を同じ比べ方で照合し直すと出ます)。
+      A と B で比べる版が違います({differ})。残存の割合とその差は、A にも B にも出しません(日数は側ごとに出します。人ごとの差も同じ)。A と B を同じ比べ方で照合し直すと出ます。
     </p>
   {/if}
   {#if kind === 'effort' && effModel}
     <p class="note" data-testid="compare-effort-excluded">
-      {modelLabel(effModel)} の本体の推論強度が混在のセッション {int(split.mixed)} 件・記録なし {int(split.none)} 件は、A と B のどちらにも入れていません(本体のリクエストの {Math.round(MAIN_EFFORT_SHARE * 100)}% 以上が同じ強度のセッションだけを数えます。期間の中の件数)。
+      {modelLabel(effModel)} の本体の推論強度が混在のセッション {int(split.mixed)} 件・記録なし {int(split.none)} 件は、A と B のどちらにも入れていません。
     </p>
     {#if split.weeks.length > 0}
       <div class="table-scroll weeks">
@@ -480,7 +501,7 @@
   {/if}
   {#if kind === 'model' && modelA}
     <p class="note" data-testid="compare-model-excluded">
-      {modelLabel(modelA)}{modelB !== modelA ? `・${modelLabel(modelB)}` : ''} のセッションのうち、本体が混在のセッション {int(mSplit.mixed)} 件・記録なし {int(mSplit.none)} 件は、A と B のどちらにも入れていません(本体のリクエストの {Math.round(MAIN_EFFORT_SHARE * 100)}% 以上が同じモデルと推論強度の組のセッションだけを数えます。強度を「すべて」にしても、同じモデルで強度が混ざったセッションは混在です。期間の中の件数)。強度を途中で変えたセッション(どの組も本体のリクエストの {Math.round(MAIN_EFFORT_SHARE * 100)}% に届かないもの)は、A と B のどちらにも入りません。いつも強度を混ぜて使ったモデルは、本体と決まったセッションが無いので、モデルの選択肢に出ません。{modelEffort ? `A と B のモデルで、本体の強度が ${effortLabel(modelEffort)} 以外と決まったセッションも入れていません。` : ''}
+      {modelLabel(modelA)}{modelB !== modelA ? `・${modelLabel(modelB)}` : ''} のセッションのうち、本体が混在のセッション {int(mSplit.mixed)} 件・記録なし {int(mSplit.none)} 件は、A と B のどちらにも入れていません。
     </p>
   {/if}
   {#if persons}
@@ -493,6 +514,8 @@
         <p class="note">
         人の数が少ないと幅は広くなります。両方の側にそれぞれ {countWord} {minCount} 件以上ある人だけを使います(記録のある {int(persons.groups.length)} 人のうち {int(persons.eligible)} 人)。行ごとに、その人の A と B の値がどちらも出ているもの(上の表と同じ「—」の決まり)の差(B − A)を、人を単位にして平均します。差の幅(95%)は、人ごとの差の平均 ± t × 標準偏差 ÷ √人数(t は自由度 = 使えた人の数 − 1 の t 分布の値)で、使えた人が 2 人未満の行には出しません。割合の行の幅は、差のとりうる範囲(±100 ポイント)で切り、切ったときは「(端で切った)」と書きます。どの人も同じ重みで平均する(セッションの数によらない)ので、上の表の差とは一致しません。ツールの失敗・拒否の率は、その人のツール呼び出しが {minCount} 回未満の側を「—」にします{#if kind === 'phase'}(次の依頼で直し・差し戻しの割合も、次の依頼があった依頼が {minCount} 件未満の側は「—」){/if}。{#if persons.unassigned.a + persons.unassigned.b > 0}人の記録が無い{countWord}(A {int(persons.unassigned.a)} 件・B {int(persons.unassigned.b)} 件)は入れていません。{/if}
         </p>
+        {#if personRetention}<p class="note" data-testid="compare-person-retention-how">AI の変更の残存(人ごと): {personRetentionHow}</p>{/if}
+        <p class="note">行ごとの数え方は、上の「比べる」の「読み方」と、行の見出しの説明(マウスを重ねると出る)にあります。</p>
       </details>
       {#if persons.eligible < 2}
         <p class="note" data-testid="compare-person-reason">
@@ -507,17 +530,15 @@
               <th scope="col" class="num">使えた人</th>
               <th scope="col" class="num">人ごとの差の平均(B − A)</th>
               <th scope="col" class="num">差の幅(95%。人を単位)</th>
-              <th scope="col">数え方</th>
             </tr>
           </thead>
           <tbody>
             {#each personRows as r (r.key)}
               <tr data-key={r.key}>
-                <th scope="row" class="lab">{r.label}</th>
+                {@render rowHead(r)}
                 <td class="num">{int(r.persons)}</td>
                 <td class="num">{personMean(r)}</td>
                 <td class="num ci">{personWidth(r)}</td>
-                <td class="how">{r.note}</td>
               </tr>
             {/each}
           </tbody>
@@ -533,18 +554,14 @@
                 <th scope="col" class="num">使えた人</th>
                 <th scope="col" class="num">人ごとの差の平均(B − A)</th>
                 <th scope="col" class="num">差の幅(95%。人を単位)</th>
-                <th scope="col">数え方</th>
               </tr>
             </thead>
             <tbody>
               <tr data-key={personRetention.key}>
-                <th scope="row" class="lab">{personRetention.label}</th>
+                <th scope="row" class="lab" title={personRetentionHow}>{personRetention.label}<span class="part">単位はまとまり</span><span class="sr-only">、{personRetentionHow}</span></th>
                 <td class="num">{int(personRetention.persons)}</td>
                 <td class="num">{personMean(personRetention)}</td>
                 <td class="num ci">{personWidth(personRetention)}</td>
-                <td class="how">
-                  {#if kind === 'phase'}単位はまとまり。人ごとに、その工程の依頼で AI が足したまとまり(照合できたセッションの、照合不可を除く)に対する残っている(そのまま + 直されて)割合を出し、その差を平均します。その工程にまとまりのある照合できたセッションが、その人の A と B のどちらも {RETENTION_MIN_SESSIONS} 件以上ある人だけを使います。{:else}単位はまとまり。人ごとに、照合できたまとまり(照合不可を除く)に対する残っている(そのまま + 直されて)割合を出し、その差を平均します。照合できたセッションがその人の A と B のどちらも {RETENTION_MIN_SESSIONS} 件以上ある人だけを使います。{/if}照合できたセッションの数と、セッションの終わりから比べた時点までの日数(中央値)は、下の人ごとの表に並べます(両側で大きく違うと、後から人が手を入れた時間が違うので比べにくい)。
-                </td>
               </tr>
             </tbody>
           </table>
@@ -665,11 +682,22 @@
     white-space: normal;
     min-width: 9em;
   }
-  .how {
-    min-width: 14em;
-    white-space: normal;
-    font-size: 0.75rem;
-    color: var(--ink-2);
+  /* 行の見出しの下の単位(残存の割合の行) */
+  .lab .part {
+    display: block;
+    font-size: 0.6875rem;
+    color: var(--ink-3);
+  }
+  /* 「読み方」の中の、行ごとの数え方の一覧 */
+  .how-list {
+    margin: 4px 0 0;
+  }
+  .how-list dt {
+    margin-top: 6px;
+    font-weight: 600;
+  }
+  .how-list dd {
+    margin: 0 0 0 1em;
   }
   .nowrap {
     white-space: nowrap;
