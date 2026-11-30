@@ -360,15 +360,19 @@ describe('stop.bat と scripts/stop-atlas.ps1', () => {
     expect(lines.slice(4)).toEqual(['powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\stop-atlas.ps1 %*', 'set "code=%errorlevel%"', 'echo.', 'pause', 'exit /b %code%']);
   });
 
-  // atlas.bat は開くたびに最初に、前に開いた画面のサーバだけを止める(残ったサーバがあると self-update が更新を飛ばし、serve が前のサーバを開き直すだけになる)。
+  // 画面を開く bat(atlas.bat・open-folder.bat)は開くたびに最初に、前に開いた画面のサーバだけを止める
+  // (残ったサーバがあると self-update が更新を飛ばし、前の版のまま開くことになる)。
   // ATLAS_NO_AUTO_UPDATE=1 なら止めない(更新もしない)。読み直した後(ATLAS_SELF_UPDATED)は、もう止めたので動かさない。
   // 結果は調べない(止められなくても・確かめられなくても続け、self-update が更新しない理由を出す)
   const VIEWERS_LINE = 'if not "%ATLAS_NO_AUTO_UPDATE%"=="1" if not defined ATLAS_SELF_UPDATED powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\stop-atlas.ps1 -ViewersOnly';
-  it('atlas.bat は cd の直後(ensure-atlas.ps1 の前)に stop-atlas.ps1 -ViewersOnly を 1 行で動かし、結果を調べない。ほかの起動用の bat は動かさない', () => {
-    const lines = codeLines('atlas.bat');
-    expect(lines.slice(0, 6)).toEqual(['@echo off', 'setlocal', 'chcp 65001 >nul', 'cd /d "%~dp0"', VIEWERS_LINE, 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\ensure-atlas.ps1 -KeepOlder']);
-    expect(lines.filter((l) => /stop-atlas/i.test(l))).toEqual([VIEWERS_LINE]);
-    for (const f of LAUNCHERS.filter((f) => f !== 'atlas.bat')) expect(codeLines(f).filter((l) => /stop-atlas/i.test(l)), f).toEqual([]);
+  const VIEWER_BATS = ['atlas.bat', 'open-folder.bat'];
+  it('atlas.bat と open-folder.bat は cd の直後(ensure-atlas.ps1 の前)に stop-atlas.ps1 -ViewersOnly を 1 行で動かし、結果を調べない。ほかの起動用の bat は動かさない', () => {
+    for (const f of VIEWER_BATS) {
+      const lines = codeLines(f);
+      expect(lines.slice(0, 6), f).toEqual(['@echo off', 'setlocal', 'chcp 65001 >nul', 'cd /d "%~dp0"', VIEWERS_LINE, 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\ensure-atlas.ps1 -KeepOlder']);
+      expect(lines.filter((l) => /stop-atlas/i.test(l)), f).toEqual([VIEWERS_LINE]);
+    }
+    for (const f of LAUNCHERS.filter((f) => !VIEWER_BATS.includes(f))) expect(codeLines(f).filter((l) => /stop-atlas/i.test(l)), f).toEqual([]);
   });
 
   const buf = readFileSync(join(ROOT, STOP_PS1));
