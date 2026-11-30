@@ -2,6 +2,7 @@
 //  a. all が vcs を通し、out/vcs-retention.json・sessions.csv の列・vcs-hunks.csv・atlas.sqlite・レポートの埋め込みと詳細ページの節ができる
 //  b. 作業フォルダを移したセッションは照合不可(作業フォルダがこの PC に無い)になり、設定の vcs.pathMap で読み替えると照合できる
 //  c. VCS は読むだけ(照合の前後でリポジトリの状態が変わらない)
+//  d. fixed では前の照合の結果を使い回し(ログに件数)、--vcs-full で全部照合し直しても結果は同じ
 // ログ・パス・本文はすべて架空のもの
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -126,5 +127,36 @@ describe('Phase 17: AI の変更の残存(VCS)', () => {
     expect(r.out).toMatch(/パスの読み替え 1 件/);
     const v = JSON.parse(await readFile(join(OUT, 'vcs-retention.json'), 'utf8')) as VcsRetentionFile;
     expect(v.sessions.find((s) => s.sessionId === S_MOVED)).toMatchObject({ outcome: 'measured', pathMapped: true, counts: { missing: 1 } });
+  });
+
+  it('d. fixed では、比べる日を過ぎたセッションの前の結果を使い回し、--vcs-full で全部照合し直す(結果は同じ)', async () => {
+    // 照合の後に取り込んだ版(セッションの終わりから 7 日以内)
+    execFileSync('git', ['-C', REPO, '-c', 'commit.gpgsign=false', 'commit', '-q', '-am', 'work'], {
+      env: { ...process.env, GIT_AUTHOR_NAME: 'zz', GIT_AUTHOR_EMAIL: 'zz@example.invalid', GIT_COMMITTER_NAME: 'zz', GIT_COMMITTER_EMAIL: 'zz@example.invalid', GIT_AUTHOR_DATE: at(30), GIT_COMMITTER_DATE: at(30) },
+    });
+    const config = join(WORK, 'atlas.fixed.json');
+    await writeFile(config, JSON.stringify({ vcs: { mode: 'fixed' } }));
+    const read = async () => {
+      const v = JSON.parse(await readFile(join(OUT, 'vcs-retention.json'), 'utf8')) as VcsRetentionFile;
+      return JSON.stringify({ summary: v.summary, sessions: v.sessions });
+    };
+    // 前の結果は worktree のものなので、条件が違うとして全部照合する
+    const first = atlas(['vcs', '--out', OUT, '--config', config]);
+    expect(first.status, first.out).toBe(0);
+    expect(first.out).toMatch(/前の結果を使い回し 0 件・照合 2 件/);
+    const v = JSON.parse(await readFile(join(OUT, 'vcs-retention.json'), 'utf8')) as VcsRetentionFile;
+    expect(v).toMatchObject({ mode: 'fixed', lagDays: 7 });
+    expect(v.sessions.find((s) => s.sessionId === S_HERE)).toMatchObject({ outcome: 'measured', counts: { modified: 1 } });
+    expect(existsSync(join(OUT, 'vcs-retention-reuse.json'))).toBe(true);
+    const full = await read();
+    // 2 回目: 照合できたセッションは使い回し、作業フォルダの無いセッションは照合し直す
+    const second = atlas(['vcs', '--out', OUT, '--config', config]);
+    expect(second.status, second.out).toBe(0);
+    expect(second.out).toMatch(/前の結果を使い回し 1 件・照合 1 件/);
+    expect(await read()).toBe(full);
+    const third = atlas(['vcs', '--out', OUT, '--config', config, '--vcs-full']);
+    expect(third.status, third.out).toBe(0);
+    expect(third.out).toMatch(/前の結果を使い回し 0 件・照合 2 件\(--vcs-full で全部照合\)/);
+    expect(await read()).toBe(full);
   });
 });

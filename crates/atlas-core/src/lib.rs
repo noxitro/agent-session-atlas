@@ -36,5 +36,6 @@ pub mod turns;
 pub mod types;
 pub mod vcs;
 pub mod vcs_retention;
+pub mod vcs_reuse;
 pub mod vcs_step;
 pub mod wiki;

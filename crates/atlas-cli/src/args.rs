@@ -136,6 +136,8 @@ pub struct CliOptions {
     pub rebuild: bool,
     /// worktree / committed / fixed
     pub vcs_mode: Option<String>,
+    /// vcs・all: 前の照合の結果を使い回さずに、全部照合し直す
+    pub vcs_full: bool,
     pub skill_draft: Option<SkillDraftOptions>,
     pub help: bool,
 }
@@ -191,6 +193,7 @@ const OPTIONS: &[(&str, Kind)] = &[
     ("snapshot-prune", Kind::Bool),
     ("max-chars", Kind::Str),
     ("vcs-mode", Kind::Str),
+    ("vcs-full", Kind::Bool),
     ("backend", Kind::Str),
     ("limit", Kind::Str),
     ("timeout", Kind::Str),
@@ -622,6 +625,9 @@ pub fn parse_cli(argv: &[String]) -> Result<CliOptions, UsageError> {
             return err(format!("--vcs-mode は worktree / committed / fixed のどれかです: {m}"));
         }
     }
+    if values.b("vcs-full", false) && cmd != "vcs" && cmd != "all" {
+        return err("--vcs-full は vcs と all でだけ使えます");
+    }
     if values.has("config") && !matches!(cmd.as_str(), "extract" | "vcs" | "metrics" | "all" | "serve" | "open" | "tasks") {
         return err("--config は extract・vcs・metrics・all・serve・open・tasks でだけ使えます");
     }
@@ -695,6 +701,7 @@ pub fn parse_cli(argv: &[String]) -> Result<CliOptions, UsageError> {
         pick: values.b("pick", false),
         rebuild: values.b("rebuild", false),
         vcs_mode,
+        vcs_full: values.b("vcs-full", false),
         skill_draft,
         help: values.b("help", false),
     })
@@ -714,6 +721,14 @@ mod tests {
         assert_eq!(o.command, "all");
         assert!(o.open);
         assert_eq!(o.tool_output, ToolOutput::Fail);
+    }
+
+    #[test]
+    fn vcs_full_only_for_vcs_and_all() {
+        assert!(p(&["vcs", "--vcs-full"]).unwrap().vcs_full);
+        assert!(p(&["all", "--vcs-full", "--vcs-mode", "fixed"]).unwrap().vcs_full);
+        assert!(!p(&["vcs"]).unwrap().vcs_full);
+        assert_eq!(p(&["export", "--vcs-full"]).unwrap_err().0, "--vcs-full は vcs と all でだけ使えます");
     }
 
     #[test]

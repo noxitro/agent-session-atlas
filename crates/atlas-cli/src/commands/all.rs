@@ -29,7 +29,7 @@ pub fn run_all_after_snapshot(o: &CliOptions, p: &Paths, log: Log<'_>, t: Instan
     let f = SessionFilter::from_cli(o);
     run_extract(p, o.since.as_deref(), log, o.temp_dirs.as_deref(), o.config.as_deref())?;
     // 照合は集計の補足なので、失敗しても止めない(前の結果は使わないよう消す)
-    if let Err(e) = run_vcs(p, log, o.vcs_mode.as_deref(), o.config.as_deref()) {
+    if let Err(e) = run_vcs(p, log, o.vcs_mode.as_deref(), o.config.as_deref(), o.vcs_full) {
         atlas_core::jsfs::rm_force(&p.vcs_retention)?;
         log(&format!("vcs: 注意 照合できませんでした({e})。レポートの「AI の変更の残存」は出しません"));
     }

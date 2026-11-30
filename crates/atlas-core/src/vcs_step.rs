@@ -15,8 +15,9 @@ use crate::jsdate;
 use crate::jsfs;
 use crate::snapshot::{SNAPSHOT_MANIFEST, UPLOAD_VCS_META};
 use crate::vcs::{EvalMode, Revision, RevisionSource, VcsKind};
+use crate::vcs_reuse::{conditions_key, input_keys, plan_reuse, PreviousStatus, Previous, ReuseRecord, REUSE_VERSION};
 use crate::vcs_retention::{
-    measure_retention, status_of_lines, summarize_retention, tally, top_reason, ComputedOn, Evaluated, HunkRetention, LineCounts, Outcome, Provenance, RepoEvaluated, RepoRetention, RetentionOptions,
+    measure_retention_keeping, status_of_lines, summarize_retention, tally, top_reason, ComputedOn, Evaluated, HunkRetention, LineCounts, Outcome, Provenance, RepoEvaluated, RepoRetention, RetentionOptions,
     RetentionStatus, RetentionSummary, SessionRetention, UnattributableReason, ValueSource, RETENTION_STATUSES,
 };
 use rayon::prelude::*;
@@ -106,6 +107,22 @@ pub struct VcsStepOptions {
     pub path_map: Vec<PathMapping>,
     /// 照合するセッション(無ければスナップショットの全部)
     pub ids: Option<HashSet<String>>,
+    /// 前の照合(この PC で照合するとき、確かに同じ結果になるセッションはその結果を使い回す。vcs_reuse.rs)。None なら全部照合する
+    pub previous: Option<Previous>,
+    /// atlas の版の目印(使い回しの条件に入れる。atlas を更新したら全部照合し直す)
+    pub code: String,
+}
+
+/// 前の照合の使い回しの結果(この PC で照合したときだけ)
+#[derive(Debug, Clone)]
+pub struct ReuseOutcome {
+    /// out/vcs-retention-reuse.json に書くもの(次の照合で使う)
+    pub record: ReuseRecord,
+    pub status: PreviousStatus,
+    /// 前の結果を使い回したセッションの数
+    pub reused: usize,
+    /// 照合したセッションの数(AI の変更があるもの)
+    pub measured: usize,
 }
 
 // --- パスの読み替え ---
@@ -467,7 +484,17 @@ fn is_uploaded(snapshot_dir: &Path) -> anyhow::Result<bool> {
 
 /// スナップショット(out/snapshot)の全セッションを照合する
 pub fn run_vcs_step(snapshot_dir: &Path, opts: &VcsStepOptions) -> anyhow::Result<VcsRetentionFile> {
+    Ok(run_vcs_step_reusing(snapshot_dir, opts)?.0)
+}
+
+/// run_vcs_step と同じだが、この PC で照合したときは、前の照合の使い回しの結果(次の照合のための記録と件数)も返す
+pub fn run_vcs_step_reusing(snapshot_dir: &Path, opts: &VcsStepOptions) -> anyhow::Result<(VcsRetentionFile, Option<ReuseOutcome>)> {
     let uploaded = is_uploaded(snapshot_dir)?;
+    // 照合の時刻は 1 つに決める(結果の generatedAt と、決まった日数が経ったかの判定を同じ時刻にする。使い回しの判定に使う)
+    let now_ms = opts.retention.now_ms.unwrap_or_else(jsdate::now_ms);
+    let retention = RetentionOptions { now_ms: Some(now_ms), ..opts.retention.clone() };
+    let generated_at = jsdate::to_iso(now_ms);
+    let mut reuse: Option<ReuseOutcome> = None;
     let state_dir = snapshot_dir.join("session-state");
     let ids: Vec<String> = if jsfs::exists(&state_dir) { list_session_dirs(&state_dir)? } else { Vec::new() };
     let ids: Vec<String> = ids.into_iter().filter(|id| opts.ids.as_ref().is_none_or(|s| s.contains(id))).collect();
@@ -498,7 +525,15 @@ pub fn run_vcs_step(snapshot_dir: &Path, opts: &VcsStepOptions) -> anyhow::Resul
         let read = ids.par_iter().map(|id| Ok(apply_path_map(read_ai_changes(&state_dir.join(id), id)?, map))).collect::<anyhow::Result<Vec<_>>>()?;
         let mapped: HashSet<String> = read.iter().filter(|r| r.1).map(|r| r.0.session_id.clone()).collect();
         let sets: Vec<AiChangeSet> = read.into_iter().map(|r| r.0).collect();
-        results = measure_retention(&sets, &opts.retention);
+        // 確かに同じ結果になるセッションは前の結果を使い、残りだけ照合する(二重計上の判定は、使い回すものも含めたすべてで行う)
+        let keys = input_keys(&sets, |id| mapped.contains(id));
+        let conditions = conditions_key(&retention, map, &opts.code);
+        let plan = plan_reuse(&sets, &keys, opts.previous.as_ref(), &conditions, &retention, now_ms);
+        let reused = plan.kept.iter().filter(|k| k.is_some()).count();
+        let measured = sets.iter().zip(&plan.kept).filter(|(s, k)| k.is_none() && !s.hunks.is_empty()).count();
+        let record = ReuseRecord { version: REUSE_VERSION, conditions, generated_at: generated_at.clone(), sessions: sets.iter().map(|s| s.session_id.clone()).zip(keys).collect() };
+        reuse = Some(ReuseOutcome { record, status: plan.status, reused, measured });
+        results = measure_retention_keeping(&sets, &retention, plan.kept);
         for r in &mut results {
             r.computed_on = Some(ComputedOn::Local);
             if mapped.contains(&r.session_id) {
@@ -514,9 +549,9 @@ pub fn run_vcs_step(snapshot_dir: &Path, opts: &VcsStepOptions) -> anyhow::Resul
         e.sort_by(|a, b| b.1.cmp(a.1));
         e.first().and_then(|x| EvalMode::parse(x.0))
     });
-    Ok(VcsRetentionFile {
+    let file = VcsRetentionFile {
         schema_version: VCS_RETENTION_SCHEMA_VERSION,
-        generated_at: jsdate::to_iso(opts.retention.now_ms.unwrap_or_else(jsdate::now_ms)),
+        generated_at,
         computed_on: if uploaded { ComputedOn::Sender } else { ComputedOn::Local },
         mode: sender_mode.unwrap_or(mode),
         similarity,
@@ -527,7 +562,8 @@ pub fn run_vcs_step(snapshot_dir: &Path, opts: &VcsStepOptions) -> anyhow::Resul
         sessions: results,
         labels: None,
         note: None,
-    })
+    };
+    Ok((file, reuse))
 }
 
 /// アップロードでセッションのフォルダに添える中身(送った側の PC の結果)

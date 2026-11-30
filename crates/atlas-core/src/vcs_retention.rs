@@ -124,6 +124,31 @@ impl UnattributableReason {
         UNATTRIBUTABLE_REASONS.into_iter().find(|k| k.as_str() == s)
     }
 
+    /// 照合し直しても変わらない理由か(前の照合の結果を使い回してよいか。vcs_reuse.rs)。
+    /// 照合の条件・セッションの AI の変更・ほかのセッションとの重なりの判定が同じで、比べる版が決まっている(fixed で比べる日時を過ぎた)ときに、
+    /// 同じ答えになるものだけを true にする。ディスクや VCS の状態・時刻しだいで後から変わりうるものは false(使い回さずに照合し直す)。
+    /// 理由を足したら、ここでどちらかを決める(match で漏れなく決めさせる)
+    pub fn is_settled(self) -> bool {
+        match self {
+            // ほかのセッションとの重なりは、重なりの判定(claim_digests)が同じなら同じ
+            UnattributableReason::ConcurrentSession | UnattributableReason::LaterSession => true,
+            // 比べる版が開始時の基準と同じ。どちらも決まった版なので、版が同じなら同じ
+            UnattributableReason::NoCommits => true,
+            // 作業フォルダやリポジトリが後から置かれる・移される(RepoNotFound・NoVcs・OutsideRepo)、
+            // 履歴を取り込むと版が決まる(BaselineMissing・AfterMissing)、VCS やファイルが読めるようになる(ReadError)、
+            // 日数が経つ(TooRecent)。NotMeasured・Unknown はこの PC の照合では付かないが、付いていれば照合し直す
+            UnattributableReason::RepoNotFound
+            | UnattributableReason::NoVcs
+            | UnattributableReason::BaselineMissing
+            | UnattributableReason::OutsideRepo
+            | UnattributableReason::ReadError
+            | UnattributableReason::NotMeasured
+            | UnattributableReason::TooRecent
+            | UnattributableReason::AfterMissing
+            | UnattributableReason::Unknown => false,
+        }
+    }
+
     /// UNATTRIBUTABLE_REASON_LABEL
     pub fn label(self) -> &'static str {
         match self {
@@ -592,7 +617,7 @@ impl Default for RetentionOptions {
 
 /// 同時に照合するセッションの数の既定(git の起動を待つ時間が大半なので、TS 版の 4 より多くする)
 pub const SESSION_CONCURRENCY: usize = 16;
-const DAY_MS: i64 = 24 * 3600 * 1000;
+pub(crate) const DAY_MS: i64 = 24 * 3600 * 1000;
 
 /// JS の文字列の UTF-16 の単位(片割れは私用領域の文字から戻す)
 fn units(s: &str) -> Vec<u16> {
@@ -680,7 +705,7 @@ struct Owner {
     end_ms: Option<i64>,
 }
 
-fn to_ms(s: Option<&str>) -> Option<i64> {
+pub(crate) fn to_ms(s: Option<&str>) -> Option<i64> {
     s.filter(|s| !s.is_empty()).and_then(jsdate::parse_ms)
 }
 
@@ -737,6 +762,33 @@ fn line_claim(index: &LineIndex, owners: &[Owner], me: usize, file_key: &str, li
         return Claim::LaterSession;
     }
     Claim::Mine
+}
+
+/// セッションごとの、ほかのセッションとの重なりの判定の要約(sets の順)。セッションのまとまりの行ごとに line_claim を並べたもの。
+/// 照合でほかのセッションに左右されるのは line_claim の答えだけ(build_index の索引は line_claim でしか引かない)なので、
+/// これが前の照合と同じなら、ほかのセッションが増えたり変わったりしても、そのセッションの結果は変わらない(vcs_reuse.rs)
+pub fn claim_digests(sets: &[AiChangeSet]) -> Vec<String> {
+    use sha2::{Digest, Sha256};
+    let (index, owners) = build_index(sets);
+    sets.iter()
+        .enumerate()
+        .map(|(me, set)| {
+            let mut h = Sha256::new();
+            for hunk in &set.hunks {
+                let fk = file_path_key(&hunk.path);
+                h.update(hunk.id.to_le_bytes());
+                for line in &hunk.lines {
+                    h.update([match line_claim(&index, &owners, me, &fk, line) {
+                        Claim::Mine => b'm',
+                        Claim::ConcurrentSession => b'c',
+                        Claim::LaterSession => b'l',
+                    }]);
+                }
+                h.update(b"\n");
+            }
+            hex::encode(h.finalize())
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1245,6 +1297,14 @@ fn measure_one(sh: &Shared<'_>, me: usize) -> SessionRetention {
 /// セッションごとに、AI の変更が照合した時点のファイルに残っているかを調べる。
 /// sets には、二重計上の判定のため、照合の対象になりうるセッションをまとめて渡す。結果は sets の順
 pub fn measure_retention(sets: &[AiChangeSet], opts: &RetentionOptions) -> Vec<SessionRetention> {
+    measure_retention_keeping(sets, opts, vec![None; sets.len()])
+}
+
+/// measure_retention と同じだが、kept に結果のあるセッションは照合せず、その結果をそのまま返す(前の照合の結果の使い回し。vcs_reuse.rs)。
+/// 二重計上の判定の索引は、使い回すセッションも含めた sets のすべてで作る(照合し直すセッションの結果が、使い回すセッションの行に左右されるため)。
+/// kept は sets と同じ長さ・同じ順
+pub fn measure_retention_keeping(sets: &[AiChangeSet], opts: &RetentionOptions, kept: Vec<Option<SessionRetention>>) -> Vec<SessionRetention> {
+    assert_eq!(kept.len(), sets.len(), "kept は sets と同じ長さ");
     let now_ms = opts.now_ms.unwrap_or_else(jsdate::now_ms);
     let now = jsdate::to_iso(now_ms);
     let (index, owners) = build_index(sets);
@@ -1258,18 +1318,17 @@ pub fn measure_retention(sets: &[AiChangeSet], opts: &RetentionOptions) -> Vec<S
         now,
     };
     // 決まった数だけ同時に進める(VCS の呼び出しを待つ時間が大半なので、スレッドで並べる。結果は sets の順)
-    let workers = opts.concurrency.max(1).min(sets.len().max(1));
+    let todo: Vec<usize> = kept.iter().enumerate().filter(|(_, k)| k.is_none()).map(|(i, _)| i).collect();
+    let workers = opts.concurrency.max(1).min(todo.len().max(1));
     let next = AtomicUsize::new(0);
-    let out: Vec<Mutex<Option<SessionRetention>>> = (0..sets.len()).map(|_| Mutex::new(None)).collect();
+    let out: Vec<Mutex<Option<SessionRetention>>> = kept.into_iter().map(Mutex::new).collect();
     std::thread::scope(|s| {
         for _ in 0..workers {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                if i >= sets.len() {
-                    break;
+            s.spawn(|| {
+                while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let r = measure_one(&sh, i);
+                    *out[i].lock().expect("結果") = Some(r);
                 }
-                let r = measure_one(&sh, i);
-                *out[i].lock().expect("結果") = Some(r);
             });
         }
     });
