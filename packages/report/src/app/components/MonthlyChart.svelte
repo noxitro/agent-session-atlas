@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import Explain from './Explain.svelte';
   import type { Bucket } from '../../lib/aggregate.ts';
   import { compact, dec, int, month, percent } from '../../lib/format.ts';
   import { niceTicks } from '../../lib/scale.ts';
@@ -111,14 +112,17 @@
 </script>
 
 <section class="section" id="monthly" aria-labelledby="monthly-h">
-  <div class="section-head">
+  <div class="section-head explained">
     <h2 id="monthly-h">月別推移</h2>
     <div class="seg" role="group" aria-label="表示する値">
       {#each metrics as x}
         <button type="button" aria-pressed={metric === x.key} onclick={() => (metric = x.key)}>{x.label}</button>
       {/each}
     </div>
-    <p>月はセッションの開始日時を UTC で区切っています(一覧の日時は手元の時刻なので、月末・月初のセッションは隣の月に入ることがあります)。</p>
+    <p>月はセッションの開始日時(UTC)で区切っています。</p>
+    <Explain of="月別推移" testid="monthly-explain">
+      <p>一覧の日時は手元の時刻なので、月末・月初のセッションは隣の月に入ることがあります。記録のあるセッションだけの合計の値は、記録が始まる前の月は実際より少なく見えます(月ごとの記録率は表を参照)。</p>
+    </Explain>
   </div>
 
   {#if data.length === 0}
@@ -178,7 +182,7 @@
     {/if}
     <!-- 途中の月・記録のあるセッションだけの合計は、読み違いを防ぐため畳まずに見せる -->
     {#if partialMonth || m.partial}
-      <p class="note">{#if partialMonth}{month(partialMonth.key)} は {partialMonth.day} 日までの途中の値です。{/if}{#if m.partial}{m.label}は記録のあるセッションだけの合計で、記録が始まる前の月は実際より少なく見えます(月ごとの記録率は表を参照)。{/if}</p>
+      <p class="note">{#if partialMonth}{month(partialMonth.key)} は {partialMonth.day} 日までの途中の値です。{/if}{#if m.partial}{m.label}は記録のあるセッションだけの合計で、少なく出る月があります。{/if}</p>
     {/if}
     <details class="tableview">
       <summary class="disc"><Icon name="chevron" />表で見る</summary>

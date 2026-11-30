@@ -93,13 +93,15 @@ describe('llm-wiki のページごとの表', () => {
     expect(caption).toContain(`読んだセッションの多い順(上位 ${SAMPLE_WIKI_PAGES.length} / 全 ${SAMPLE_WIKI_PAGES.length} ページ)。wiki を参照したセッション ${referenced} 件`);
     expect(caption).not.toContain('分母');
     // 注: 名前の短くし方・引用は見ていない・LLM の見立て・出さない列の理由・1 つの点数にしない
-    expect(await box().getByTestId('insights-wiki-pages-names').innerText()).toContain('ページは wiki/topics/ からの相対、.md を省いて出しています');
-    expect(await box().getByTestId('insights-wiki-pages-why').innerText()).toContain('回答の中で引用したかは見ていません');
-    expect(await box().getByTestId('insights-wiki-pages-llm').innerText()).toContain('役立ったかは LLM の見立てで、判定役は読んだページの名前と、ログにあれば抜粋を見たうえで答えています。測った値ではありません');
-    expect(await box().getByTestId('insights-wiki-pages-no-share').innerText()).toBe(`参照率の列は出していません。wiki を参照したセッションが ${referenced} 件で、${THRESHOLDS.MIN_SESSIONS} セッションに届きません。`);
+    // 名前の短くし方・定義は箱の中の「読み方」に(閉じた中身は textContent で読む)
+    expect(await box().getByTestId('insights-wiki-pages-names').textContent()).toContain('ページは wiki/topics/ からの相対、.md を省いて出しています');
+    expect(await box().getByTestId('insights-wiki-pages-why').textContent()).toContain('回答の中で引用したかは見ていません');
+    expect(await box().getByTestId('insights-wiki-pages-llm').textContent()).toContain('役立ったかは LLM の見立てで、判定役は読んだページの名前と、ログにあれば抜粋を見たうえで答えています。測った値ではありません');
+    expect(await box().getByTestId('insights-wiki-pages-no-share').innerText()).toBe(`参照率の列は件数不足で出していません(wiki を参照したセッション ${referenced} 件。下限 ${THRESHOLDS.MIN_SESSIONS})。`);
     expect(await box().getByTestId('insights-wiki-pages-no-helpful').innerText()).toContain(`役立った + 役立たなかったが ${THRESHOLDS.MIN_SESSIONS} セッションに届くページがありません`);
     expect(await box().innerText()).not.toContain('— は分母が');
-    expect(await box().innerText()).toContain('参照率(ログ)と役立った率(LLM の見立て)は別の数で、1 つの点数にはまとめていません');
+    // 定義と「1 つの点数にしない」は箱の中の「読み方」に(閉じた中身は innerText に入らない)
+    expect(await box().getByTestId('insights-wiki-pages-explain').textContent()).toContain('参照率(ログ)と役立った率(LLM の見立て)は別の数で、1 つの点数にはまとめていません');
   });
 
   it('b. 絞り込みに従う: ページを読んだセッションを外すと表が消え、理由を出す', async () => {

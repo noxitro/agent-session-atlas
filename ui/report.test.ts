@@ -537,7 +537,10 @@ describe('画面の操作', () => {
       await expect.poll(tabNow).toBe('overview');
       await expect.poll(focused).toBe('toc-tab-overview');
       expect(await page.evaluate<boolean>(`!!document.activeElement.closest('.rail .toc-tabs') && document.activeElement.checkVisibility()`)).toBe(true);
+      // 目次のタブのリンクに焦点があるまま幅が変わると、目次は広い幅の木に描き直される。焦点は描き直した今のタブのリンクへ(body に落ちない)
+      // (幅の切り替えは描画の段で遅れて届くので、広い幅の木の行のリンクに移るまで待つ。狭い幅のリンクも同じ data-testid)
       await page.setViewportSize({ width: 1440, height: 900 });
+      await expect.poll(() => page.evaluate<string | null>(`document.activeElement.closest('.toc-row') && document.activeElement.checkVisibility() ? document.activeElement.getAttribute('data-testid') : null`)).toBe('toc-tab-overview');
 
       // 「本文へ移動」(#main。どのタブにも入っていない行き先)は URL のタブを消さない。焦点は本文へ。再読み込みしても同じタブ
       await page.goto('about:blank');

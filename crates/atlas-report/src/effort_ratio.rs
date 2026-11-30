@@ -19,6 +19,16 @@ fn ratio_num(r: f64) -> String {
     dec_n(if r >= 10.0 { js::round(r) } else { js::round(r * 10.0) / 10.0 })
 }
 
+/// 申告どうしの比の書き方: 「3 倍」「5.5 倍」(丸めは ratio_text と同じ。LLM の推定の比ではないので「約」を付けない)。0.1 未満は「0.1 倍未満」。None は「—」
+/// (lib/effort-ratio.ts の plainRatioText と同じ。parity の format-ratio で確かめる)
+pub fn plain_ratio_text(r: Option<f64>) -> String {
+    match r {
+        None => "—".into(),
+        Some(r) if r < RATIO_FLOOR => format!("0.1{NB}倍未満"),
+        Some(r) => format!("{}{NB}倍", ratio_num(r)),
+    }
+}
+
 /// 「約 20 倍」「約 5.5 倍」の形(推定の比なので「約」を付ける)。0.1 未満は「0.1 倍未満」。None は「—」
 pub fn ratio_text(r: Option<f64>) -> String {
     match r {

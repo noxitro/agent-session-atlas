@@ -503,6 +503,20 @@ details.explain.inline > summary {
   vertical-align: 1px;
   white-space: nowrap;
 }
+/* 申告(作業者が管理ツールに入れた時間)の札: 記録とも推定とも違う区分。枠は薄墨の実線(系列の色を使わない) */
+.dec-tag {
+  display: inline-block;
+  padding: 0 5px;
+  margin-left: 6px;
+  border: 1px solid var(--ink-2);
+  border-radius: var(--r-tag);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink-2);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
 /* 凡例の見本(色の印 + 言葉。色だけで区別させない) */
 .swatch {
   display: inline-block;
@@ -528,10 +542,19 @@ details.explain.inline > summary {
     background: Canvas;
     border: 1px dashed CanvasText;
   }
+  .swatch.dec {
+    background: Canvas;
+    border: 2px solid CanvasText;
+  }
 }
 .swatch.est {
   background: var(--est-wash);
   border: 1px solid var(--s2);
+}
+/* 申告: 塗らずに薄墨の 2px の実線の枠(記録 = 塗り、推定 = 淡い塗りと橙の線、欠測 = 灰の斜線のどれとも違う) */
+.swatch.dec {
+  background: var(--surface);
+  border: 2px solid var(--ink-2);
 }
 /* 但し書きの札(中立の地。注意のものだけ印を付ける) */
 .chip {

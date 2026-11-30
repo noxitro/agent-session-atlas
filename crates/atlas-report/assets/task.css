@@ -20,6 +20,21 @@
 .strip .t .ph{color:var(--ink)}
 .strip .t .tag{padding:0 6px;font-size:.6875rem}
 .strip .t .low{color:var(--ink-3);font-weight:400}
+/* このタスクで起きたこと: 流れの先頭の 2〜3 行(面 1 枚。見出しは小さく) */
+.story{margin:0 0 var(--gap-grid);padding:10px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-card);font-size:.8125rem}
+.story h3{margin:0 0 4px;font-size:.8125rem;font-weight:600;color:var(--ink)}
+.story p{margin:2px 0 0;color:var(--ink-2);overflow-wrap:anywhere}
+.flow-no{font-size:.75rem;font-weight:600;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.flow-judge{margin:4px 0 0;font-size:.8125rem;color:var(--ink-2);overflow-wrap:anywhere}
+/* 詰まり・直しの詳細(畳む。開いた中に依頼ごとの 1 行) */
+.flow-more{margin:8px 0 0;font-size:.8125rem}
+.flow-more>summary{display:inline-flex;align-items:center;min-height:24px;cursor:pointer;color:var(--accent)}
+.flow-why{margin:4px 0 0;color:var(--ink-2);overflow-wrap:anywhere}
+.flow-turns{margin:4px 0 0;padding-left:1.2em}
+.flow-turns li{margin-top:4px;overflow-wrap:anywhere}
+.flow-turns .n{font-variant-numeric:tabular-nums;color:var(--ink-3);margin-right:6px}
+.flow-turns .ph{color:var(--ink);margin-right:6px}
+.flow-turns .what,.flow-turns .llm{display:block;color:var(--ink-2)}
 /* 詰まりのあった依頼は枠を注意の色にする(札の印と言葉もある) */
 .strip .t.stuck{border-color:var(--warn)}
 .ledger .zero{color:var(--ink-3)}

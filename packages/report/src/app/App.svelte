@@ -334,8 +334,12 @@
     document.addEventListener('focusin', onFocus);
     return () => document.removeEventListener('focusin', onFocus);
   });
+  // 幅が変わったとき(wide。matchMedia の change は描画の段で遅れて届く)も同じ: 目次は広い幅の木と狭い幅の行で別の要素なので、
+  // 描き直すと焦点のあったタブのリンクが消えて body に落ちる。タブを替えた直後に幅の切り替えが届くと、ここで移した焦点も消えるため、
+  // 描き直した後の今のタブのリンクへ移し直す
   $effect(() => {
     void tab;
+    void wide;
     untrack(() => {
       const inHidden = (el: Element | null): boolean => !!el?.isConnected && !!el.closest('[data-tab-panel]')?.hasAttribute('hidden');
       const now = document.activeElement;

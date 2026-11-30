@@ -43,6 +43,16 @@ export function activeTotal(ms: number | null | undefined, missing = '—'): str
   return duration(ms, missing);
 }
 
+/** 表のセルの「—」の下に添える理由(どの表でも同じ短い言葉): 下限に届かない */
+export const FEW_CELL = '件数不足';
+/**
+ * 割合のセルの「—」の理由。分母が 0 なら zero(既定は「記録なし」。判定の割合なら「判定なし」)、0 より多ければ下限に届かない「件数不足」。
+ * 割合を出したセルには付けない(分母はセルの「a / b」か、列の見出しの説明に)
+ */
+export function missingCellWhy(denominator: number, zero = '記録なし'): string {
+  return denominator === 0 ? zero : FEW_CELL;
+}
+
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 /** ISO 文字列をローカル時刻の YYYY-MM-DD HH:mm に */

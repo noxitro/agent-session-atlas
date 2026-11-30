@@ -26,6 +26,7 @@
 use super::extras::{task_extras, SessionExtra, TaskFriction, TaskVerdicts, VERDICT_RATE_MIN_TURNS};
 use super::hours::{work_overlap_ms, WorkHours};
 use super::links::LinkSource;
+use super::reported::{ReportedSummary, TaskReported};
 pub use super::state::DoneAtSource;
 use crate::aggregate::is_low_confidence;
 use crate::retention::{kept_summary, KeptSummary, RetentionItem, RETENTION_MIN_SESSIONS};
@@ -63,6 +64,9 @@ pub struct TaskInfo {
     pub missing: bool,
     /// 送った人が数えた開始(紐づいたセッションのうち最も早い開始)。手元のセッションの開始と早い方を使う
     pub start_hint: Option<String>,
+    /// 実稼働時間(申告)と推定人手工数(申告)。時間。管理ツールの XML の値(reported.rs)
+    pub actual_hours: Option<f64>,
+    pub estimate_hours: Option<f64>,
 }
 
 impl TaskInfo {
@@ -259,6 +263,8 @@ pub struct TaskRow {
     pub page: String,
     /// 比・費用の目安・AI の変更の残存(タスクのタブの表と詳細ページの要約)
     pub effect: TaskEffect,
+    /// 申告の時間(管理ツールの XML の実稼働時間・推定人手工数)と、申告どうしの比・浮いた時間。記録や LLM の推定とは混ぜない
+    pub reported: TaskReported,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -320,6 +326,8 @@ pub struct TaskSummary {
     pub effect_min: usize,
     /// タスク 1 件の残存の割合を出す、照合できたセッションの数の下限(retention::RETENTION_MIN_SESSIONS)
     pub retention_min: i64,
+    /// 申告の時間の合計と、申告どうしの比(セッションが紐づいたタスクだけ。合計の比の下限は RATIO_MIN_TASKS)
+    pub reported: ReportedSummary,
 }
 
 /// セッションの値をタスクに分ける割合(数えるタスクの数 k なら 1/k)
@@ -369,7 +377,7 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
     // セッションごとの、数えるタスク
     let counted: HashMap<&str, Vec<&str>> = per_session.iter().map(|(sid, ids)| (*sid, counted_tasks(ids.iter().copied(), &by_id, facts.get(*sid).and_then(|f| f.start_ms)))).collect();
     let mut rows = Vec::with_capacity(tasks.len());
-    let mut sum = TaskSummary { ratio_min: RATIO_MIN_TASKS, verdict_min: VERDICT_RATE_MIN_TURNS, effect_min: TASK_EFFECT_MIN_SESSIONS, retention_min: RETENTION_MIN_SESSIONS, ..Default::default() };
+    let mut sum = TaskSummary { ratio_min: RATIO_MIN_TASKS, verdict_min: VERDICT_RATE_MIN_TURNS, effect_min: TASK_EFFECT_MIN_SESSIONS, retention_min: RETENTION_MIN_SESSIONS, reported: ReportedSummary::new(RATIO_MIN_TASKS), ..Default::default() };
     let pages = super::page::page_names(tasks.iter().map(|t| t.id.as_str()));
     for (t, page) in tasks.iter().zip(pages) {
         let linked = by_task.get(t.id.as_str()).map(Vec::as_slice).unwrap_or(&[]);
@@ -403,6 +411,7 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
             verdicts: None,
             page,
             effect: TaskEffect::default(),
+            reported: TaskReported::of(t.estimate_hours, t.actual_hours),
         };
         // 人数・主なモデル・摩擦・依頼ごとの判定は、紐づいたセッションすべてを 1 つずつ数える(等分しない。セッションの数と同じ数え方)
         let ex = task_extras(linked.iter().map(|(sid, _)| facts.get(*sid).map_or(&empty.extra, |f| &f.extra)));
@@ -422,6 +431,8 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
         let mut start: Option<i64> = t.start_hint.as_deref().and_then(atlas_core::jsdate::parse_ms).filter(|s| before_done(*s));
         // このタスクに数えるセッション(比・費用・残存の母集団)
         let mut mine_facts: Vec<&SessionFacts> = Vec::new();
+        // 申告と並べる LLM の推定: このタスクに数えるセッションがすべて判定済みで、確信度の低い推定が無いときだけ(数えるセッションの推定の合計 = human_hours)
+        let mut counted_all_judged = true;
         for (sid, src) in linked {
             let f = facts.get(*sid).unwrap_or(&empty);
             let mine = counted.get(sid).map(Vec::as_slice).unwrap_or(&[]);
@@ -434,6 +445,9 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
             }
             if counts_here {
                 mine_facts.push(f);
+                if f.human.is_none_or(|(_, conf)| is_low_confidence(conf)) {
+                    counted_all_judged = false;
+                }
                 // 費用の目安: AIU を等分で足す(lib/cost.ts の costTally と同じ掛け方: AIU × 1/k)
                 let c = &mut row.effect.cost;
                 c.sessions += 1;
@@ -482,6 +496,10 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
         if !linked.is_empty() {
             sum.tasks += 1;
             sum.ai_active_ms_all += row.ai_active_ms;
+            // 申告の推定人手工数と並べる LLM の推定は、このタスクに数えるセッション(完了の後に始まったものなどを除く)が 1 件以上あり、
+            // そのすべてが判定済みで確信度の低い推定が無いタスクだけ(推定の一部だけ・数えるセッションの無い 0 時間と並べない)
+            let llm = (!mine_facts.is_empty() && counted_all_judged).then_some(row.human_hours);
+            sum.reported.add(t.done, &row.reported, llm);
             if t.done {
                 sum.done_tasks += 1;
                 sum.done_sources.add(row.done_at_source);
@@ -525,6 +543,7 @@ pub fn compute_task_metrics(tasks: &[TaskInfo], links: &[(String, String, LinkSo
         rows.push(row);
     }
     sum.shared_sessions = counted.values().filter(|c| c.len() > 1).count();
+    sum.reported.finish();
     (rows, sum)
 }
 
@@ -591,7 +610,7 @@ mod tests {
     }
 
     fn info(id: &str, done_at: Option<&str>) -> TaskInfo {
-        TaskInfo { id: id.into(), name: format!("{id} の名前"), status: if done_at.is_some() { "Done" } else { "Open" }.into(), done: done_at.is_some(), done_at: done_at.map(str::to_string), done_observed: done_at.is_some(), done_at_source: done_at.map(|_| DoneAtSource::Observed), done_date: None, missing: false, start_hint: None }
+        TaskInfo { id: id.into(), name: format!("{id} の名前"), status: if done_at.is_some() { "Done" } else { "Open" }.into(), done: done_at.is_some(), done_at: done_at.map(str::to_string), done_observed: done_at.is_some(), done_at_source: done_at.map(|_| DoneAtSource::Observed), done_date: None, missing: false, start_hint: None, actual_hours: None, estimate_hours: None }
     }
 
     /// 日付だけの完了日: その日の夜(稼働時間帯の後)に始めたセッションも数え(完了の後に始まったとしない)、工数は稼働時間帯の終わりまで
@@ -680,6 +699,79 @@ mod tests {
             assert_eq!((rows[0].work_ms, rows[0].done_at.as_deref(), rows[0].done_date.as_deref()), (Some(8.0 * 3_600_000.0), Some("2026-11-23T18:00:00.000Z"), Some("2026-11-23")));
             assert!(!started_after_done(&t, parse_ms("2026-11-23T23:00:00Z")));
             assert!(started_after_done(&t, parse_ms("2026-11-24T00:00:01Z")));
+        });
+    }
+
+    /// 申告の時間: タスクごとに申告どうしの比と浮いた時間。合計は、セッションが紐づいた完了タスクで 2 つの申告がそろったものだけで、
+    /// 下限(RATIO_MIN_TASKS)に届かなければ比は出さない。LLM の推定と並べるのは、紐づいたセッションがすべて判定済みで確度の低いものが無いタスクだけ
+    #[test]
+    fn reported_hours_per_task_and_summary() {
+        with_zone(&TimeZone::fixed(Offset::constant(9)), || {
+            let n = RATIO_MIN_TASKS;
+            let mut tasks = Vec::new();
+            let mut f = HashMap::new();
+            let mut links = Vec::new();
+            for i in 0..n {
+                tasks.push(TaskInfo { estimate_hours: Some(6.0), actual_hours: Some(2.0), ..info(&format!("R{i}"), Some("2026-11-24T12:00:00+09:00")) });
+                f.insert(format!("r{i}"), facts("2026-11-23T10:00:00+09:00", 1.0, Some((4.0, Some(0.9)))));
+                links.push(link(&format!("r{i}"), &format!("R{i}"), LinkSource::Machine));
+            }
+            // 片方だけ・未完了・セッションの紐づいていないタスクは合計に入れない。判定の無いセッションのタスクは LLM の推定と並べない
+            tasks.push(TaskInfo { estimate_hours: Some(5.0), ..info("ONE", Some("2026-11-24T12:00:00+09:00")) });
+            tasks.push(TaskInfo { estimate_hours: Some(8.0), actual_hours: Some(1.0), ..info("OPEN", None) });
+            tasks.push(TaskInfo { estimate_hours: Some(8.0), actual_hours: Some(1.0), ..info("ALONE", Some("2026-11-24T12:00:00+09:00")) });
+            tasks.push(TaskInfo { estimate_hours: Some(3.0), actual_hours: Some(1.0), ..info("NOJ", Some("2026-11-24T12:00:00+09:00")) });
+            f.insert("one".into(), facts("2026-11-23T10:00:00+09:00", 1.0, Some((4.0, Some(0.9)))));
+            f.insert("open".into(), facts("2026-11-23T10:00:00+09:00", 1.0, Some((4.0, Some(0.9)))));
+            f.insert("noj".into(), facts("2026-11-23T10:00:00+09:00", 1.0, None));
+            links.extend([link("one", "ONE", LinkSource::Machine), link("open", "OPEN", LinkSource::Machine), link("noj", "NOJ", LinkSource::Machine)]);
+            let (rows, sum) = compute_task_metrics(&tasks, &links, &f, &WorkHours::default());
+            let r0 = &rows[0].reported;
+            assert_eq!((r0.estimate_hours, r0.actual_hours, r0.ratio, r0.saved_hours), (Some(6.0), Some(2.0), Some(3.0), Some(4.0)));
+            let one = rows.iter().find(|r| r.id == "ONE").unwrap();
+            assert_eq!((one.reported.ratio, one.reported.saved_hours), (None, None));
+            let s = &sum.reported;
+            assert_eq!((s.with_estimate, s.with_actual), (n + 3, n + 2));
+            assert_eq!((s.tasks, s.estimate_hours, s.actual_hours, s.saved_hours), (n + 1, 6.0 * n as f64 + 3.0, 2.0 * n as f64 + 1.0, 4.0 * n as f64 + 2.0));
+            assert_eq!((s.ratio, s.ratio_why, s.min), (Some((6.0 * n as f64 + 3.0) / (2.0 * n as f64 + 1.0)), None, n));
+            // 申告と LLM の推定を並べるのは、R0〜 と ONE(判定済み)。NOJ は判定が無い
+            assert_eq!((s.pair_tasks, s.pair_reported_hours, s.pair_llm_hours), (n + 1, 6.0 * n as f64 + 5.0, 4.0 * n as f64 + 4.0));
+            // 下限に届かなければ合計の比は出さない(合計の時間は出す)
+            let (_, few) = compute_task_metrics(&tasks[..1], &links[..1], &f, &WorkHours::default());
+            if n > 1 {
+                assert_eq!((few.reported.tasks, few.reported.ratio, few.reported.ratio_why), (1, None, Some(crate::tasks::reported::ReportedWhy::Few)));
+            }
+            let j = serde_json::to_value(&sum).unwrap();
+            assert_eq!(j["reported"]["min"], n);
+            assert_eq!(serde_json::to_value(&rows[0]).unwrap()["reported"]["savedHours"], 4.0);
+        });
+    }
+
+    /// 申告と並べる LLM の推定は、このタスクに数えるセッションだけで決める: 完了の後に始まったセッションだけのタスクは並べない(0 時間と並べない)。
+    /// 完了の前後にまたがるタスクは、完了の前のセッション(数えるもの)がすべて判定済みなら、その推定と並べる(後のセッションの判定の有無は見ない)
+    #[test]
+    fn reported_pair_uses_counted_sessions_only() {
+        with_zone(&TimeZone::fixed(Offset::constant(9)), || {
+            let done = Some("2026-11-24T12:00:00+09:00");
+            let tasks = vec![TaskInfo { estimate_hours: Some(5.0), ..info("AFTER", done) }, TaskInfo { estimate_hours: Some(6.0), ..info("SPAN", done) }, TaskInfo { estimate_hours: Some(7.0), ..info("PART", done) }];
+            let mut f = HashMap::new();
+            f.insert("late".to_string(), facts("2026-11-25T10:00:00+09:00", 1.0, Some((9.0, Some(0.9)))));
+            f.insert("early".to_string(), facts("2026-11-23T10:00:00+09:00", 1.0, Some((4.0, Some(0.9)))));
+            f.insert("late_unjudged".to_string(), facts("2026-11-25T10:00:00+09:00", 1.0, None));
+            f.insert("early_unjudged".to_string(), facts("2026-11-23T11:00:00+09:00", 1.0, None));
+            let links = vec![
+                link("late", "AFTER", LinkSource::Manual),
+                link("early", "SPAN", LinkSource::Machine),
+                link("late_unjudged", "SPAN", LinkSource::Manual),
+                link("early", "PART", LinkSource::Machine),
+                link("early_unjudged", "PART", LinkSource::Machine),
+            ];
+            let (rows, sum) = compute_task_metrics(&tasks, &links, &f, &WorkHours::default());
+            assert_eq!(rows[0].excluded, Some(Excluded::AfterDone));
+            // SPAN だけが組に入る(推定は early の半分: early は SPAN と PART の 2 つに数える)
+            let s = &sum.reported;
+            assert_eq!((s.pair_tasks, s.pair_reported_hours, s.pair_llm_hours), (1, 6.0, rows[1].human_hours));
+            assert_eq!(rows[1].human_hours, 2.0);
         });
     }
 

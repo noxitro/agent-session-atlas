@@ -54,6 +54,9 @@ pub struct XmlSpec {
     pub status: Field,
     /// 完了日時の項目(設定に無ければ None)
     pub done_at: Option<Field>,
+    /// 実稼働時間(申告)・推定人手工数(申告)の項目(設定に無ければ None)
+    pub actual_hours: Option<Field>,
+    pub estimate_hours: Option<Field>,
 }
 
 impl XmlSpec {
@@ -64,6 +67,8 @@ impl XmlSpec {
             name: Field::parse(&s.name),
             status: Field::parse(&s.status),
             done_at: s.done_at.as_deref().map(Field::parse),
+            actual_hours: s.actual_hours.as_deref().map(Field::parse),
+            estimate_hours: s.estimate_hours.as_deref().map(Field::parse),
         }
     }
 }
@@ -76,6 +81,9 @@ pub struct XmlTask {
     pub status: String,
     /// 完了日時の文字(設定に doneAt があり、値が空でないときだけ。読めるかは見ていない)
     pub done_at: Option<String>,
+    /// 実稼働時間(申告)・推定人手工数(申告)の文字(設定に項目があり、値が空でないときだけ。読むのは state.rs(reported::parse_hours))
+    pub actual_hours: Option<String>,
+    pub estimate_hours: Option<String>,
 }
 
 /// 読んだ結果
@@ -172,8 +180,12 @@ pub fn parse_tasks_xml(text: &str, spec: &XmlSpec) -> Result<XmlRead, String> {
         let (status, cut_status) = clean(&field_value(node, &spec.status).unwrap_or_default(), STATUS_MAX);
         out.truncated += [cut_id, cut_name, cut_status].iter().filter(|x| **x).count();
         // 完了日時は状態と同じ長さで切る(日時ならそれより短い。切れた値は、日時として読めない値になる)
-        let done_at = spec.done_at.as_ref().and_then(|f| field_value(node, f)).map(|v| clean(&v, STATUS_MAX).0).filter(|v| !v.is_empty());
-        out.tasks.push(XmlTask { id, name, status, done_at });
+        let opt = |f: &Option<Field>| f.as_ref().and_then(|f| field_value(node, f)).map(|v| clean(&v, STATUS_MAX).0).filter(|v| !v.is_empty());
+        let done_at = opt(&spec.done_at);
+        // 申告の時間も同じ長さで切る(時間の書き方ならそれより短い。切れた値は読めない値になる)
+        let actual_hours = opt(&spec.actual_hours);
+        let estimate_hours = opt(&spec.estimate_hours);
+        out.tasks.push(XmlTask { id, name, status, done_at, actual_hours, estimate_hours });
     }
     Ok(out)
 }
@@ -215,7 +227,7 @@ mod tests {
     use super::*;
 
     fn spec(item: &str, id: &str, name: &str, status: &str) -> XmlSpec {
-        XmlSpec { item: item.to_lowercase(), id: Field::parse(id), name: Field::parse(name), status: Field::parse(status), done_at: None }
+        XmlSpec { item: item.to_lowercase(), id: Field::parse(id), name: Field::parse(name), status: Field::parse(status), done_at: None, actual_hours: None, estimate_hours: None }
     }
 
     fn def() -> XmlSpec {
@@ -239,9 +251,9 @@ mod tests {
         assert_eq!(
             r.tasks,
             vec![
-                XmlTask { id: "T-1".into(), name: "画面の 一覧を直す".into(), status: "Open".into(), done_at: None },
-                XmlTask { id: "T-2".into(), name: "属性だけのタスク".into(), status: "Done".into(), done_at: None },
-                XmlTask { id: "T-3".into(), name: "大文字の要素".into(), status: "Closed".into(), done_at: None },
+                XmlTask { id: "T-1".into(), name: "画面の 一覧を直す".into(), status: "Open".into(), done_at: None, actual_hours: None, estimate_hours: None },
+                XmlTask { id: "T-2".into(), name: "属性だけのタスク".into(), status: "Done".into(), done_at: None, actual_hours: None, estimate_hours: None },
+                XmlTask { id: "T-3".into(), name: "大文字の要素".into(), status: "Closed".into(), done_at: None, actual_hours: None, estimate_hours: None },
             ]
         );
         assert_eq!(r.items, 3);
@@ -412,5 +424,23 @@ mod tests {
         let got: Vec<Option<&str>> = r.tasks.iter().map(|t| t.done_at.as_deref()).collect();
         assert_eq!(got, [Some("2026-11-20"), None, None]);
         assert!(parse_tasks_xml(text, &def()).unwrap().tasks.iter().all(|t| t.done_at.is_none()));
+    }
+
+    /// 申告の時間(設定の actualHours・estimateHours)も、ほかの項目と同じ読み方で文字のまま返す。設定に無ければ読まない
+    #[test]
+    fn reported_hours_fields() {
+        let text = r#"<Tasks>
+            <Task Id="A" ActualHours="1.5"><EstimateHours> 6 時間 </EstimateHours></Task>
+            <Task Id="B"><ActualHours>1:30</ActualHours><EstimateHours></EstimateHours></Task>
+        </Tasks>"#;
+        let with = XmlSpec { actual_hours: Some(Field::parse("ActualHours")), estimate_hours: Some(Field::parse("EstimateHours")), ..def() };
+        let r = parse_tasks_xml(text, &with).unwrap();
+        let got: Vec<(Option<&str>, Option<&str>)> = r.tasks.iter().map(|t| (t.actual_hours.as_deref(), t.estimate_hours.as_deref())).collect();
+        assert_eq!(got, [(Some("1.5"), Some("6 時間")), (Some("1:30"), None)]);
+        // @ は属性だけ
+        let attr = XmlSpec { actual_hours: Some(Field::parse("@ActualHours")), ..def() };
+        let r = parse_tasks_xml(text, &attr).unwrap();
+        assert_eq!(r.tasks.iter().map(|t| t.actual_hours.as_deref()).collect::<Vec<_>>(), [Some("1.5"), None]);
+        assert!(parse_tasks_xml(text, &def()).unwrap().tasks.iter().all(|t| t.actual_hours.is_none() && t.estimate_hours.is_none()));
     }
 }

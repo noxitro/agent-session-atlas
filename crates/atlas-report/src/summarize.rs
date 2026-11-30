@@ -281,7 +281,7 @@ pub fn summarize(r: &SessionRecord, judgment: Option<&JudgmentSummary>, pages: &
         judgment: judgment.map(|j| {
             let j = judgment_for_session(j, &r.wiki.page_reads);
             let marks = j.wiki_page_verdicts.as_ref().map(|v| v.iter().map(|(p, h, _)| (pages.get(p), h.clone())).collect());
-            JudgmentSummary { rationale: None, wiki_page_verdicts: None, wiki_pages: marks, ..j }
+            JudgmentSummary { rationale: None, outcome_rationale: None, wiki_page_verdicts: None, wiki_pages: marks, ..j }
         }),
         turn_verdicts: None,
         judge_state: None,

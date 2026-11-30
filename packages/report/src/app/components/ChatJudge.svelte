@@ -359,7 +359,7 @@
           <div class="acts">
             <a class={primary === 'download' ? 'btn primary' : 'btn'} href={zip.path} download={zipName} data-testid="chat-zip-save">{zipName} をダウンロード</a>
           </div>
-          <p class="hint">ファイルはブラウザの保存先(ふつうは「ダウンロード」フォルダー)に入ります。そこで展開して、エージェントには {spec.folder} フォルダだけを開かせます。</p>
+          <p class="hint">保存先は、ふつうはブラウザの「ダウンロード」フォルダーです。</p>
         {:else}
           <p class="next" data-testid="chat-next">先に ZIP を作ってください。</p>
         {/if}
@@ -369,7 +369,7 @@
           <a class={primary === 'download' ? 'btn primary' : 'btn'} href={next.path} download={saveName(next)} data-testid="chat-save">{saveName(next)} をダウンロード</a>
           <button type="button" class="btn" onclick={() => void copyPart(next)}>本文をコピー</button>
         </div>
-        <p class="hint">ファイルはブラウザの保存先(ふつうは「ダウンロード」フォルダー)に入ります。チャットの添付でそのファイルを選びます。</p>
+        <p class="hint">保存先は、ふつうはブラウザの「ダウンロード」フォルダーです。</p>
       {:else if parts.length}
         <p class="next" data-testid="chat-next">すべてのファイルを取り込みました。</p>
       {:else}
@@ -381,7 +381,7 @@
       </div>
       <p class="copied" role="status">{copied ? `${copied}をコピーしました。` : ''}</p>
       {#if zipMode && !tasks}
-        <p class="hint" data-testid="chat-zip-file-hint">エージェントは、パケットを 1 つずつ判定して results フォルダにパケットごとの結果を書きます。ZIP には、パケットを 1 つだけ読んで判定するサブエージェント(atlas-judge)の定義も入っているので、使える相手は 1 パケットずつ任せ、ほかのパケットの中身に影響されずに判定します。途中で止まっても、同じ依頼文で続きから再開できます。ファイルを書けない相手(チャットの画面など)には、依頼文の後ろを「{REQUEST_ZIP_REPLY}」に変えて頼み、返答を手順 3 の欄に貼り付けます。</p>
+        <p class="hint" data-testid="chat-zip-file-hint">エージェントは results フォルダにパケットごとの結果を書きます(ZIP に入れたサブエージェント(atlas-judge)の定義で 1 パケットずつ判定できます)。途中で止まっても、同じ依頼文で続きから再開できます。ファイルを書けない相手(チャットの画面など)には、依頼文の後ろを「{REQUEST_ZIP_REPLY}」に変えて頼み、返答を手順 3 の欄に貼り付けます。</p>
         <details class="list" data-testid="chat-copilot-example">
           <summary class="disc"><Icon name="chevron" />GitHub Copilot CLI で動かす例</summary>
           <p class="hint">展開した {spec.folder} フォルダに移ってから起動します(サブエージェントの定義はフォルダの中の .github/agents にあります。git のリポジトリでないフォルダで読むかは確かめていません)。シェルと URL を拒み、書き込みは results フォルダの中だけを許します。モデルは --model で選びます。</p>

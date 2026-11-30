@@ -3,12 +3,16 @@
   // 数え方は「効いているか」のタスク単位と同じ関数(lib/task-effect.ts の taskEffectState・effectTimes・effectCost)で、同じ入力(集計したときのタスクの記録と全セッション)を渡す。
   // そのため、タスク単位で出すときは「効いているか」の値と食い違わない。タスク単位で出せない(比べられる完了タスクなどが下限に届かない)ときは、
   // 人手の推定と比を出さずに理由を 1 文で書き、AI が動いた時間と費用は、セッションが紐づいたタスクすべての分を出す(記録の値なので、件数で隠さない)。
-  // 値は絞り込みに従わない(タスクの値は集計したときのもの)
+  // 値は絞り込みに従わない(タスクの値は集計したときのもの)。
+  // 管理ツールの XML に申告の時間(推定人手工数・実稼働時間)があれば、4 つの時間を 2 × 2 で並べる(人手: 申告 | LLM の推定、AI: 申告 | 記録)。
+  // 申告は作業者の入力で、記録とも LLM の推定とも違う区分(DESIGN.md の描き分け: 塗らない薄墨の枠と「申告」の札)。申告どうしの比は別の行に出し、1 つの点数にしない
   import Icon from './Icon.svelte';
+  import Explain from './Explain.svelte';
   import { activeTotal, int } from '../../lib/format.ts';
-  import { SHORT_ACTIVE_TEXT, hoursRangeText, hoursText, ratioRangeText, ratioText } from '../../lib/effort-ratio.ts';
+  import { EFFORT_RATIO_MIN_SESSIONS, SHORT_ACTIVE_TEXT, hoursRangeText, hoursText, plainRatioText, ratioRangeText, ratioText } from '../../lib/effort-ratio.ts';
   import { COST_PARTIAL_SHORT, costPartial, costScopeShortText, costTally, perHourShortText, usdText } from '../../lib/cost.ts';
   import { EFFECT_ESTIMATE_NOTE, effectCost, effectTimes, effectTimesScopeText, linkedShare, taskEffectState, taskRangeWhyText, taskTabWhyText } from '../../lib/task-effect.ts';
+  import { hasReported, reportedWhyText, savedHoursText } from '../../lib/tasks.ts';
   import type { Aggregate } from '../../lib/aggregate.ts';
   import type { SessionSummary, TasksReport } from '../../lib/types.ts';
 
@@ -25,7 +29,13 @@
   const why = $derived(taskTabWhyText(st));
   const aiMs = $derived(times ? (times.aiMs ?? 0) : tasks.summary.aiActiveMsAll);
   const aiH = $derived(aiMs / H);
+  /** 申告の時間(版 24 からの埋め込みで、どれかのタスクに申告があるときだけ)。合計は、2 つの申告がそろった完了タスクだけ */
+  const rep = $derived(hasReported(tasks) ? tasks.summary.reported! : null);
+  const repOn = $derived(rep != null && rep.tasks > 0);
+  const repWhy = $derived(rep ? reportedWhyText(rep) : '');
+  /** 棒の物差し: 母集団の違う値を同じ物差しに並べないよう、LLM の推定と記録の組と、申告の組で別に取る */
   const scale = $derived(times?.human ? Math.max(times.human.high ?? 0, times.human.hours, aiH) || 1 : 1);
+  const repScale = $derived(repOn && rep ? Math.max(rep.estimateHours, rep.actualHours) || 1 : 1);
   const pct = (v: number, m: number): number => Math.max(0, Math.min(100, (v / m) * 100));
   const w = (v: number, m: number): string => (v > 0 ? `max(2px, ${pct(v, m)}%)` : '0');
   const parts = (t: string): { t: string; num: boolean }[] =>
@@ -40,19 +50,38 @@
   {#each parts(t) as p, i (i)}<span class={p.num ? 'num' : 'unit'}>{p.t}</span>{/each}
 {/snippet}
 
-<section class="section" id="task-effect" aria-labelledby="task-effect-h" data-testid="task-summary" data-mode={st.mode}>
-  <div class="section-head">
+<section class="section" id="task-effect" aria-labelledby="task-effect-h" data-testid="task-summary" data-mode={st.mode} data-reported={rep ? 'on' : 'off'}>
+  <div class="section-head explained">
     <h2 id="task-effect-h">タスクの効果</h2>
     {#if times}
-      <p data-testid="task-summary-lead">完了した比べられるタスクの合計です。数え方は<a href="#effect">効いているか</a>のタスク単位と同じで、値は集計したときのもの(絞り込みに従いません)。</p>
+      <p data-testid="task-summary-lead">完了した比べられるタスクの合計です(集計したときの値)。</p>
     {:else}
-      <p data-testid="task-summary-lead">セッションが紐づいたタスクすべての、AI が動いた時間と費用です。完了した比べられるタスクの合計(人手の推定と比)は、下の理由で出していません。値は集計したときのもの(絞り込みに従いません)。</p>
+      <p data-testid="task-summary-lead">セッションが紐づいたタスクすべての、AI が動いた時間と費用です(集計したときの値)。</p>
     {/if}
+    <Explain of="タスクの効果" testid="task-summary-explain">
+      <p>数え方は<a href="#effect">効いているか</a>のタスク単位と同じで、値は集計したときのもの(上の絞り込みに従いません)。「人手でやった場合(LLM の推定)」は紐づいたセッションの推定人手工数の合計、「AI が動いた時間(記録)」は同じセッションの実働の合計です。完了した比べられるタスクが下限({int(tasks.summary.ratioMin)} 件)に届かないとき、そのタスクに数える推定と実働の記録の両方があるセッションが {int(EFFORT_RATIO_MIN_SESSIONS)} 件に届かないときは、人手の推定と比を出さず、AI が動いた時間と費用はセッションが紐づいたタスクすべての分を出します。</p>
+      {#if rep}
+        <p data-testid="task-summary-reported-defs">「申告」の札の値は、作業者が管理ツールに入れた時間で、記録でも LLM の推定でもありません。「人手でやった場合(申告)」は推定人手工数(AI を使わずに人がやった場合の見込み)、「AI を使って終えるまで(申告)」は実稼働時間です。合計と比(推定人手工数(申告)÷ 実稼働時間(申告))と浮いた時間(その差)は、セッションが紐づいた完了タスクのうち、2 つの申告がそろったものだけで数え、そのタスクが下限({int(rep.min)} 件)に届かなければ比を出しません。片方だけのタスクは比べません(推定人手工数の申告 {int(rep.withEstimate)} 件・実稼働時間の申告 {int(rep.withActual)} 件)。申告と LLM の推定は、同じタスクでの合計を並べるだけで、差を 1 つの点数にしません。</p>
+      {/if}
+    </Explain>
   </div>
   {#if why}<p class="why" data-testid="task-summary-why">{why}。</p>{/if}
   <div class="card">
     <div class="hero">
-      <div class="times">
+      <div class="times" class:four={rep != null}>
+        {#if rep}
+          <div class="time" data-testid="task-summary-time-reported-human">
+            <span class="time-k"><span class="swatch dec" aria-hidden="true"></span>人手でやった場合(申告)<span class="dec-tag">申告</span></span>
+            {#if repOn}
+              <span class="time-v" data-testid="task-summary-reported-human">{@render big(hoursText(rep.estimateHours))}</span>
+              <span class="time-sub" data-testid="task-summary-reported-n">申告がそろった完了タスク {int(rep.tasks)} 件</span>
+              <span class="track" aria-hidden="true"><span class="bar dec" style="width:{w(rep.estimateHours, repScale)}"></span></span>
+            {:else}
+              <span class="time-v off" data-testid="task-summary-reported-human">—</span>
+              <span class="time-sub off">{repWhy}</span>
+            {/if}
+          </div>
+        {/if}
         <div class="time">
           <span class="time-k"><span class="swatch est" aria-hidden="true"></span>人手でやった場合(LLM の推定)<span class="est-tag">推定</span></span>
           {#if times?.human}
@@ -70,18 +99,45 @@
             <span class="time-v off" data-testid="task-summary-human">—</span>
           {/if}
         </div>
+        {#if rep}
+          <div class="time" data-testid="task-summary-time-reported-actual">
+            <span class="time-k"><span class="swatch dec" aria-hidden="true"></span>AI を使って終えるまで(申告)<span class="dec-tag">申告</span></span>
+            {#if repOn}
+              <span class="time-v" data-testid="task-summary-reported-actual">{@render big(hoursText(rep.actualHours))}</span>
+              <span class="time-sub">申告がそろった完了タスク {int(rep.tasks)} 件</span>
+              <span class="track" aria-hidden="true"><span class="bar dec" style="width:{w(rep.actualHours, repScale)}"></span></span>
+            {:else}
+              <span class="time-v off" data-testid="task-summary-reported-actual">—</span>
+            {/if}
+          </div>
+        {/if}
         <div class="time">
           <span class="time-k"><span class="swatch rec-ai" aria-hidden="true"></span>AI が動いた時間(記録)</span>
           <span class="time-v" data-testid="task-summary-ai">{@render big(times ? hoursText(aiH) : activeTotal(aiMs))}</span>
           {#if times?.human}<span class="track" aria-hidden="true"><span class="bar rec" style="width:{w(aiH, scale)}"></span></span>{/if}
         </div>
       </div>
-      <p class="times-of" data-testid="task-summary-times-of">{scopeText}(絞り込みに従いません)。{#if times?.human}{EFFECT_ESTIMATE_NOTE}。{/if}</p>
+      <p class="times-of" data-testid="task-summary-times-of">{rep ? '「推定」と「記録」は、' : ''}{scopeText}(絞り込みに従いません)。{#if times?.human}{EFFECT_ESTIMATE_NOTE}。{/if}</p>
+      {#if repOn && rep}
+        <!-- 申告どうしの比と浮いた時間(何と何で割ったかを言葉で。LLM の推定の比とは別の行) -->
+        <p class="ratio" data-testid="task-summary-reported-ratio-line">
+          <span class="ratio-k">推定人手工数(申告)÷ 実稼働時間(申告)</span>
+          <span class="ratio-v"><strong data-testid="task-summary-reported-ratio">{plainRatioText(rep.ratio)}</strong></span>
+          {#if rep.ratio == null}<span class="ratio-why" data-testid="task-summary-reported-why">{repWhy}</span>{/if}
+          <span class="ratio-saved">浮いた時間(申告)<strong data-testid="task-summary-reported-saved">{savedHoursText(rep.savedHours)}</strong></span>
+        </p>
+      {/if}
       {#if times?.ratio != null}
         <p class="ratio" data-testid="task-summary-ratio-line">
-          <a class="ratio-k" href="glossary.html#human-vs-ai">推定人手工数 ÷ AI の実働</a>
+          <a class="ratio-k" href="glossary.html#human-vs-ai">推定人手工数(LLM の推定)÷ AI の実働(記録)</a>
           <span class="ratio-v"><strong data-testid="task-summary-ratio">{ratioText(times.ratio)}</strong>{#if times.range}<span class="ratio-range">({ratioRangeText(times.range)})</span>{/if}</span>
           {#if times.short}<span class="warn-mark" data-testid="task-summary-ratio-short"><Icon name="warn" /><span><span class="sr-only">注意: </span>{SHORT_ACTIVE_TEXT}</span></span>{/if}
+        </p>
+      {/if}
+      {#if rep && rep.pairTasks > 0}
+        <!-- 人手の 2 つ(申告と LLM の推定)を、両方を出せる同じタスクで並べる(差を点数にしない) -->
+        <p class="pair" data-testid="task-summary-pair">
+          人手を申告と LLM の推定の両方で出せる完了タスク {int(rep.pairTasks)} 件では、申告 <strong data-testid="task-summary-pair-reported">{hoursText(rep.pairReportedHours)}</strong>・LLM の推定 <strong data-testid="task-summary-pair-llm">{hoursText(rep.pairLlmHours)}</strong>
         </p>
       {/if}
     </div>
@@ -152,6 +208,10 @@
     .time + .time {
       margin-top: 0;
     }
+    /* 申告があるときは 2 × 2(上の段が人手、下の段が AI)。下の段の上を空ける */
+    .times.four .time:nth-child(n + 3) {
+      margin-top: 12px;
+    }
     .time-v .num {
       font-size: min(var(--fs-hero), 12.5cqi);
     }
@@ -213,6 +273,12 @@
     border: 1px solid var(--s2);
     border-left: 0;
   }
+  /* 申告: 塗らずに薄墨の 2px の実線の枠(記録・推定・欠測のどれとも違う。DESIGN.md の描き分け) */
+  .bar.dec {
+    background: var(--surface);
+    border: 2px solid var(--ink-2);
+    border-left: 0;
+  }
   .whisker {
     position: absolute;
     top: 50%;
@@ -254,7 +320,7 @@
     color: var(--ink-2);
     text-decoration-color: var(--rule-strong);
   }
-  .ratio-k:hover {
+  a.ratio-k:hover {
     color: var(--accent);
   }
   .ratio-v {
@@ -267,6 +333,30 @@
   }
   .ratio-range {
     color: var(--ink-2);
+  }
+  .ratio-why,
+  .ratio-saved {
+    color: var(--ink-2);
+    font-size: var(--fs-note);
+  }
+  .ratio-saved strong {
+    margin-left: 6px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .ratio + .ratio {
+    margin-top: 4px;
+  }
+  .pair {
+    margin: 6px 0 0;
+    max-width: 60ch;
+    font-size: var(--fs-note);
+    color: var(--ink-2);
+  }
+  .pair strong {
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
   }
   /* 費用の小さな欄(縦の 1px の線で区切る。カードを入れ子にしない) */
   .facts {
@@ -358,6 +448,10 @@
     .bar.est {
       background: Canvas;
       border: 1px dashed CanvasText;
+    }
+    .bar.dec {
+      background: Canvas;
+      border: 2px solid CanvasText;
     }
     .whisker,
     .whisker::before {

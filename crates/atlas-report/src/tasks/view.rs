@@ -142,6 +142,8 @@ pub fn local_view(i: LocalInputs<'_>) -> Option<TasksView> {
             done_date: t.done_date(),
             missing: t.missing,
             start_hint: None,
+            actual_hours: t.actual_hours,
+            estimate_hours: t.estimate_hours,
         })
         .collect();
     let (items, summary) = compute_task_metrics(&tasks, &pairs, i.facts, i.work_hours);
@@ -196,7 +198,7 @@ mod tests {
     }
 
     fn ts(name: &str, missing: bool) -> TaskState {
-        TaskState { name: name.into(), status: "Open".into(), done: false, first_seen_at: "t".into(), done_at: None, last_seen_at: "t".into(), missing, done_observed: false, done_at_source: None, done_date_only: false, done_date: None }
+        TaskState { name: name.into(), status: "Open".into(), done: false, first_seen_at: "t".into(), done_at: None, last_seen_at: "t".into(), missing, done_observed: false, done_at_source: None, done_date_only: false, done_date: None, actual_hours: None, estimate_hours: None }
     }
 
     #[test]
@@ -246,7 +248,7 @@ mod tests {
         s3.active_ms = Some(600_000.0);
         let sessions = vec![&s1, &s2, &s3];
         let mut state = TasksFile::default();
-        let done = |name: &str| TaskState { name: name.into(), status: "Done".into(), done: true, first_seen_at: "t".into(), done_at: Some("2026-11-05T00:00:00.000Z".into()), last_seen_at: "2026-11-05T00:00:00.000Z".into(), missing: false, done_observed: true, done_at_source: None, done_date_only: false, done_date: None };
+        let done = |name: &str| TaskState { name: name.into(), status: "Done".into(), done: true, first_seen_at: "t".into(), done_at: Some("2026-11-05T00:00:00.000Z".into()), last_seen_at: "2026-11-05T00:00:00.000Z".into(), missing: false, done_observed: true, done_at_source: None, done_date_only: false, done_date: None, actual_hours: None, estimate_hours: None };
         state.tasks.insert("T".into(), done("終わった仕事"));
         state.tasks.insert("U".into(), TaskState { done: false, done_at: None, status: "Open".into(), done_observed: false, ..done("続く仕事") });
         let mut links = LinksFile::default();
@@ -288,7 +290,7 @@ mod tests {
     #[test]
     fn sender_view_uses_only_shown_sessions() {
         let a = rec("s1", "2026-11-23T01:00:00Z");
-        let t = SenderTask { id: "T".into(), name: "n".into(), status: "Open".into(), done: false, done_at: None, done_observed: false, done_at_recorded: false, done_date_only: false, done_date: None, last_seen_at: None, start: None, source: LinkSource::Llm, reason: "r".into() };
+        let t = SenderTask { id: "T".into(), name: "n".into(), status: "Open".into(), done: false, done_at: None, done_observed: false, done_at_recorded: false, done_date_only: false, done_date: None, last_seen_at: None, start: None, source: LinkSource::Llm, reason: "r".into(), actual_hours: None, estimate_hours: None };
         let per = vec![("s1".to_string(), vec![t.clone(), SenderTask { id: "V".into(), ..t.clone() }]), ("hidden".to_string(), vec![SenderTask { id: "U".into(), ..t }])];
         let facts = session_facts(&[&a], &HashMap::new(), &HashMap::new(), None);
         let v = sender_view(&per, &["s1"], &facts, &WorkHours::default(), false).unwrap();

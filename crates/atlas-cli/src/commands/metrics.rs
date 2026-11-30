@@ -322,6 +322,11 @@ pub fn tasks_table(v: &atlas_report::tasks::view::TasksView) -> atlas_core::tabl
         "照合不可(理由別)",
         "比べた時点までの日数(中央値)",
         "AI の実働が短い",
+        // 管理ツールの XML の申告の時間(設定の tasks.actualHours・tasks.estimateHours)と、申告どうしの比と差。記録や LLM の推定とは別の列
+        "推定人手工数(申告・時間)",
+        "実稼働時間(申告・時間)",
+        "推定人手工数(申告)÷ 実稼働時間(申告)",
+        "浮いた時間(申告・時間)",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -397,6 +402,11 @@ pub fn tasks_table(v: &atlas_report::tasks::view::TasksView) -> atlas_core::tabl
                 t.effect.kept.lag_median.map_or(Cell::Null, |d| Cell::Num(atlas_core::js::round(d * 10.0) / 10.0)),
                 // 比を出したときだけ(1: 分母の AI の実働が 1 時間に届かない。比は数十秒の違いで大きく動く)
                 if t.effect.ratio.is_some() { Cell::Bool(t.effect.short_active) } else { Cell::Null },
+                // 申告の時間は小数 2 桁、比も小数 2 桁(無ければ空)
+                t.reported.estimate_hours.map_or(Cell::Null, |h| Cell::Num(atlas_core::js::round(h * 100.0) / 100.0)),
+                t.reported.actual_hours.map_or(Cell::Null, |h| Cell::Num(atlas_core::js::round(h * 100.0) / 100.0)),
+                t.reported.ratio.map_or(Cell::Null, |r| Cell::Num(atlas_core::js::round(r * 100.0) / 100.0)),
+                t.reported.saved_hours.map_or(Cell::Null, |h| Cell::Num(atlas_core::js::round(h * 100.0) / 100.0)),
             ]
         })
         .collect();

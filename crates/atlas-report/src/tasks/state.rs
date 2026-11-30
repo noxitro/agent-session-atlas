@@ -62,6 +62,12 @@ pub struct TaskState {
     /// 日付だけの完了日の、暦の日付の文字("YYYY-MM-DD")。done_date_only のときだけ。前の版の tasks.json には無い(done_date を使う)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_date: Option<String>,
+    /// 実稼働時間(申告。時間)。設定の tasks.actualHours の値を最後に読んだもの(無い・読めなければ書かない)。前の版の tasks.json には無い
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actual_hours: Option<f64>,
+    /// 推定人手工数(申告。時間)。設定の tasks.estimateHours の値を最後に読んだもの
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate_hours: Option<f64>,
 }
 
 /// 完了の時刻の出所
@@ -238,6 +244,8 @@ pub struct SyncSummary {
     pub done_at_unreadable_kept: usize,
     /// 前の版が書いた日付だけの完了日(doneDateOnly だけで doneDate が無いもの)に、暦の日付の文字を埋めた数
     pub dates_filled: usize,
+    /// 申告の時間(設定の tasks.actualHours・tasks.estimateHours)の、読めなかった値の数(タスク × 項目。その値は無しにした)
+    pub hours_unreadable: usize,
 }
 
 /// 前の版が書いた日付だけの完了日(doneDateOnly だけで doneDate が無いもの)か。あれば、同じ XML でも読み直して日付の文字を埋める
@@ -297,6 +305,17 @@ pub fn apply_read_with(f: &mut TasksFile, read: &XmlRead, stamp: TasksStamp, is_
         if recorded.is_some() {
             s.recorded += 1;
         }
+        // 申告の時間は書き出しごとに読み直す(空は無し。読めない値も無しにして、数を知らせる)
+        let mut hours = |v: Option<&str>| match v.map(super::reported::parse_hours) {
+            Some(super::reported::HoursValue::Hours(h)) => Some(h),
+            Some(super::reported::HoursValue::Unreadable) => {
+                s.hours_unreadable += 1;
+                None
+            }
+            _ => None,
+        };
+        let actual_hours = hours(t.actual_hours.as_deref());
+        let estimate_hours = hours(t.estimate_hours.as_deref());
         match f.tasks.get_mut(&t.id) {
             None => {
                 s.added += 1;
@@ -315,6 +334,8 @@ pub fn apply_read_with(f: &mut TasksFile, read: &XmlRead, stamp: TasksStamp, is_
                     done_at_source: done.then_some(DoneAtSource::Observed),
                     done_date_only: false,
                     done_date: None,
+                    actual_hours,
+                    estimate_hours,
                 };
                 if let Some(r) = recorded {
                     set_recorded(&mut st, &r);
@@ -355,6 +376,8 @@ pub fn apply_read_with(f: &mut TasksFile, read: &XmlRead, stamp: TasksStamp, is_
                 cur.status = t.status.clone();
                 cur.last_seen_at = obs.clone();
                 cur.missing = false;
+                cur.actual_hours = actual_hours;
+                cur.estimate_hours = estimate_hours;
             }
         }
     }
@@ -461,6 +484,9 @@ fn sync_locked(source: &TaskSource, state_path: &Path) -> std::result::Result<Sy
     if summary.dates_filled > 0 {
         notes.push(format!("前の版の atlas が書いた日付だけの完了日 {} 件に、暦の日付の文字(doneDate)を埋めました(XML を読み直しました)", summary.dates_filled));
     }
+    if summary.hours_unreadable > 0 {
+        notes.push(format!("実稼働時間・推定人手工数(設定の tasks.actualHours・tasks.estimateHours)の読めない値 {} 件は、無しとして扱います。{}", summary.hours_unreadable, super::reported::READABLE_HOURS));
+    }
     if summary.done_at_unreadable_kept > 0 {
         notes.push(format!("完了日時(設定の tasks.doneAt)を今回は読めなかった完了のタスク {} 件は、前に読んだ完了日時(記録)を残します。{READABLE}", summary.done_at_unreadable_kept));
     }
@@ -473,14 +499,14 @@ mod tests {
     use crate::tasks::xml::XmlTask;
 
     fn read(items: &[(&str, &str, &str)]) -> XmlRead {
-        XmlRead { tasks: items.iter().map(|(i, n, s)| XmlTask { id: i.to_string(), name: n.to_string(), status: s.to_string(), done_at: None }).collect(), items: items.len(), ..Default::default() }
+        XmlRead { tasks: items.iter().map(|(i, n, s)| XmlTask { id: i.to_string(), name: n.to_string(), status: s.to_string(), done_at: None, actual_hours: None, estimate_hours: None }).collect(), items: items.len(), ..Default::default() }
     }
 
     /// XML の完了日時: 読めれば完了の時刻(記録)にし、初めて見たときに完了していても時刻が分かるとする。読めなければ観測の決め方
     #[test]
     fn recorded_completion_from_xml() {
         let rec = |items: &[(&str, &str, Option<&str>)]| XmlRead {
-            tasks: items.iter().map(|(i, s, d)| XmlTask { id: i.to_string(), name: i.to_string(), status: s.to_string(), done_at: d.map(str::to_string) }).collect(),
+            tasks: items.iter().map(|(i, s, d)| XmlTask { id: i.to_string(), name: i.to_string(), status: s.to_string(), done_at: d.map(str::to_string), actual_hours: None, estimate_hours: None }).collect(),
             items: items.len(),
             ..Default::default()
         };
@@ -514,7 +540,7 @@ mod tests {
     #[test]
     fn unreadable_value_keeps_the_previous_record() {
         let rec = |items: &[(&str, Option<&str>)]| XmlRead {
-            tasks: items.iter().map(|(i, d)| XmlTask { id: i.to_string(), name: i.to_string(), status: "Done".into(), done_at: d.map(str::to_string) }).collect(),
+            tasks: items.iter().map(|(i, d)| XmlTask { id: i.to_string(), name: i.to_string(), status: "Done".into(), done_at: d.map(str::to_string), actual_hours: None, estimate_hours: None }).collect(),
             items: items.len(),
             ..Default::default()
         };
@@ -531,7 +557,7 @@ mod tests {
     /// XML の更新時刻の 1 日後より後と、2000 年より前の完了日時は、読めない値として観測に戻す
     #[test]
     fn future_and_too_old_done_at_are_unreadable() {
-        let rec = |d: &str| XmlRead { tasks: vec![XmlTask { id: "A".into(), name: "A".into(), status: "Done".into(), done_at: Some(d.into()) }], items: 1, ..Default::default() };
+        let rec = |d: &str| XmlRead { tasks: vec![XmlTask { id: "A".into(), name: "A".into(), status: "Done".into(), done_at: Some(d.into()), actual_hours: None, estimate_hours: None }], items: 1, ..Default::default() };
         let parse = |v: &str| atlas_core::jsdate::parse_ms(v).map(|ms| crate::tasks::hours::DoneAt { ms, date: None });
         // T1 = 2026-11-02T09:00Z。1 日後ちょうどまでは読む
         for (v, ok) in [("2026-11-03T09:00:00.000Z", true), ("2026-11-03T09:00:00.001Z", false), ("2030-01-01T00:00:00.000Z", false), ("1999-12-31T23:59:59.000Z", false), ("2000-01-01T00:00:00.000Z", true)] {
@@ -548,7 +574,7 @@ mod tests {
     fn date_only_done_at_keeps_the_day_end_for_cutoffs() {
         atlas_core::jsdate::with_zone(&atlas_core::jsdate::TimeZone::fixed(atlas_core::jsdate::Offset::constant(9)), || {
             let wh = crate::tasks::WorkHours::default();
-            let rec = |d: &str| XmlRead { tasks: vec![XmlTask { id: "A".into(), name: "A".into(), status: "Done".into(), done_at: Some(d.into()) }], items: 1, ..Default::default() };
+            let rec = |d: &str| XmlRead { tasks: vec![XmlTask { id: "A".into(), name: "A".into(), status: "Done".into(), done_at: Some(d.into()), actual_hours: None, estimate_hours: None }], items: 1, ..Default::default() };
             let mut f = TasksFile::default();
             apply_read_with(&mut f, &rec("2026/11/20"), stamp("2026-11-21T00:00:00.000Z"), done, |v| crate::tasks::hours::parse_done_at(v, &wh));
             let a = &f.tasks["A"];
@@ -677,6 +703,44 @@ mod tests {
             assert_eq!(TaskSource::with_file(&xml).settings_key(), TaskSource { done_at: None, ..src.clone() }.settings_key());
             assert_ne!(TaskSource::with_file(&xml).settings_key(), src.settings_key());
         });
+    }
+
+    /// 申告の時間(設定の actualHours・estimateHours): 書き出しごとに読み直し、空は無し、読めない値は無しにして数を知らせる。
+    /// 項目を指したら、同じ更新時刻の XML でも読み直す。XML から消えたタスクは最後の値を残す
+    #[test]
+    fn sync_reads_reported_hours() {
+        let d = tempfile::tempdir().unwrap();
+        let xml = d.path().join("export.xml");
+        let state = d.path().join(crate::tasks::TASKS_FILE_NAME);
+        let plain = TaskSource::with_file(&xml);
+        std::fs::write(&xml, r#"<Tasks><Task Id="A" Status="Done" Act="1:30" Est="6h"/><Task Id="B" Status="Open" Act="たくさん" Est=""/><Task Id="C" Status="Done" Act="-2" Est="PT45M"/></Tasks>"#).unwrap();
+        let t = atlas_core::jsdate::now_ms() - 3_600_000;
+        atlas_core::jsfs::utimes(&xml, t, t).unwrap();
+        let r = sync_tasks(&plain, &state).unwrap();
+        assert!(r.state.tasks.values().all(|x| x.actual_hours.is_none() && x.estimate_hours.is_none()));
+        // 項目を指した: 同じ更新時刻でも読み直す
+        let src = TaskSource { actual_hours: Some("Act".into()), estimate_hours: Some("@Est".into()), ..plain.clone() };
+        let r = sync_tasks(&src, &state).unwrap();
+        assert!(!r.summary.unchanged);
+        let got: Vec<(Option<f64>, Option<f64>)> = ["A", "B", "C"].iter().map(|id| (r.state.tasks[*id].actual_hours, r.state.tasks[*id].estimate_hours)).collect();
+        assert_eq!(got, [(Some(1.5), Some(6.0)), (None, None), (None, Some(0.75))]);
+        assert_eq!(r.summary.hours_unreadable, 2);
+        assert!(r.notes.iter().any(|n| n.contains("読めない値 2 件") && n.contains("1:30")), "{:?}", r.notes);
+        // 完了かどうかの読み方は変えていないので、完了に変わるのを見たかの決め方は変わらない
+        assert_eq!(r.state.source.as_ref().unwrap().reading_key(), plain.reading_key());
+        let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+        assert_eq!((saved["tasks"]["A"]["actualHours"].as_f64(), saved["tasks"]["A"]["estimateHours"].as_f64()), (Some(1.5), Some(6.0)));
+        assert!(saved["tasks"]["B"].get("actualHours").is_none());
+        // 値が変わったら書き換える。消えたタスクは最後の値を残す
+        std::fs::write(&xml, r#"<Tasks><Task Id="A" Status="Done" Act="2" Est="6h"/><Task Id="B" Status="Open"/></Tasks>"#).unwrap();
+        atlas_core::jsfs::utimes(&xml, t + 60_000, t + 60_000).unwrap();
+        let r = sync_tasks(&src, &state).unwrap();
+        assert_eq!((r.state.tasks["A"].actual_hours, r.summary.hours_unreadable), (Some(2.0), 0));
+        assert!(r.state.tasks["C"].missing);
+        assert_eq!(r.state.tasks["C"].estimate_hours, Some(0.75));
+        // 前の版の tasks.json(項目の無いもの)も読める
+        let old: TaskState = serde_json::from_value(serde_json::json!({ "name": "n", "status": "Open", "done": false, "firstSeenAt": "t", "doneAt": null, "lastSeenAt": "t" })).unwrap();
+        assert_eq!((old.actual_hours, old.estimate_hours), (None, None));
     }
 
     fn stamp(at: &str) -> TasksStamp {

@@ -5,6 +5,7 @@
   import type { SessionSummary } from '../../lib/types.ts';
   import SortMark from './SortMark.svelte';
   import Icon from './Icon.svelte';
+  import Explain from './Explain.svelte';
   import { restoredView, saveView } from '../view-restore.ts';
   import { categoryLabel, confidenceLabel } from '../../lib/judgment-labels.ts';
   import { excerptAround, ID_PREFIX_MIN, looksLikeId, searchIndex, searchSessions, searchTerms } from '../../lib/session-search.ts';
@@ -212,12 +213,17 @@
 </script>
 
 <section class="section" id="sessions" aria-labelledby="sessions-h">
-  <div class="section-head">
+  <div class="section-head explained">
     <h2 id="sessions-h">セッション一覧</h2>
     <p>
-      {#if found}{int(found.rows.length)} / {int(sessions.length)} セッション(検索で絞っています)。{:else}{int(sessions.length)} セッション。{/if}名前を押すと詳細(時系列・ツール内訳・指示ファイル・摩擦)を開きます。表は横にスクロールできます。
-      {#if !judged}推定人手工数は未判定です(LLM による判定を実行すると表示されます)。{/if}
+      {#if found}{int(found.rows.length)} / {int(sessions.length)} セッション(検索で絞っています)。{:else}{int(sessions.length)} セッション。{/if}名前を押すと詳細を開きます。
+      {#if !judged}推定人手工数は未判定です。{/if}
     </p>
+    <Explain of="セッション一覧" testid="sessions-explain">
+      <p>名前を押すと、そのセッションの詳細(時系列・ツール内訳・指示ファイル・摩擦)を開きます。表は横にスクロールできます。{#if !judged}推定人手工数は、LLM による判定を実行すると表示されます。{/if}</p>
+      <p>探す欄: ID は先頭 {ID_PREFIX_MIN} 文字以上か ID 全体(ID を含むパスを貼ってもよい)。題名は、セッション名と最初の依頼の先頭 160 字から探します。探しても上の集計は変えません。</p>
+      <p>推定人手工数の列は、作業の種類・確信度・判定した日を、値の説明(マウスを重ねると出る)と読み上げに置いています。</p>
+    </Explain>
   </div>
 
   <!-- 一覧の検索: 行を絞るだけ(上の集計と、選んだセッションは変えない) -->
@@ -245,7 +251,7 @@
     </label>
     <!-- live 領域は常に置いておき、文だけ差し替える(後から挿入すると読み上げられない) -->
     <p class="find-result" id="session-find-result" role="status" data-testid="session-search-result">{findText}</p>
-    <p class="find-hint" id="session-find-hint">ID は先頭 {ID_PREFIX_MIN} 文字以上か ID 全体(ID を含むパスを貼ってもよい)。題名は、セッション名と最初の依頼の先頭 160 字から探します。上の集計は変えません。</p>
+    <p class="find-hint" id="session-find-hint">ID の先頭 {ID_PREFIX_MIN} 文字以上か題名の一部。上の集計は変えません。</p>
   </div>
 
   <!-- 選択の操作列: チェックした件数と、その件数だけで集計 / 解除 -->
@@ -338,7 +344,7 @@
               <td class="num">{int(frictionTotal(s.friction))}</td>
               <td class="num">{duration(s.activeMs, '—')}</td>
               <td class="num">
-                {#if s.judgment?.hours != null}<span title={judgmentTitle(s.judgment)}>{dec(s.judgment.hours)} 時間</span><span class="sub">{categoryLabel(s.judgment.taskCategory)}・{confidenceLabel(s.judgment.confidence)}</span>{#if s.judgment.ranAt}<span class="sub" data-testid="judged-at">判定 {date(s.judgment.ranAt)}</span>{/if}{:else if !s.judgeState || s.judgeState.state === 'none'}<span class="missing-value">未判定</span>{/if}
+                {#if s.judgment?.hours != null}<span title="{categoryLabel(s.judgment.taskCategory)}・{confidenceLabel(s.judgment.confidence)}。{judgmentTitle(s.judgment)}">{dec(s.judgment.hours)} 時間</span><span class="sr-only">、{categoryLabel(s.judgment.taskCategory)}・{confidenceLabel(s.judgment.confidence)}{#if s.judgment.ranAt}、<span data-testid="judged-at">判定 {date(s.judgment.ranAt)}</span>{/if}</span>{:else if !s.judgeState || s.judgeState.state === 'none'}<span class="missing-value">未判定</span>{/if}
                 {#if s.judgeState && (s.judgeState.state !== 'none' || s.judgment?.hours != null)}<span class="sub" class:tj-done={s.judgeState.state === 'done'} title={judgeStateTitle(s.judgeState)} data-testid="judge-state" data-state={s.judgeState.state}>{#if s.judgeState.state === 'done'}<Icon name="check" />{/if}LLM の判定 {JUDGE_STATE_LABEL[s.judgeState.state]}</span>{/if}
               </td>
             </tr>

@@ -78,6 +78,12 @@ const NUMBERS: [f64; 31] = [
     f64::NEG_INFINITY,
     f64::NAN,
 ];
+/// 申告の合計の比を出さない理由の書き方の入力(scripts/parity-lib.ts の REPORTED_WHY_CASES と同じ)
+const REPORTED_WHY_CASES: [(Option<atlas_report::tasks::reported::ReportedWhy>, usize, usize); 4] = {
+    use atlas_report::tasks::reported::ReportedWhy;
+    [(None, 6, 5), (Some(ReportedWhy::None), 0, 5), (Some(ReportedWhy::Few), 1234, 5000), (Some(ReportedWhy::ZeroActual), 7, 5)]
+};
+
 /// タスクの絞り込みの割り振りに使う ID(scripts/parity-lib.ts の TASK_CASE_IDS と同じ)
 const TASK_CASE_IDS: [&str; 2] = ["T-1", "T-2 β"];
 const FILE_NAMES: [&str; 15] = ["メモ.md", "a b.txt", "x", "", ".x", "..", "a/b", "x.", "x ", "CON", "nul.log", "Com1", "a:b", "abc-1_2.x", "あ"];
@@ -337,6 +343,13 @@ fn main() -> Result<()> {
             // 費用の目安の換算と書き方(画面は lib/cost.ts、タスクの詳細ページは task_page::usd_text と tasks::metrics::USD_PER_AIU)
             "usdPerAiu": atlas_core::js::num_to_string(atlas_report::tasks::metrics::USD_PER_AIU),
             "usd": USD_CASES.iter().map(|&u| atlas_report::task_page::usd_text(Some(u))).chain([atlas_report::task_page::usd_text(None)]).collect::<Vec<_>>(),
+            // 申告の時間の書き方(タスクの詳細ページは tasks::reported と effort_ratio::plain_ratio_text、画面は lib/tasks.ts と lib/effort-ratio.ts)
+            "plainRatios": RATIOS.iter().map(|&r| atlas_report::effort_ratio::plain_ratio_text(Some(r))).chain([atlas_report::effort_ratio::plain_ratio_text(None)]).collect::<Vec<_>>(),
+            "saved": hours.iter().flat_map(|&h| [atlas_report::tasks::reported::saved_hours_text(h), atlas_report::tasks::reported::saved_hours_text(-h - 0.25)]).collect::<Vec<_>>(),
+            "reportedWhy": REPORTED_WHY_CASES.iter().map(|(why, tasks, min)| {
+                let s = atlas_report::tasks::reported::ReportedSummary { ratio_why: *why, tasks: *tasks, min: *min, ..Default::default() };
+                atlas_report::tasks::reported::reported_why_text(&s)
+            }).collect::<Vec<_>>(),
         }),
     )?;
 

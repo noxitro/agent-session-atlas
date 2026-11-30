@@ -97,9 +97,9 @@ export function judgmentForSession(j: JudgmentSummary, pageReads: readonly strin
   return { ...j, wikiPageVerdicts: j.wikiPageVerdicts.filter(([p]) => judged.has(p)) };
 }
 
-/** 埋め込む判定: 根拠と見立ての理由は落とし、見立てはページの番号にする(crates/atlas-report/src/summarize.rs と同じ並び) */
+/** 埋め込む判定: 根拠と見立ての理由は落とし、見立てはページの番号にする(crates/atlas-report/src/summarize.rs と同じ並び)。成果の判定の理由も埋め込まない */
 export function embeddedJudgment(j: JudgmentSummary, pageReads: readonly string[], pages: WikiPageIndex): JudgmentSummary {
-  const { wikiPageVerdicts: verdicts, ...rest } = judgmentForSession(j, pageReads);
+  const { wikiPageVerdicts: verdicts, outcomeRationale: _outcome, ...rest } = judgmentForSession(j, pageReads);
   return { ...rest, rationale: null, ...(verdicts ? { wikiPages: verdicts.map(([p, h]): WikiPageMark => [pageNumber(pages, p), h]) } : {}) };
 }
 
