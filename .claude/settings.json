@@ -10,7 +10,8 @@
       "PowerShell(git config *core.hookspath *)",
       "PowerShell(git config *nox.hooks *)",
       "PowerShell(git config --unset*hooks*)",
-      "PowerShell(git config *--unset*hooks*)"
+      "PowerShell(git config *--unset*hooks*)",
+      "Edit(~/.config/nox/**)"
     ]
   },
   "hooks": {
@@ -19,7 +20,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"${CLAUDE_CODE_REMOTE:-}\" != true ] || bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh\""
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh\"",
+            "timeout": 180
           }
         ]
       }
@@ -30,7 +32,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/push-guard.sh\""
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/push-guard.sh\"",
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }
