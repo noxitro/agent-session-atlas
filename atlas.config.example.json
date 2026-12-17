@@ -9,6 +9,6 @@
       "skills": ["notes-search"]
     }
   ],
-  "uploadRoot": "E:\\dev\\atlas-logs",
+  "uploadRoot": "E:\\work\\atlas-logs",
   "judgeModel": "anthropic/claude-sonnet-5-5"
 }

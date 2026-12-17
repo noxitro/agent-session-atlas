@@ -31,7 +31,7 @@ bin\atlas.exe export --tool-output all   # 成功したツールの結果も入�
 - **秘密情報**: API キーやトークンらしい文字列(GitHub / OpenAI・Anthropic / AWS / Slack / Google のキー、秘密鍵、JWT、Bearer)は形式で見つけて `[伏せました: 種類]` に置き換え、件数を記録の末尾と `export` のログに出します。形式で探しているだけなので偽陽性・見逃しがあります。本物が見つかったら元の記録(`~/.copilot`)にも残っているので鍵を作り直してください。共有する前に中身は必ず確認してください。
 - スナップショットに `events.jsonl` が無いセッション(`session-store.db` にだけあるもの、`--since` で複製対象外だったもの)は、`sessions.json` に残る最初の依頼と最後の応答だけの記録になり、その旨を書きます。
 - `export` は `build` を含むので、レポートと詳細ページも作り直されます。逆に素の `build` を実行すると `.md` は消え、詳細ページのリンクも消えます(フィルタで減ったセッションの古い記録を残さないため)。`all`(`atlas.bat`・`bin\atlas.exe`・画面の「集計し直す」)と判定(画面の「工数を判定する」・`bin\atlas.exe judge-flow`)は記録も作るので消えません。
-- 同じ目的の既存ツールとの関係: agent-toolkit の `copilot-session-export`(アプリの中から `/export` `/export-usage` でその場で書き出す)と `copilot-usage-export`(PowerShell だけで動く日次バッチ)は、1 セッションをその場で・自動で書き出すためのものです。atlas の `export` は、集計と同じ絞り込みでまとめて出すためのもので、節の構成は揃えていますが同じファイルにはなりません。
+- 同じ目的のほかの道具との関係: アプリの中から `/export` `/export-usage` でその場で書き出す拡張と、PowerShell だけで動く日次バッチは、1 セッションをその場で・自動で書き出すためのものです。atlas の `export` は、集計と同じ絞り込みでまとめて出すためのもので、節の構成は揃えていますが同じファイルにはなりません。
 
 ## 表(CSV)
 
