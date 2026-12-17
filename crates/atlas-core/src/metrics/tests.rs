@@ -66,7 +66,7 @@ fn tool_kinds_and_shell_commands() {
 
     use CommandKind::*;
     for (cmd, want) in [
-        ("cd E:\\dev\\x; cmake --build build --config Debug", Verify),
+        ("cd E:\\src\\x; cmake --build build --config Debug", Verify),
         (".\\build\\Debug\\game.exe --smoke", Verify),
         ("Set-Location X:\\p; git --no-pager diff --stat", Read),
         ("git -C repo status --short && git log -1", Read),
@@ -78,7 +78,7 @@ fn tool_kinds_and_shell_commands() {
         ("git status; npm test", Verify),
         ("node scripts/x.mjs | Select-Object -Last 5", Shell),
         ("$env:CI = 1; npx vitest run", Verify),
-        ("& \"E:\\dev\\out\\build\\Debug\\runtime.exe\" --headless", Verify),
+        ("& \"E:\\src\\out\\build\\Debug\\runtime.exe\" --headless", Verify),
         ("cmd /c \"call vcvars64.bat && cmake --build build\"", Verify),
         ("$vswhere = \"C:\\vswhere.exe\"; $ErrorActionPreference = \"Stop\"; Get-ChildItem src", Read),
         ("# 確認\nGet-Content a.txt", Read),

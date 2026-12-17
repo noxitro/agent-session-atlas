@@ -96,7 +96,7 @@ fn is_absolute_path(p: &str) -> bool {
 /// vcs の項目。書き間違いは照合が 0 件になって気付きにくいので止める
 fn parse_vcs(v: &Value) -> R<VcsConfig> {
     let Value::Object(o) = v else {
-        return Err(r#"vcs はオブジェクトで指定してください(例: { "pathMap": [{ "from": "D:\\old\\repo", "to": "E:\\dev\\repo" }] })"#.into());
+        return Err(r#"vcs はオブジェクトで指定してください(例: { "pathMap": [{ "from": "D:\\old\\repo", "to": "E:\\src\\repo" }] })"#.into());
     };
     for k in o.keys() {
         if !["pathMap", "mode", "lagDays", "labels", "note"].contains(&k.as_str()) {
@@ -406,7 +406,7 @@ pub fn parse_upload_root(v: &Value) -> R<String> {
     let raw = QUOTED_RE.replace(js::trim(s), "$1").into_owned();
     let full = if TILDE_RE.is_match(&raw) { platform::join(&[&os_homedir(), &raw[2..]]) } else { raw.clone() };
     if !platform::is_absolute(&full) {
-        return Err(format!("uploadRoot はフルパスで指定してください(例: E:\\dev\\atlas-logs): {raw}"));
+        return Err(format!("uploadRoot はフルパスで指定してください(例: D:\\nas\\atlas-logs): {raw}"));
     }
     Ok(resolve(&full).to_string_lossy().into_owned())
 }
@@ -830,7 +830,7 @@ mod tests {
         assert!(is_byok_model(Some("anthropic/claude-x")));
         assert!(!is_byok_model(Some("gpt-5")));
         assert_eq!(err(json!({"judgeModel": "a b"})), "judgeModel にはモデル名を 1 つ指定してください(例: anthropic/claude-sonnet-5-5)");
-        assert_eq!(err(json!({"uploadRoot": "rel\\x"})), "uploadRoot はフルパスで指定してください(例: E:\\dev\\atlas-logs): rel\\x");
+        assert_eq!(err(json!({"uploadRoot": "rel\\x"})), "uploadRoot はフルパスで指定してください(例: D:\\nas\\atlas-logs): rel\\x");
         let v = parse_config(&json!({"vcs": {"pathMap": [{"from": "D:\\old", "to": "E:\\new"}], "mode": "fixed", "lagDays": 3, "labels": {"kept": " 残った "}}})).unwrap().vcs.unwrap();
         assert_eq!(v.path_map[0].to, "E:\\new");
         assert_eq!(v.lag_days, Some(3));
@@ -848,8 +848,8 @@ mod tests {
         assert_eq!(parse_config(&json!({"wikis": []})).unwrap().wikis, Some(vec![]));
         let v = parse_config(&json!({"vcs": {}})).unwrap().vcs.unwrap();
         assert_eq!(serde_json::to_value(&v).unwrap(), json!({"pathMap": [], "mode": null}));
-        let v = parse_config(&json!({"vcs": {"pathMap": [{"from": r" D:\old\repo ", "to": r"E:\dev\repo"}, {"from": "/home/zz/a", "to": "/srv/a"}], "mode": "committed"}})).unwrap().vcs.unwrap();
-        assert_eq!(v.path_map[0], PathMapping { from: r"D:\old\repo".into(), to: r"E:\dev\repo".into() });
+        let v = parse_config(&json!({"vcs": {"pathMap": [{"from": r" D:\old\repo ", "to": r"E:\src\repo"}, {"from": "/home/zz/a", "to": "/srv/a"}], "mode": "committed"}})).unwrap().vcs.unwrap();
+        assert_eq!(v.path_map[0], PathMapping { from: r"D:\old\repo".into(), to: r"E:\src\repo".into() });
         assert_eq!(v.path_map[1].from, "/home/zz/a");
         assert!(err(json!({"vcs": {"lagDays": 0}})).contains("vcs.lagDays"));
         assert!(err(json!({"vcs": {"labels": {"kept": ""}}})).contains("vcs.labels.kept"));
