@@ -340,7 +340,7 @@
           <p class="cur" data-testid="settings-root-current">{#if upload.setting.root}<code translate="no">{upload.setting.root}</code>{:else}<span class="none">まだ決まっていません</span>{/if}</p>
           <form class="add" onsubmit={setRoot} aria-label="アップロード先を決める">
             {#if upload.setting.canPick}<button type="button" class="btn" disabled={!!busy} data-testid="settings-root-pick" onclick={pickRoot}>{busy === 'root-pick' ? '選んでいます…' : 'エクスプローラーで選ぶ…'}</button>{/if}
-            <label class="fld grow"><span class="k">または、フォルダのフルパス</span><input type="text" bind:value={rootInput} spellcheck="false" autocomplete="off" placeholder={'E:\\dev\\atlas-logs'} /></label>
+            <label class="fld grow"><span class="k">または、フォルダのフルパス</span><input type="text" bind:value={rootInput} spellcheck="false" autocomplete="off" placeholder={'D:\\nas\\atlas-logs'} /></label>
             <button type="submit" class="btn" disabled={!!busy}>{busy === 'root-set' ? '保存しています…' : '入力したパスにする'}</button>
           </form>
           {#if busy === 'root-pick'}<p class="note">フォルダを選ぶ画面を開きました。見えないときはタスクバーを確かめてください。</p>{/if}
