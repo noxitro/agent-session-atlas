@@ -319,7 +319,7 @@ fn available_skills() {
 fn helpers() {
     assert_eq!(normalize_time(Some("2026-07-08 01:02:03")).as_deref(), Some("2026-07-08T01:02:03Z"));
     assert_eq!(normalize_time(Some("2026-07-08T01:02:03.000Z")).as_deref(), Some("2026-07-08T01:02:03.000Z"));
-    assert_eq!(project_key(None, Some("e:\\dev\\r\\"), None), "E:\\dev\\r");
+    assert_eq!(project_key(None, Some("e:\\work\\r\\"), None), "E:\\work\\r");
     assert_eq!(project_key(None, None, None), "(unknown)");
     assert_eq!(normalize_effort(Some(&json!(" XHigh "))).as_deref(), Some("xhigh"));
     assert_eq!(normalize_effort(Some(&json!(""))), None);

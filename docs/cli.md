@@ -221,7 +221,7 @@ llm-wiki の参照は、ツール呼び出しの引数に vault の場所が現�
 `upload-project.bat` と毎日自動で送るタスクが写す先の基底フォルダです。`setup.bat` の 3 つ目の質問か、画面の「設定…」で決めると `atlas.config.json` に書かれます。手で書くときはフルパスで書きます(`~/` で始めるとホームから)。ドライブの直下(`D:\`)も指定できます。`setup.bat` で `D:` とだけ答えたときもドライブの直下として受け付けます(Windows で `D:` だけだと「D ドライブの今のフォルダ」の意味になるので、そうは読みません)。
 
 ```json
-{ "uploadRoot": "E:\\dev\\atlas-logs" }
+{ "uploadRoot": "E:\\work\\atlas-logs" }
 ```
 
 写す先は `<uploadRoot>\<プロジェクト名>\<セッション ID>\` です。基底のフォルダが無いときは作らずに止まります。
@@ -231,7 +231,7 @@ llm-wiki の参照は、ツール呼び出しの引数に vault の場所が現�
 `upload-project.bat` が番号を聞かずにまとめて送るプロジェクトです。`schedule-upload.bat` で登録した毎日の自動送信も、このプロジェクトだけを送ります。画面の「プロジェクト別」の「まとめて送る」で印を付けると書かれます(`setup.bat` では尋ねず、書き直すときも今の設定を残します)。名前は集計のプロジェクト名(画面のプロジェクト別の名前、`sessions.json` の `project`)そのままです。
 
 ```json
-{ "uploadRoot": "E:\\dev\\atlas-logs", "uploadProjects": ["owner/app", "X:\\work\\tool"] }
+{ "uploadRoot": "E:\\work\\atlas-logs", "uploadProjects": ["owner/app", "X:\\work\\tool"] }
 ```
 
 無いか空なら、bat はその場で番号を選ぶ形になります。今の集計に無い名前は送らずに知らせ、ここに無いプロジェクトは送らずに、最近更新したものの名前を出します。
@@ -244,7 +244,7 @@ llm-wiki の参照は、ツール呼び出しの引数に vault の場所が現�
 {
   "vcs": {
     "pathMap": [
-      { "from": "D:\\work\\old-repo", "to": "E:\\dev\\repo" }
+      { "from": "D:\\work\\old-repo", "to": "E:\\work\\repo" }
     ],
     "mode": "worktree"
   }
